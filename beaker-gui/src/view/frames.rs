@@ -48,11 +48,6 @@ impl Frames {
         self.round += 1;
     }
 
-    /// How often other frames were needed before the one that is shown, if there is one.
-    pub fn round(&self) -> Option<u32> {
-        self.known.get(&self.now()).map(|(round, _)| *round)
-    }
-
     /// Orders what is needed next: so many frames from a number on.
     pub fn order(&mut self, mut order: impl FnMut(u32, u32)) {
         self.next = self.next.max(self.now());

@@ -1,8 +1,8 @@
-//! Birds that move through a scene, on the page of the animation. The studio works out every frame ahead of time
-//! (`crate::collage::studio::scene`), and this module draws them. Between two frames, everything moves evenly, so that it is as
-//! smooth as the screen. `docs/development/scenes.md` explains the scenes.
+//! Birds that move, through a scene or in their places in a collage. The studio works out every frame ahead of time
+//! (`crate::collage::studio::scene`), and this module has the clock and draws them. Between two frames, everything moves evenly, so
+//! that it is as smooth as the screen. `docs/development/scenes.md` explains the scenes.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use beaker::geometry::PixelRect;
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
 use beaker_animation::scene::{Plot, Stage};
-use beaker_animation::{Bone, Reason, Source};
+use beaker_animation::{Bone, Fix, Joint, Reason, Source};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
     pos2, vec2, Align, Align2, Color32, ColorImage, Context, Id, Layout, Painter, Pos2, Rect, Role,
@@ -25,7 +25,9 @@ use super::library::Shelf;
 use super::stage::SMOOTH;
 use super::{busy, pill, Collages, PATIENCE};
 use crate::collage::animation::Pace;
-use crate::collage::studio::scene::{Answer, Candidate, Explained, Order, Planned, Wish};
+use crate::collage::studio::scene::{
+    Answer, Candidate, Explained, Jointed, Order, Planned, Sheet, Wish,
+};
 use crate::collage::studio::{Desk, Order as Any};
 use crate::collage::Detail;
 use crate::collection::{Collection, Item};
@@ -40,6 +42,10 @@ use crate::{bones, why};
 /// How long a scene needs to cover the last one, and how long the first one needs to appear, in seconds.
 const FADE: f32 = 1.6;
 const APPEAR: f32 = 0.8;
+/// How long the birds of a collage need to begin to move, or to move in another way, in seconds.
+const BEGIN: f32 = 0.6;
+/// If a point of such a bird would go so far at once, in units, it goes there slowly.
+const JUMP: f32 = 0.02;
 /// The longer side of a scene in pixels. A GIF is as large.
 const LONGEST: f32 = 800.0;
 const NOBODY: &str = "These birds cannot be shown";
@@ -68,6 +74,7 @@ pub struct Scenes {
     share: f32,
     /// Whether birds that are in both have the same places.
     keeps_places: bool,
+    bent: Bent,
     photo: Option<Photo>,
     /// The newest picture of each bird.
     stickers: HashMap<u32, Arc<Sticker>>,
@@ -98,7 +105,7 @@ enum State {
 struct Asked {
     number: u64,
     since: f64,
-    wish: Wish,
+    of: Piece,
     view: [u32; 2],
     /// Whether a person waits for it, because they have changed something.
     is_wanted: bool,
@@ -107,6 +114,52 @@ struct Asked {
     /// As in `super::Asked`.
     fits: u32,
     joints: u32,
+}
+
+/// What a set shows: birds in a place, or those of a collage.
+#[derive(Clone, PartialEq)]
+enum Piece {
+    Scene(Box<Wish>),
+    Collage(Sheet),
+}
+
+impl Piece {
+    fn scene(&self) -> Option<&Wish> {
+        match self {
+            Self::Scene(wish) => Some(wish),
+            Self::Collage(_) => None,
+        }
+    }
+
+    fn collage(&self) -> Option<&Sheet> {
+        match self {
+            Self::Collage(sheet) => Some(sheet),
+            Self::Scene(_) => None,
+        }
+    }
+}
+
+/// The birds of a collage as they are bent now.
+#[derive(Default)]
+struct Bent {
+    now: HashMap<u32, Shape>,
+    /// Those that would have jumped when other frames came, as they were then.
+    from: HashMap<u32, Shape>,
+    /// Whether they go back to what they are in their photos.
+    rests: bool,
+    /// The furthest that any point went at once when other frames came.
+    #[cfg(test)]
+    jump: f32,
+}
+
+/// The corners of the mesh of a bird, and the ends of its bones, in units of the bird.
+type Shape = [Vec<Point>; 2];
+
+/// How far a point goes at most from one shape to the other. 0 if they don't belong to the same mesh.
+fn furthest(from: &Shape, to: &Shape) -> f32 {
+    let pairs = from.iter().zip(to).filter(|(a, b)| a.len() == b.len());
+    let ways = pairs.flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (*b - *a).length()));
+    ways.fold(0.0, f32::max)
 }
 
 /// The picture of a bird, of a plant or of a stage, and the mesh over it.
@@ -120,7 +173,9 @@ struct Sticker {
 /// A scene with its pictures.
 struct Set {
     plan: Planned,
-    wish: Wish,
+    of: Piece,
+    /// The birds of a collage as they are in their photos, in the order of `Planned::birds`.
+    meshes: Vec<Layer>,
     /// The picture behind the birds, and the part of it that is in front of them. Without a mesh if nothing in it moves.
     behind: Option<Sticker>,
     front: Option<Sticker>,
@@ -136,31 +191,13 @@ struct Set {
     is_explained: bool,
 }
 
-/// A scene of which there can be a GIF.
-pub struct Film {
-    pub number: u64,
-    wish: Wish,
-    pub is_explained: bool,
-}
-
-impl PartialEq for Film {
-    /// The number is another one whenever the canvas gets another size, and the size is another one if a phone is turned.
-    fn eq(&self, other: &Self) -> bool {
-        let size = self.wish.size;
-        let wish = Wish {
-            size,
-            ..other.wish.clone()
-        };
-        self.is_explained == other.is_explained && self.wish == wish
-    }
-}
-
 impl Set {
-    fn new(plan: Planned, asked: &Asked) -> Self {
+    fn new(plan: Planned, meshes: Vec<Layer>, asked: &Asked) -> Self {
         let plants = plan.plants.iter().map(|_| None).collect();
         Self {
             plan,
-            wish: asked.wish.clone(),
+            of: asked.of.clone(),
+            meshes,
             behind: None,
             front: None,
             plants,
@@ -172,14 +209,37 @@ impl Set {
         }
     }
 
-    /// Whether this photo is behind the birds, or no photo is chosen.
+    /// Whether it is a scene in front of this photo, or no photo is chosen.
     fn is_before(&self, photo: Option<u32>) -> bool {
-        let own = self.wish.photo.as_ref().map(|photo| photo.number);
-        photo.is_none() || own == photo
+        let wish = self.of.scene();
+        wish.is_some_and(|wish| {
+            let own = wish.photo.as_ref().map(|photo| photo.number);
+            photo.is_none() || own == photo
+        })
+    }
+
+    /// The shape of a bird of a collage in its photo.
+    fn rest(&self, bird: usize) -> Shape {
+        let ends = self.plan.jointed[bird].bones.iter();
+        let ends = ends.flat_map(|bone| bone.ends).map(|end| end.at);
+        [self.meshes[bird].points.clone(), ends.collect()]
+    }
+
+    /// The same in a frame, if the bird is in there.
+    fn shape(&self, bird: usize, layers: &[Layer]) -> Option<Shape> {
+        let frame = self.plan.jointed[bird].place.frame();
+        let points = |look| {
+            let layer = layers.iter().find(|layer| layer.look == look)?;
+            Some(layer.points.iter().map(|at| frame.to_bird(*at)).collect())
+        };
+        Some([points(Look::Bird(bird))?, points(Look::Bones(bird))?])
     }
 
     /// Whether everything is there that it needs to be shown.
     fn is_complete(&mut self, stickers: &HashMap<u32, Arc<Sticker>>) -> bool {
+        if self.of.collage().is_some() {
+            return self.frames.is_ready();
+        }
         let has_pictures = self.behind.is_some()
             && (self.front.is_some() || !self.plan.has_front)
             && self.plants.iter().all(Option::is_some)
@@ -200,6 +260,7 @@ impl Set {
 
     /// Orders the frames that are needed next.
     fn order(&mut self, live: &Desk, is_explained: bool) {
+        let is_explained = is_explained && self.of.scene().is_some();
         if self.is_explained != is_explained {
             self.is_explained = is_explained;
             self.frames.renew();
@@ -533,8 +594,11 @@ impl Scenes {
             Answer::Planned(plan) => {
                 let asked = self.asked.as_ref();
                 if let Some(asked) = asked.filter(|asked| asked.number == plan.number) {
-                    self.base = Some(plan.number);
-                    self.coming = Some(Set::new(*plan, asked));
+                    if asked.of.scene().is_some() {
+                        self.base = Some(plan.number);
+                    }
+                    let meshes = read(&bytes).unwrap_or_default();
+                    self.coming = Some(Set::new(*plan, meshes, asked));
                 }
             }
             Answer::Stage {
@@ -620,7 +684,7 @@ impl Scenes {
     /// The studio has to be opened again, and does not know anything any more.
     pub fn forget(&mut self) {
         self.go_back(None);
-        self.photo = None;
+        (self.photo, self.bent) = Default::default();
         self.stickers.clear();
     }
 
@@ -645,7 +709,120 @@ impl Scenes {
     /// Whether a person waits for a scene, because there is none or they have changed something.
     fn is_wanted(&self) -> bool {
         let asked = self.asked.as_ref();
-        self.shown.is_none() || asked.is_some_and(|asked| asked.is_wanted)
+        self.scene().is_none() || asked.is_some_and(|asked| asked.is_wanted)
+    }
+
+    /// The scene on the screen, if it is no collage.
+    fn scene(&self) -> Option<&Set> {
+        self.shown.as_ref().filter(|set| set.of.scene().is_some())
+    }
+
+    /// The collage whose birds move, and the place of a bird in its lists.
+    fn of_collage(&self, bird: u32) -> Option<(&Set, usize)> {
+        let set = self.shown.as_ref().filter(|set| set.of.scene().is_none())?;
+        let mut birds = set.plan.birds.iter();
+        Some((set, birds.position(|(own, _)| *own == bird)?))
+    }
+
+    /// What is known about the joints of a bird of a collage.
+    pub fn jointed(&self, bird: u32) -> Option<&Jointed> {
+        let (set, k) = self.of_collage(bird)?;
+        Some(&set.plan.jointed[k])
+    }
+
+    /// The bones of a bird of a collage as they are now, in its units.
+    pub fn bones(&self, bird: u32) -> Vec<Bone> {
+        let now = self.bent.now.get(&bird);
+        let known = self.jointed(bird).zip(now);
+        let Some((mut bones, [_, now])) = known.map(|(known, now)| (known.bones.clone(), now))
+        else {
+            return Vec::new();
+        };
+        let ends = bones.iter_mut().flat_map(|bone| &mut bone.ends);
+        for (end, at) in ends.zip(now) {
+            end.at = *at;
+        }
+        bones
+    }
+
+    /// The joints of a bird of a collage that a person can move, and where they are now, in its units.
+    pub fn joints(&self, bird: u32) -> Vec<(Joint, Point)> {
+        let ends = self.bones(bird);
+        let ends = Vec::from_iter(ends.into_iter().flat_map(|bone| bone.ends));
+        let joints = self.jointed(bird).into_iter().flat_map(|own| &own.joints);
+        let joints = joints.map(|end| {
+            let now = ends.iter().find(|now| now.joint == end.joint);
+            (end.joint, now.unwrap_or(end).at)
+        });
+        joints.collect()
+    }
+
+    /// The picture of a bird of a collage, bent as the bird is now. `area` is what the picture shows, in units of the bird.
+    pub fn bend(
+        &self,
+        bird: u32,
+        texture: TextureId,
+        [left, top, width, height]: [f32; 4],
+        on_screen: &dyn Fn(Point) -> Pos2,
+    ) -> Option<Mesh> {
+        let (set, k) = self.of_collage(bird)?;
+        let ([now, _], rest) = (self.bent.now.get(&bird)?, &set.meshes[k]);
+        let mut mesh = Mesh::with_texture(texture);
+        let vertices = now.iter().zip(&rest.points);
+        mesh.vertices = Vec::from_iter(vertices.map(|(at, rest)| Vertex {
+            pos: on_screen(*at),
+            uv: pos2((rest.x - left) / width, (rest.y - top) / height),
+            color: Color32::WHITE,
+        }));
+        mesh.indices = rest.triangles.as_flattened().to_vec();
+        Some(mesh)
+    }
+
+    /// Bends the birds of a collage as in the frames of this moment. One whose joints are others now stays as in its photo until there
+    /// are frames with them.
+    fn follow(&mut self, is_new: bool, fixes: &BTreeMap<u32, Fix>) {
+        let set = self.shown.as_ref().filter(|set| set.of.scene().is_none());
+        let sheet = set.and_then(|set| Some((set, set.of.collage()?)));
+        let Some((set, sheet)) = sheet else {
+            self.bent = Bent::default();
+            return;
+        };
+        let layers = set.frames.layers();
+        let share = self.share * self.share * (3.0 - 2.0 * self.share);
+        let Bent {
+            now,
+            from,
+            rests,
+            #[cfg(test)]
+            jump,
+        } = &mut self.bent;
+        let mut before = std::mem::take(now);
+        for (k, (bird, _)) in set.plan.birds.iter().enumerate() {
+            let is_fixed = sheet.fixes.get(bird) == fixes.get(bird);
+            let rest = set.rest(k);
+            let goal = set.shape(k, &layers).filter(|_| is_fixed && !*rests);
+            let mut goal = goal.unwrap_or_else(|| rest.clone());
+            let was = before.remove(bird);
+            if is_new {
+                let was = was.clone().unwrap_or(rest);
+                match furthest(&was, &goal) > JUMP {
+                    true => _ = from.insert(*bird, was),
+                    false => _ = from.remove(bird),
+                }
+            }
+            if let Some(from) = from.get(bird).filter(|_| is_fixed && share < 1.0) {
+                for (goal, from) in goal.iter_mut().zip(from) {
+                    for (to, from) in goal.iter_mut().zip(from) {
+                        *to = *from + (*to - *from) * share;
+                    }
+                }
+            }
+            #[cfg(test)]
+            if let Some(was) = was.filter(|_| is_new) {
+                *jump = jump.max(furthest(&was, &goal));
+            }
+            now.insert(*bird, goal);
+        }
     }
 
     /// The scene on the screen, unless another photo is behind it than the one that is chosen.
@@ -659,22 +836,20 @@ impl Scenes {
         let mut sets = sets.filter(|set| Some(set.plan.number) == self.last());
         let last = sets.next().filter(|set| set.is_before(photo));
         last.is_some_and(|set| {
-            let there = set.wish.photo.as_ref().map(|photo| &photo.there);
+            let wish = set.of.scene();
+            let there = wish.and_then(|wish| wish.photo.as_ref());
+            let there = there.map(|photo| &photo.there);
             let is_there = |bird| there.is_some_and(|there| there.contains(bird));
             let mut left_out = set.plan.left_out.iter();
             left_out.any(|(bird, why)| why.from == Source::Stage && !is_there(bird))
         })
     }
 
-    /// The scene on the screen, if birds are in it and no other one is coming.
-    pub fn finished(&self) -> Option<Film> {
+    /// The number of what is on the screen, if birds are in it and nothing else is coming, and whether it is explained.
+    pub fn finished(&self, is_scene: bool) -> Option<(u64, bool)> {
         let shown = self.shown.as_ref().filter(|_| self.since().is_none())?;
-        let has_birds = !shown.plan.actors.is_empty();
-        has_birds.then(|| Film {
-            number: shown.plan.number,
-            wish: shown.wish.clone(),
-            is_explained: shown.is_explained,
-        })
+        let is_it = shown.of.scene().is_some() == is_scene && !shown.plan.actors.is_empty();
+        is_it.then_some((shown.plan.number, shown.is_explained))
     }
 
     /// Whether something is true of the scene on the screen.
@@ -690,7 +865,8 @@ impl Scenes {
     /// Whether no bird has a place in the last scene, and no more are to come.
     pub fn is_empty(&self) -> bool {
         let shown = self.shown.as_ref().filter(|_| self.since().is_none());
-        shown.is_some_and(|set| set.plan.actors.is_empty() && set.wish.expected == 0)
+        let waits = |wish: &Wish| wish.expected > 0;
+        shown.is_some_and(|set| set.plan.actors.is_empty() && !set.of.scene().is_some_and(waits))
     }
 
     /// Whether the last download of the picture that should be there has failed. It is tried again a few seconds later.
@@ -705,10 +881,10 @@ impl Scenes {
     pub fn suiting(&mut self, visit: u64) -> &[Scenery] {
         let (last, all) = &mut self.suiting;
         // If a person has chosen the picture, birds that have no place in it don't count.
-        let is_beakers = |set: &&Set| set.wish.scenery.is_none() && set.wish.photo.is_none();
-        let shown = self.shown.as_ref();
-        let shown = shown.filter(|set| all.is_empty() || *last != visit && is_beakers(set));
-        if let Some(set) = shown {
+        let is_beakers = |wish: &Wish| wish.scenery.is_none() && wish.photo.is_none();
+        let shown = (self.shown.as_ref()).and_then(|set| Some((set, set.of.scene()?)));
+        let shown = shown.filter(|(_, wish)| all.is_empty() || *last != visit && is_beakers(wish));
+        if let Some((set, _)) = shown {
             // Beaker doesn't choose the others by itself.
             let best = &set.plan.suiting;
             let others = Stage::sceneries().filter(|one| !best.contains(one));
@@ -719,7 +895,7 @@ impl Scenes {
 
     /// How many birds are in the scene.
     pub fn count(&self) -> usize {
-        self.shown.as_ref().map_or(0, |set| set.plan.actors.len())
+        self.scene().map_or(0, |set| set.plan.actors.len())
     }
 
     /// The reasons why birds are not in the scene, with how many there are for each. The most common one is the first.
@@ -762,8 +938,16 @@ impl Scenes {
         }
     }
 
-    /// Goes on, and shows the next scene once it is complete. Returns whether anything moves.
-    fn tick(&mut self, ui: &Ui, live: Option<&Desk>, is_paused: bool, is_explained: bool) -> bool {
+    /// Goes on, and shows the next set once it is complete. `fixes` are the corrected joints of the birds of a collage. Without them,
+    /// these birds go back to what they are in their photos. Returns whether anything moves.
+    pub fn tick(
+        &mut self,
+        ui: &Ui,
+        live: Option<&Desk>,
+        is_paused: bool,
+        is_explained: bool,
+        fixes: Option<&BTreeMap<u32, Fix>>,
+    ) -> bool {
         let now = ui.input(|input| input.time);
         let seconds = (now - self.last).clamp(0.0, 0.1) as f32;
         self.last = now;
@@ -771,7 +955,7 @@ impl Scenes {
         let (mut is_same, mut keeps_places, mut can_wait) = (false, false, false);
         if let Some((coming, shown)) = self.coming.as_mut().zip(self.shown.as_ref()) {
             // Only its pictures are others.
-            is_same = coming.wish == shown.wish;
+            is_same = coming.of == shown.of;
             keeps_places = coming.plan.keeps_places;
             if keeps_places {
                 // It goes on where it is.
@@ -785,15 +969,27 @@ impl Scenes {
         let has_new = coming.is_some_and(|coming| coming.is_complete(&self.stickers));
         if has_new {
             let before = std::mem::replace(&mut self.shown, self.coming.take());
-            let is_sudden = is_same || crate::is_calm();
-            self.before = before.filter(|_| !is_sudden);
+            let is_sudden = self.scene().is_some() && (is_same || crate::is_calm());
+            // The birds of a collage are on the screen already.
+            let covers = !is_sudden && self.scene().is_some();
+            self.before = before.filter(|set| covers && set.of.scene().is_some());
             self.keeps_places = keeps_places;
             self.share = if is_sudden { 1.0 } else { 0.0 };
             let birds = self.shown.iter().flat_map(|set| &set.plan.birds);
             let birds = Vec::from_iter(birds.map(|(bird, _)| *bird));
             self.stickers.retain(|bird, _| birds.contains(bird));
         }
-        let fade = self.before.as_ref().map_or(APPEAR, |_| FADE);
+        let rests = fixes.is_none();
+        let is_other = std::mem::replace(&mut self.bent.rests, rests) != rests;
+        let is_collage = self.shown.is_some() && self.scene().is_none();
+        if is_collage && is_other {
+            self.share = 0.0;
+        }
+        let fade = match &self.before {
+            _ if is_collage => BEGIN,
+            Some(_) => FADE,
+            None => APPEAR,
+        };
         self.share = (self.share + seconds / fade).min(1.0);
         if self.share == 1.0 {
             self.before = None;
@@ -813,7 +1009,64 @@ impl Scenes {
                 set.order(live, is_explained);
             }
         }
-        self.shown.is_some() && (!is_paused || was_changing || has_new)
+        self.follow(has_new || is_other, fixes.unwrap_or(&BTreeMap::new()));
+        if is_collage && rests && self.share == 1.0 {
+            (self.shown, self.coming, self.asked) = (None, None, None);
+        }
+        self.shown.is_some() && (!is_paused || was_changing || has_new || is_other)
+    }
+
+    /// Orders how the birds of the collage on the screen move, if that is not as it was ordered last. `joints` is how often joints have
+    /// come.
+    pub fn order_collage(&mut self, live: &Desk, time: f64, sheet: Sheet, joints: u32) {
+        let asked = self.asked.as_ref();
+        let old = asked.and_then(|asked| Some((asked.of.collage()?, asked.joints)));
+        let is_settled = self.since().is_none();
+        let is_wanted = old
+            .as_ref()
+            .is_none_or(|(old, _)| (&old.fixes, old.how) != (&sheet.fixes, sheet.how));
+        let is_later = old.is_some_and(|(old, known)| {
+            old.picture != sheet.picture || is_settled && known != joints
+        });
+        if !is_wanted && !is_later {
+            return;
+        }
+        self.number += 1;
+        live.order(Any::Scene(Order::Bend {
+            number: self.number,
+            sheet: sheet.clone().into(),
+            shown: self.shown.as_ref().map_or(0, |set| set.plan.number),
+        }));
+        self.coming = None;
+        self.asked = Some(Asked {
+            number: self.number,
+            since: time,
+            of: Piece::Collage(sheet),
+            view: [0; 2],
+            is_wanted,
+            cut: 0,
+            fits: 0,
+            joints,
+        });
+    }
+}
+
+#[cfg(test)]
+impl Scenes {
+    /// Whether these birds move on the screen, with all frames that were ordered.
+    pub fn has_come(&self, sheet: &Sheet, joints: u32) -> bool {
+        let shown = self.shown.as_ref().filter(|_| self.since().is_none());
+        let asked = self.asked.as_ref().filter(|asked| asked.joints == joints);
+        let is_it = asked.is_some_and(|asked| asked.of.collage() == Some(sheet));
+        is_it && shown.is_some_and(|set| set.frames.is_full())
+    }
+
+    pub fn jump(&mut self) -> f32 {
+        std::mem::take(&mut self.bent.jump)
+    }
+
+    pub fn shape_of(&self, bird: u32) -> Option<Vec<Point>> {
+        Some(self.bent.now.get(&bird)?[0].clone())
     }
 }
 
@@ -862,7 +1115,7 @@ impl Collages {
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
         let (is_paused, is_explained) = (self.animation.is_paused(), cx.settings.shows_bones);
         let live = self.live.as_ref();
-        let is_moving = self.scenes.tick(ui, live, is_paused, is_explained);
+        let is_moving = (self.scenes).tick(ui, live, is_paused, is_explained, None);
         // After that, or the scene would seem finished for one frame although the next one follows.
         self.order_scene(ui, cx, canvas);
         if is_moving {
@@ -955,7 +1208,7 @@ impl Collages {
         let kind = egui::StrokeKind::Outside;
         ui.painter().rect_stroke(canvas, 0.0, edge, kind);
         self.say_about_scene(ui, cx, canvas);
-        self.drop_old_gif();
+        self.look_at_gif();
         #[cfg(test)]
         {
             self.scenes.canvas = Some(canvas);
@@ -1066,7 +1319,7 @@ impl Collages {
         if let Some(plants) = self.plant_row(ui, cx, now.as_deref(), true) {
             self.commit(|choice| choice.recipe.motion.plants = plants);
         }
-        let shown = self.scenes.shown.as_ref().map(|set| &set.plan);
+        let shown = self.scenes.scene().map(|set| &set.plan);
         let is_empty =
             self.scenes.since().is_none() && shown.is_some_and(|plan| plan.plants.is_empty());
         if is_empty && now.is_some() {
@@ -1150,7 +1403,7 @@ impl Collages {
                 return;
             }
         }
-        if self.library.is_open() && self.scenes.shown.is_some() {
+        if self.library.is_open() && self.scenes.scene().is_some() {
             return;
         }
         let photo = self.choice.background;
@@ -1161,11 +1414,12 @@ impl Collages {
             }
             return;
         }
-        let is_there = self.scenes.shown.is_some() && waiting.is_none();
+        let is_there = self.scenes.scene().is_some() && waiting.is_none();
         if is_there && self.offer_birds(ui, cx, canvas) {
             return;
         }
-        let Some(shown) = &self.scenes.shown else {
+        let wish = self.scenes.scene().and_then(|set| set.of.scene());
+        let Some(wish) = wish else {
             let is_open = self.is_open();
             if is_open || waiting.is_none_or(|since| since > PATIENCE) {
                 let text = match &cx.status.program {
@@ -1185,11 +1439,11 @@ impl Collages {
             pill(ui, canvas, NOBODY, None);
         } else if self.scenes.is_empty() {
             let text = "No bird has a place here";
-            let button = match shown.wish {
+            let button = match wish {
                 Wish { photo: Some(_), .. } => Some("Places for birds"),
                 Wish { scenery, .. } => scenery.map(|_| "Another background"),
             };
-            let is_photo = shown.wish.photo.is_some();
+            let is_photo = wish.photo.is_some();
             if pill(ui, canvas, text, button) {
                 match is_photo {
                     true => cx.act(Action::Enter(Step::Places)),
@@ -1253,7 +1507,9 @@ impl Collages {
         let looked = self.scenes.looks.take();
         let mut ready = self.cut_birds();
         let has_birds = !ready.is_empty();
-        if is_open && self.scenes.asked.is_none() && self.scenes.base.is_none() {
+        let asked = self.scenes.asked.as_ref();
+        let has_asked = asked.is_some_and(|asked| asked.of.scene().is_some());
+        if is_open && !has_asked && self.scenes.base.is_none() {
             let waited = time - *self.scenes.waits.get_or_insert(time);
             let quick = self.come_quickly(time, waited);
             match self.first_birds(cx, waited, false).filter(|_| !quick) {
@@ -1309,17 +1565,18 @@ impl Collages {
         let view = [canvas.width(), canvas.height()];
         let view = view.map(|side| ((side * pixels).round() as u32).max(16));
         // A small canvas beside all backgrounds gets the large pictures, which are needed again after that.
-        let large = self.scenes.asked.as_ref().map(|asked| asked.view);
+        let large = (self.scenes.asked.as_ref()).map(|asked| asked.view);
         let large = large.filter(|large| self.library.is_open() && large[0] > view[0]);
         let view = large.unwrap_or(view);
         let cut = ready.iter().filter(|(_, bird)| self.cast.is_cut(*bird));
         let (cut, fits) = (cut.count(), self.cast.fits);
         let joints = self.cast.joints;
         let is_settled = self.scenes.since().is_none();
-        let (is_due, is_wanted) = match &self.scenes.asked {
+        let asked = self.scenes.asked.as_ref();
+        let asked = asked.and_then(|asked| Some((asked, asked.of.scene()?)));
+        let (is_due, is_wanted) = match asked {
             None => (true, true),
-            Some(asked) => {
-                let old = &asked.wish;
+            Some((asked, old)) => {
                 let chosen = |wish: &Wish| {
                     let air = (wish.lively, wish.wind, wish.light);
                     (
@@ -1375,7 +1632,7 @@ impl Collages {
         self.scenes.asked = Some(Asked {
             number,
             since: looked.unwrap_or(time),
-            wish,
+            of: Piece::Scene(Box::new(wish)),
             is_wanted,
             view,
             cut,
@@ -1402,13 +1659,12 @@ pub struct Seen {
 impl Collages {
     /// Whether the first scene or the next one doesn't cover everything yet.
     pub fn is_scene_appearing(&self) -> bool {
-        self.scenes.shown.is_some() && self.scenes.share < 1.0
+        self.scenes.scene().is_some() && self.scenes.share < 1.0
     }
 
     /// Whether the scene that was ordered last is on the screen and has all frames that were ordered.
     pub fn is_scene_done(&self) -> bool {
-        let shown = self.scenes.shown.as_ref();
-        let has_all = shown.is_some_and(|set| set.frames.is_full());
+        let has_all = (self.scenes.scene()).is_some_and(|set| set.frames.is_full());
         let is_last = self.scenes.since().is_none() && self.cut().is_none();
         let is_last = is_last && self.has_joints(true);
         is_last && self.scenes.share == 1.0 && has_all
@@ -1420,7 +1676,8 @@ impl Collages {
 
     /// What the scene on the screen depends on.
     pub fn wish_of_scene(&self) -> Wish {
-        self.scenes.shown.as_ref().unwrap().wish.clone()
+        let set = self.scenes.scene().unwrap();
+        set.of.scene().unwrap().clone()
     }
 
     pub fn scenery_of_scene(&self) -> Scenery {
@@ -1457,8 +1714,8 @@ impl Collages {
 
     /// Whether the birds are in front of a person's own photo.
     pub fn is_before_photo(&self) -> bool {
-        let shown = self.scenes.shown.as_ref();
-        shown.is_some_and(|set| set.wish.photo.is_some())
+        let wish = self.scenes.scene().and_then(|set| set.of.scene());
+        wish.is_some_and(|wish| wish.photo.is_some())
     }
 
     /// Whether the photo behind the scene was asked for and has not come.

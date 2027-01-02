@@ -839,7 +839,10 @@ fn the_collage_moves_if_somebody_wants_that() {
     assert!(moves(&mut gui));
     // Then there is nothing to play.
     click(&mut gui, "Still");
-    assert!(!moves(&mut gui));
+    gui.run_steps(40);
+    let still = shapes(&gui);
+    gui.run_steps(20);
+    assert_eq!(shapes(&gui), still);
     assert!(!sees(&gui, "Pause") && !sees(&gui, "Play"));
     // Where the birds are and how they move are taken back one after the other.
     click(&mut gui, "Undo");

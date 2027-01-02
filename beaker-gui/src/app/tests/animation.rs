@@ -513,43 +513,30 @@ pub(super) fn turn(gui: &mut Gui, name: &str, steps: i32) {
 #[test]
 fn birds_do_not_jump_when_they_move_in_another_way() {
     let mut gui = animation([1280.0, 800.0]);
-    let round = |gui: &Gui| gui.state().views.collages.round_on_screen();
-    let mut far = 0.0_f32;
+    let jump = |gui: &mut Gui| gui.state_mut().views.collages.furthest_jump();
+    let first = shapes(&gui);
+    jump(&mut gui);
     for (name, steps) in [
         ("Speed", 3),
         ("How much", 3),
         ("How often", 3),
         ("Speed", -3),
     ] {
-        let before = round(&gui);
         turn(&mut gui, name, steps);
-        wait_until(&mut gui, |gui| round(gui) > before);
-        watch(&mut gui, 20);
-        let first = shapes(&gui);
-        watch(&mut gui, 40);
-        for (bird, now) in shapes(&gui) {
-            let ways = now.iter().zip(&first[&bird]);
-            far = ways.map(|(a, b)| (*a - *b).length()).fold(far, f32::max);
-        }
+        watch(&mut gui, 60);
     }
-    // On a slow computer, a bird can get another mesh at the same moment, and nothing leads from one mesh to another.
-    let [jump, _] = gui.state_mut().views.collages.furthest_jump();
-    assert!(0.0 < jump && jump < 0.03, "{jump}");
-
-    // They also stay as they are if they get sharper pictures, which have other meshes.
+    let far = jump(&mut gui);
+    assert!(0.0 < far && far < 0.03, "{far}");
+    assert!(!others(&first, &shapes(&gui)).is_empty());
+    // They also stay as they are if they get sharper pictures.
     click(&mut gui, "Pause");
     watch(&mut gui, 10);
-    let versions = |gui: &Gui| gui.state().views.collages.versions_of_meshes();
-    let before = versions(&gui);
-    gui.state_mut().views.collages.furthest_jump();
+    jump(&mut gui);
     gui.set_size([2000.0, 1400.0].into());
-    wait_until(&mut gui, |gui| {
-        let now = versions(gui);
-        gui.state().views.collages.can_all_move() && now.iter().zip(&before).all(|(a, b)| a != b)
-    });
-    let jumps = gui.state_mut().views.collages.furthest_jump();
-    assert!(jumps.iter().all(|jump| *jump < 0.03), "{jumps:?}");
-    assert!(far > 0.05, "nothing has moved: {far}");
+    settle(&mut gui);
+    watch(&mut gui, 10);
+    let far = jump(&mut gui);
+    assert!(far < 0.03, "{far}");
 }
 
 #[test]

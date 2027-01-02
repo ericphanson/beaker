@@ -1,20 +1,22 @@
-//! Birds that move through a scene. The studio plans it, and works out its frames ahead of time, so that the page only has to
-//! draw them. `beaker_animation::scene` has the rules.
+//! Birds that move, through a scene or in their places in a collage. The studio plans how, and works out the frames ahead of time, so
+//! that the page only has to draw them. `beaker_animation::scene` has the rules.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::rc::Rc;
 use std::sync::Arc;
 
-use beaker::collage::{bough, Bird, Decoration, Names, Point, Scenery};
+use beaker::collage::{bough, Bird, Decoration, Names, Place, Point, Rect, Scenery};
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
-use beaker_animation::scene::{frame, Choice, Light, Plot, Stage};
-use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin};
+use beaker_animation::scene::{frame, Choice, Home, Light, Paper, Plot, Stage};
+use beaker_animation::{Bone, End, Fix, Lively, Reason, Rig, Scene, Skin};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
-use super::{premultiplied, Member, Studio, Told, PLANTS, STALE};
-use crate::collage::animation::{Motion, SECONDS};
+use super::{premultiplied, Found, Member, Studio, Told, PLANTS, STALE};
+use crate::collage::animation::{How, Motion, SECONDS};
+use crate::collage::Plan;
 use crate::examples;
 
 /// How many frames the page gets for each second. It draws more if the screen can show more.
@@ -68,9 +70,18 @@ pub struct Background {
     pub there: Vec<u32>,
 }
 
+/// What a collage depends on whose birds move in their places.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sheet {
+    /// The number of its picture. It has to be the last one that the studio has arranged.
+    pub picture: u64,
+    pub fixes: BTreeMap<u32, Fix>,
+    pub how: How,
+}
+
+/// This and the next one replace what is not planned yet.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Order {
-    /// It replaces a scene that is not planned yet.
     Plan {
         number: u64,
         wish: Box<Wish>,
@@ -84,7 +95,13 @@ pub enum Order {
         /// The versions of the pictures of birds that the page has. It drops those that are not in the scene on the screen.
         has: Vec<u32>,
     },
-    /// So many frames from this one on. After the last one of the loop, they begin again.
+    /// The birds of a collage begin to move. `shown` is as above.
+    Bend {
+        number: u64,
+        sheet: Box<Sheet>,
+        shown: u64,
+    },
+    /// So many frames from this one on. Their numbers only go up, and only the studio knows whether they repeat.
     Frames {
         number: u64,
         from: u32,
@@ -95,6 +112,7 @@ pub enum Order {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Answer {
+    /// For a collage, the mesh of each of its birds comes beside it, as it is in the photo.
     Planned(Box<Planned>),
     /// The picture behind the birds, or the part of it that is in front of their feet. If the wind moves it, its mesh follows as for
     /// a bird.
@@ -148,6 +166,23 @@ pub struct Planned {
     pub actors: Vec<Acting>,
     pub left_out: Vec<(u32, Reason)>,
     pub reasons: Vec<Reason>,
+    /// The birds of a collage, in the same order as `birds`.
+    pub jointed: Vec<Jointed>,
+}
+
+/// What the page has to know to draw a bird of a collage wherever somebody puts it, and to correct its joints.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Jointed {
+    /// To which place its frames belong.
+    pub place: Place,
+    /// As they are in the photo.
+    pub bones: Vec<Bone>,
+    /// Those that a person can move.
+    pub joints: Vec<End>,
+    pub is_flying: bool,
+    /// The same without the corrections.
+    pub seems_to_fly: bool,
+    pub flaps: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -170,7 +205,7 @@ pub struct Explained {
 /// What is left to do, and what is known.
 #[derive(Default)]
 pub struct Work {
-    plan: Option<Coming>,
+    plan: Option<Order>,
     frames: VecDeque<(u64, u32, u32, bool)>,
     pictures: VecDeque<Picture>,
     /// The version of the last one.
@@ -192,21 +227,13 @@ struct Base {
     arranged: u32,
 }
 
-struct Coming {
-    number: u64,
-    wish: Wish,
-    base: Option<u64>,
-    view: [u32; 2],
-    font: f32,
-    shown: u64,
-    has: Vec<u32>,
-}
-
 /// A bird that can move.
 struct Ready {
     /// Of its cutout.
     version: u32,
     fix: Fix,
+    /// What its picture shows in a collage, where it has a border and a shadow.
+    area: Option<Rect>,
     bird: Bird,
     skin: Skin,
     /// The version, the size and the light of its last picture, see [`STALE`].
@@ -231,6 +258,43 @@ pub(super) struct Set {
     has_stage: bool,
     /// How many pictures of plants it has.
     planted: usize,
+    pub collage: Option<Collage>,
+}
+
+/// A collage whose birds move. The page has all pictures already, and only needs the frames.
+#[derive(Clone)]
+pub(super) struct Collage {
+    pub found: Rc<Found>,
+    pub plan: Plan,
+    pub fixes: BTreeMap<u32, Fix>,
+    pub how: How,
+}
+
+impl Collage {
+    /// The places of its birds on a canvas with so many times as many pixels, from back to front.
+    pub fn homes(&self, times: f32) -> Vec<Home> {
+        let places = self.found.arrangement.places.iter();
+        let homes = places.map(|place| Home {
+            key: self.found.numbers[place.bird],
+            place: Place {
+                at: place.at * times,
+                size: place.size * times,
+                ..*place
+            },
+            wish: Default::default(),
+        });
+        homes.collect()
+    }
+
+    /// How they move. They do the same on the screen and in a file.
+    pub fn paper(&self, size: [u32; 2]) -> Paper {
+        let (moves, lively) = self.how;
+        Paper {
+            moves,
+            lively,
+            ..Paper::new(size, SECONDS, 0)
+        }
+    }
 }
 
 /// A picture of a bird that the page still has to get.
@@ -244,12 +308,27 @@ struct Picture {
 }
 
 impl Ready {
+    /// A bird for a scene.
     fn new(member: &Member, fix: Fix) -> Self {
         let bird = member.bird.clone().without_loose_pieces();
         Self {
             version: member.version,
             skin: paint::corrected(&bird, &fix),
             fix,
+            area: None,
+            bird,
+            picture: None,
+        }
+    }
+
+    /// The same for a collage, where the bird may be another cutout than the newest one.
+    fn on_paper(member: &Member, mut bird: Bird, fix: Fix, area: Rect) -> Self {
+        bird.about.joints = member.bird.about.joints;
+        Self {
+            version: member.version,
+            skin: Skin::new(&bird, Rig::corrected(&bird, &fix), &area),
+            fix,
+            area: Some(area),
             bird,
             picture: None,
         }
@@ -259,26 +338,7 @@ impl Ready {
 impl Work {
     pub fn take(&mut self, order: Order) {
         match order {
-            Order::Plan {
-                number,
-                wish,
-                base,
-                view,
-                font,
-                shown,
-                has,
-            } => {
-                let wish = *wish;
-                self.plan = Some(Coming {
-                    number,
-                    wish,
-                    base,
-                    view,
-                    font,
-                    shown,
-                    has,
-                });
-            }
+            plan @ (Order::Plan { .. } | Order::Bend { .. }) => self.plan = Some(plan),
             Order::Frames {
                 number,
                 from,
@@ -339,7 +399,9 @@ impl Studio {
             ));
             set.tags = Some(tags);
         }
-        let tags = set.tags.as_ref().filter(|_| is_explained);
+        // A person can correct the joints of a collage, so its frames always have them.
+        let tags = set.tags.as_ref();
+        let tags = tags.filter(|_| is_explained || set.collage.is_some());
         let loops = (SECONDS * FRAMES) as u32;
         all.extend((from..from + count).map(|frame| {
             let time = (frame % loops) as f32 / FRAMES;
@@ -356,30 +418,161 @@ impl Studio {
 
     /// Does one piece of the other work, if there is any.
     pub(super) fn set_scene(&mut self) -> Option<Vec<Told>> {
-        if let Some(coming) = self.scene.plan.take() {
+        if let Some(order) = self.scene.plan.take() {
             // One bird at a time, so that frames don't have to wait.
-            let new = coming.wish.birds.iter().find_map(|one| {
-                let number = &one.bird;
-                let member = self.birds.get(number)?;
-                let fix = coming.wish.fixes.get(number).cloned().unwrap_or_default();
-                let ready = self.scene.birds.get(number);
-                let is_ready = |ready: &Ready| ready.version == member.version && ready.fix == fix;
-                (!ready.is_some_and(is_ready)).then(|| (*number, Ready::new(member, fix)))
-            });
-            if let Some((number, ready)) = new {
+            if let Some((number, ready)) = self.get_ready(&order) {
                 self.scene.birds.insert(number, ready);
-                self.scene.plan = Some(coming);
+                self.scene.plan = Some(order);
                 return Some(Vec::new());
             }
-            return Some(vec![told(self.plan(coming), None)]);
+            let told = match order {
+                Order::Bend { .. } => self.bend(order),
+                _ => self.plan(order).map(|planned| told(planned, None)),
+            };
+            return Some(told.into_iter().collect());
         }
         let of_stage = self.picture_of_stage();
         let of_stage = of_stage.or_else(|| self.picture_of_plant());
         of_stage.or_else(|| self.picture_of_bird())
     }
 
-    fn plan(&mut self, coming: Coming) -> Answer {
-        let Coming {
+    /// The next bird of a scene or a collage that can't move yet.
+    fn get_ready(&self, order: &Order) -> Option<(u32, Ready)> {
+        let find = |number: u32, fixes: &BTreeMap<u32, Fix>, area: Option<Rect>| {
+            let (member, known) = (self.birds.get(&number)?, self.scene.birds.get(&number));
+            let fix = fixes.get(&number).cloned().unwrap_or_default();
+            let is_ready = known.is_some_and(|known| {
+                (known.version, &known.fix, known.area) == (member.version, &fix, area)
+            });
+            (!is_ready).then_some((member, fix))
+        };
+        match order {
+            Order::Plan { wish, .. } => wish.birds.iter().find_map(|one| {
+                let (member, fix) = find(one.bird, &wish.fixes, None)?;
+                Some((one.bird, Ready::new(member, fix)))
+            }),
+            Order::Bend { sheet, .. } => {
+                let found = self.found(sheet)?;
+                found.arrangement.places.iter().find_map(|place| {
+                    let number = found.numbers[place.bird];
+                    let (_, area) = *self.made.get(&number)?;
+                    let (member, fix) = find(number, &sheet.fixes, Some(area))?;
+                    let bird = found.birds[place.bird].clone();
+                    Some((number, Ready::on_paper(member, bird, fix, area)))
+                })
+            }
+            Order::Frames { .. } => None,
+        }
+    }
+
+    /// The birds of a collage and their places. `None` if another one has been ordered since.
+    fn found(&self, sheet: &Sheet) -> Option<&Rc<Found>> {
+        let show = self.show.as_ref()?;
+        show.found.as_ref().filter(|_| show.number == sheet.picture)
+    }
+
+    /// Plans how the birds of a collage move.
+    fn bend(&mut self, order: Order) -> Option<Told> {
+        let Order::Bend {
+            number,
+            sheet,
+            shown,
+        } = order
+        else {
+            return None;
+        };
+        let (found, show) = (self.found(&sheet)?.clone(), self.show.as_ref()?);
+        let collage = Collage {
+            plan: show.plan.clone(),
+            fixes: sheet.fixes,
+            how: sheet.how,
+            found,
+        };
+        let homes = collage.homes(1.0);
+        let ready = homes.iter().map(|home| self.scene.birds.get(&home.key));
+        let ready = ready.collect::<Option<Vec<_>>>()?;
+        let birds = Vec::from_iter(ready.iter().map(|ready| ready.bird.clone()));
+        let skins = Arc::<[Skin]>::from_iter(ready.iter().map(|ready| ready.skin.clone()));
+        let size = collage.found.arrangement.size;
+        let scene = Scene::on_paper(&birds, &skins, &homes, collage.paper(size));
+        let jointed = homes.iter().zip(&birds).zip(&*skins);
+        let jointed = jointed.map(|((home, bird), Skin { rig, .. })| Jointed {
+            place: home.place,
+            bones: rig.bones(),
+            joints: (rig.joints().into_iter())
+                .map(|(joint, at)| End {
+                    joint,
+                    at,
+                    from: rig.source(joint),
+                })
+                .collect(),
+            is_flying: rig.is_flying,
+            seems_to_fly: Rig::seems_to_fly(bird),
+            flaps: rig.flaps,
+        });
+        let meshes = skins.iter().enumerate().map(|(k, skin)| Layer {
+            points: skin.rest.clone(),
+            triangles: skin.triangles.clone(),
+            ..Layer::new(Look::Bird(k))
+        });
+        let meshes = frame::write(&Vec::from_iter(meshes));
+        let numbers = Vec::from_iter(homes.iter().map(|home| home.key));
+        let work = &self.scene;
+        let planned = Planned {
+            number,
+            keeps_places: (work.scenes.iter())
+                .any(|set| set.number == shown && set.collage.is_some()),
+            size,
+            scenery: None,
+            has_front: false,
+            plants: Vec::new(),
+            suits_plants: false,
+            suiting: Vec::new(),
+            has_wind: false,
+            has_light: false,
+            birds: numbers.iter().map(|number| (*number, None)).collect(),
+            actors: (scene.actors.iter())
+                .map(|actor| Acting {
+                    birds: vec![numbers[actor.bird]],
+                    reasons: actor.reasons.clone(),
+                })
+                .collect(),
+            left_out: Vec::new(),
+            reasons: Vec::new(),
+            jointed: jointed.collect(),
+        };
+        let set = Set {
+            number,
+            tags: Some(Tags::of_font(&scene, &skins, 1.0)),
+            scene: scene.into(),
+            photo: None,
+            numbers,
+            birds,
+            skins,
+            font: 1.0,
+            view: [1; 2],
+            air: None,
+            has_stage: true,
+            planted: 0,
+            collage: Some(collage),
+        };
+        self.keep(set, shown);
+        Some(told(Answer::Planned(planned.into()), Some(meshes)))
+    }
+
+    /// Keeps a set, and forgets those that nobody needs any more.
+    fn keep(&mut self, set: Set, shown: u64) {
+        let film = self.film.as_ref();
+        let is_filmed = |number: u64| film.is_some_and(|film| film.needs(number));
+        let Work { scenes, birds, .. } = &mut self.scene;
+        scenes.retain(|set| set.number == shown || is_filmed(set.number));
+        scenes.push(set);
+        birds.retain(|bird, _| scenes.iter().any(|set| set.numbers.contains(bird)));
+    }
+
+    /// Plans a scene.
+    fn plan(&mut self, order: Order) -> Option<Answer> {
+        let Order::Plan {
             number,
             wish,
             base,
@@ -387,7 +580,10 @@ impl Studio {
             font,
             shown,
             has,
-        } = coming;
+        } = order
+        else {
+            return None;
+        };
         let (mut numbers, mut keys, mut coming) = (Vec::new(), Vec::new(), Vec::new());
         let (mut birds, mut skins) = (Vec::new(), Vec::new());
         for one in wish.birds {
@@ -506,7 +702,8 @@ impl Studio {
         let planned = Planned {
             number,
             keeps_places: (work.scenes.iter())
-                .any(|set| set.number == shown && scene.has_places_of(&set.scene)),
+                .filter(|set| set.number == shown && set.collage.is_none())
+                .any(|set| scene.has_places_of(&set.scene)),
             size: scene.size,
             scenery: scene.stage.scenery,
             has_front: scene.cover.is_some(),
@@ -532,11 +729,8 @@ impl Studio {
                 .map(|(bird, why)| (number_of(*bird), why.clone()))
                 .collect(),
             reasons: scene.reasons.clone(),
+            jointed: Vec::new(),
         };
-        let film = self.film.as_ref();
-        let is_filmed = |number: u64| film.is_some_and(|film| film.needs(number));
-        work.scenes
-            .retain(|set| set.number == shown || is_filmed(set.number));
         // Those that were used last come last.
         work.bases.extend(base);
         work.bases.push_back(Base {
@@ -549,7 +743,7 @@ impl Studio {
         while work.bases.len() > BASES {
             work.bases.pop_front();
         }
-        work.scenes.push(Set {
+        let set = Set {
             number,
             air: map.and_then(|map| Air::new(&scene, &map)),
             has_stage: false,
@@ -562,11 +756,10 @@ impl Studio {
             tags: None,
             font,
             view,
-        });
-        let scenes = &work.scenes;
-        let is_used = |bird: &u32| scenes.iter().any(|set| set.numbers.contains(bird));
-        work.birds.retain(|bird, _| is_used(bird));
-        Answer::Planned(planned.into())
+            collage: None,
+        };
+        self.keep(set, shown);
+        Some(Answer::Planned(planned.into()))
     }
 
     /// The whole picture of a stage, if it is there.

@@ -1,7 +1,6 @@
 //! Files of birds that move: GIFs, and files for a website. Whether the birds are in a collage or in a scene, both are made in the
 //! same way: in steps, so that other orders are heard in between.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -10,12 +9,13 @@ use beaker::collage::{ground, Bird, Credit, Scenery};
 use beaker_animation::live::{About, Live, Staged};
 use beaker_animation::scene::air::Air;
 use beaker_animation::scene::{Made, Reel};
-use beaker_animation::{Fix, Rig, Scene, Skin};
+use beaker_animation::{Rig, Scene, Skin};
 use image::{DynamicImage, RgbImage, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
-use super::{animation, finish, Plan, Studio, Told, PLANTS};
-use crate::collage::animation::{FileKind, How, OF_GIF};
+use super::scene::{Collage, Set as Planned};
+use super::{finish, Studio, Told, PLANTS};
+use crate::collage::animation::{FileKind, OF_GIF};
 use crate::collage::Paper;
 
 /// The longer side of a collage in pixels. More would make a GIF too large to send. A browser draws the same few pictures again and
@@ -27,19 +27,10 @@ const LONGEST_LIVE: f32 = 1200.0;
 pub struct Order {
     pub number: u64,
     pub kind: FileKind,
-    pub of: Of,
-}
-
-/// What a file shows.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum Of {
-    Collage {
-        plan: Box<Plan>,
-        fixes: BTreeMap<u32, Fix>,
-        how: How,
-    },
-    /// The scene with this number, which is planned already.
-    Scene { number: u64, is_explained: bool },
+    /// The number of the scene or the collage, which the studio has planned already.
+    pub of: u64,
+    /// Whether bones and tags are in it.
+    pub is_explained: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,10 +72,9 @@ impl Film {
         Self { order, step: None }
     }
 
-    /// Whether it still has to begin with this scene.
-    pub fn needs(&self, scene: u64) -> bool {
-        let is_it = matches!(self.order.of, Of::Scene { number, .. } if number == scene);
-        is_it && self.step.is_none()
+    /// Whether it still has to begin with what has this number.
+    pub fn needs(&self, number: u64) -> bool {
+        self.order.of == number && self.step.is_none()
     }
 }
 
@@ -114,12 +104,12 @@ impl Set {
 
 impl Studio {
     /// The next step of a file, if there is one to make.
-    pub(super) fn film(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
+    pub(super) fn film(&mut self) -> Option<Vec<Told>> {
         let mut film = self.film.take()?;
         let number = film.order.number;
         let made = match &mut film.step {
             Some(step) => step(),
-            None => self.begin(&film.order, is_wanted).map(|step| {
+            None => self.begin(&film.order).map(|step| {
                 film.step = Some(step);
                 Made::Share(0.0)
             }),
@@ -141,31 +131,23 @@ impl Studio {
         Some(vec![(super::Answer::Film(answer), bytes)])
     }
 
-    fn begin(&mut self, order: &Order, is_wanted: &(dyn Fn() -> bool + Sync)) -> Result<Step> {
-        let set = match &order.of {
-            Of::Collage { plan, fixes, how } => {
+    fn begin(&mut self, order: &Order) -> Result<Step> {
+        let set = self.scene.set(order.of);
+        let set = set.context("it is not there any more")?;
+        let set = match set.collage.clone() {
+            Some(collage) => {
                 let longest = order.kind.live().map_or(LONGEST, |_| LONGEST_LIVE);
-                self.of_collage(plan, fixes, *how, longest, is_wanted)?
+                let birds = set.birds.clone();
+                self.of_collage(&collage, birds, longest)?
             }
-            Of::Scene {
-                number,
-                is_explained,
-            } => self.of_scene(*number, *is_explained)?,
+            None => self.of_scene(set, order.is_explained)?,
         };
         set.film(order.kind)
     }
 
-    /// A collage as it is on the screen, although better cutouts may have come since.
-    fn of_collage(
-        &mut self,
-        plan: &Plan,
-        fixes: &BTreeMap<u32, Fix>,
-        how: How,
-        longest: f32,
-        is_wanted: &(dyn Fn() -> bool + Sync),
-    ) -> Result<Set> {
-        let stays = self.pictures.back().map(|(number, _)| (*number, false));
-        let found = self.arranged(plan, 0, stays, is_wanted)?;
+    /// A collage of these birds as it is on the screen, although better cutouts may have come since.
+    fn of_collage(&mut self, collage: &Collage, birds: Vec<Bird>, longest: f32) -> Result<Set> {
+        let (found, plan) = (&collage.found, &collage.plan);
         let [width, height] = found.arrangement.size;
         let times = (longest / width.max(height) as f32).min(1.0);
         let arrangement = found.arrangement.clone().scaled(times);
@@ -184,21 +166,15 @@ impl Studio {
         let mut above = RgbaImage::new(width, height);
         arrangement.setting.draw_above(&mut above, &finish);
 
-        let places = &arrangement.places;
-        let birds = places.iter().map(|place| found.birds[place.bird].clone());
-        let birds = Vec::from_iter(birds);
         let paper = beaker_animation::scene::Paper {
             finish,
             typical: times * found.typical().unwrap_or(1.0),
             above: Some(above),
-            ..animation::paper(arrangement.size, how)
+            ..collage.paper(arrangement.size)
         };
-        let homes = places
-            .iter()
-            .map(|place| (found.numbers[place.bird], *place));
-        let homes = animation::homes(homes);
+        let homes = collage.homes(times);
         let skins = homes.iter().zip(&birds).map(|(home, bird)| {
-            let fix = fixes.get(&home.key).cloned().unwrap_or_default();
+            let fix = collage.fixes.get(&home.key).cloned().unwrap_or_default();
             paper.skin(bird, Rig::corrected(bird, &fix), &home.place)
         });
         let skins = Arc::<[Skin]>::from_iter(skins);
@@ -219,9 +195,7 @@ impl Studio {
         })
     }
 
-    fn of_scene(&self, number: u64, is_explained: bool) -> Result<Set> {
-        let set = self.scene.set(number);
-        let set = set.context("it is not there any more")?;
+    fn of_scene(&self, set: &Planned, is_explained: bool) -> Result<Set> {
         let picture = self.whole_stage(set);
         let scene = set.scene.clone();
         let plants = scene.plants.iter().map(|plant| plant.planted.decoration);
@@ -248,8 +222,12 @@ impl Studio {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use beaker::collage::made_up;
 
+    use super::super::scene::{self, Sheet};
+    use super::super::Order as Any;
     use super::*;
     use crate::collage::animation::Motion;
     use crate::collage::{Choice, Kind};
@@ -263,15 +241,28 @@ mod tests {
         choice.recipe.paper = paper;
         let seats = Vec::from_iter((0..4).map(|bird| (bird, bird)));
         let plan = choice.plan(Kind::Page, &seats, [300, 200]);
-        let of = Of::Collage {
-            plan: plan.into(),
+        let sheet = Sheet {
+            picture: 1,
             fixes: BTreeMap::new(),
             how: Motion::default().how(),
         };
-        studio.take(super::super::Order::Film(Some(Order {
+        studio.take(Any::Show {
+            number: 1,
+            view: plan.size,
+            plan: plan.into(),
+            is_rough: false,
+            stays: None,
+        });
+        studio.take(Any::Scene(scene::Order::Bend {
+            number: 1,
+            sheet: sheet.into(),
+            shown: 0,
+        }));
+        studio.take(Any::Film(Some(Order {
             number: 1,
             kind: FileKind::Gif,
-            of,
+            of: 1,
+            is_explained: false,
         })));
         let told = std::iter::from_fn(|| studio.step(&|| true)).flatten();
         let (_, bytes) = told.last().unwrap();

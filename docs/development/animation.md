@@ -176,7 +176,7 @@ Both pages share one `Collages` with one `Choice`, so every change on one of the
 | `view/animation.rs` | The page: the pictures on their meshes, the joints under a finger, and the tabs. It is a module of `view/collages.rs`, because it uses the same private state |
 | `collage/animation.rs` | What can be chosen (`Motion`, a part of the `Recipe`, so it is kept in the settings) |
 | `view/frames.rs` | The clock: which frames are there, which ones to order, and what is between two of them. Scenes use it, too |
-| `collage/studio/animation.rs` | Everything else for the screen, in a thread or in a web worker: choosing the joints, computing the weights, and bending the birds |
+| `collage/studio/scene.rs`, `view/scene.rs` | The birds as they move, of scenes and of collages, see [scenes.md](scenes.md#in-the-gui) |
 | `collage/studio/film.rs` | GIFs and files for a website, of collages and of scenes, made in steps |
 | `why.rs` | The reasons of "Show why" as sentences |
 | `app/tests/animation.rs` | The tests |
@@ -196,12 +196,10 @@ Both pages share one `Collages` with one `Choice`, so every change on one of the
 
 How a collage moves:
 
-- **Drawing.** The studio bends the birds ahead of time, 30 times for each second of the animation, and the page moves everything evenly between two of these frames. It paints the meshes with the textures that the page Collages uses. So the page's program doesn't contain the rules for motion, and a slow computation doesn't hold up the page. About half a second of frames is there in advance. If none is left, the birds stop until there are 8 again.
-  - **What the studio sends.** For each bird an `Actor`: its bones, its joints, and the mesh as it is in the photo. Each frame then has the points of all meshes and bones in units of the birds, in the same format as the frames of scenes (`scene::frame`). The page knows where each bird is in the collage, so a bird that is moved there needs no new frames.
-  - **Versions.** Each mesh has its own version, which the frames name. If a bird gets a sharper picture, it keeps the old mesh until there is a frame for the new one. If a joint is corrected, the bird is as in its photo until then.
-  - **Rounds.** If the motions or the birds change, the frames are made again from the present moment on (`Animation::order_frames`), and the studio drops what was ordered before. Until the new ones are there, the old ones are shown. The birds then go from the old motion to the new one in 0.6 seconds, so none of them jumps.
-  - **Standing still.** Until the mesh of a bird is there, it stands still. If the animation is paused or all motions are off, nothing is drawn any more.
-- **Loop.** After 36 seconds, everything begins again. The birds share one plan for this time, so that usually only one of them does something, and a GIF shows what was on the screen. Hops are off unless somebody switches them on.
+- **A collage is a scene on paper.** When the picture of a collage is there, the page orders how its birds move (`Order::Bend` with a `Sheet`). The studio plans that in the same way as a scene, with the places of the collage as homes (`Scene::on_paper`), and the page asks for the frames of both in the same way.
+- **Drawing.** The page paints the textures of the still picture, and takes the shape of each bird from the frames in units of the bird. It knows where each bird is in the collage, so a bird that is moved there needs no new plan. So the page's program doesn't contain the rules for motion, and a slow computation doesn't hold up the page.
+- **Changes.** If the birds or their motions change, the studio plans them again, and the old motion goes on until the new one is ready. The birds then go from one to the other in 0.6 seconds, so none of them jumps. If a joint is corrected, the bird is as in its photo until the new motion is there.
+- **Standing still.** Until all birds are planned, they stand still. If the animation is paused or all motions are off, nothing is drawn any more.
 - **Less motion.** If the system asks for less motion, the animation starts paused, and all birds are as in their photos.
 - **Joints.** Touching a bird shows its joints. Each one can be dragged or moved with the arrow keys, and there is a switch between "Sitting" and "Flying". Corrections are kept in `Choice::fixes`, so they can be undone. They belong to the number of the bird and not to its seat, because another photo in the same seat has other joints, and the first one gets its own back. The studio then finds the other joints again: once the tail is where it should be, the leg beside it is a leg.
 - **GIF.** It is 800 pixels wide or high, with 25 frames per second. It has a background even if the collage has none, because a GIF has no half-transparent pixels. A change to the collage or its motion stops it, but the pages can be left while it is made.

@@ -3,32 +3,28 @@
 //! module draws them. `docs/development/animation.md` explains how.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use beaker::collage::{Bird, Place, Point};
 use beaker::count;
 use beaker_animation::scene::explain::{beside_all, texts, Still, Tag};
-use beaker_animation::scene::frame::read;
-use beaker_animation::scene::paint::{Layer, Look as Of};
 use beaker_animation::{Bone, Fix, Joint, Reason, Source};
-use egui::epaint::{Mesh, Vertex};
+use egui::epaint::Mesh;
 use egui::{
     pos2, vec2, Align2, Color32, CursorIcon, Key, Pos2, Rect, Response, RichText, Role, Sense,
     Shape, Stroke, TextureId, Ui, Vec2, WidgetInfo,
 };
 
-use super::frames::Frames;
 use super::library::shelf;
 use super::panels::chip;
-use super::scene::Film;
 use super::{is_choosing, pill, quiet, Collages, Wish};
 use crate::bones;
-use crate::collage::animation::{FileKind, How, Make, Motion, Move, Pace, MOST};
-use crate::collage::studio::animation::{Actor, Answer, Frames as Wanted, Order};
-use crate::collage::studio::{film, Desk, Order as Any};
-use crate::collage::{self, Format, Kind, Paper, Plan};
+use crate::collage::animation::{FileKind, Make, Motion, Move, Pace, MOST};
+use crate::collage::studio::scene::Sheet;
+use crate::collage::studio::{film, Order as Any};
+use crate::collage::{self, Choice, Kind, Paper};
 use crate::collection::Item;
 use crate::frame::DrawerSize;
 use crate::nav::{self, Over, Step};
@@ -38,10 +34,6 @@ use crate::view::{toggle_bones, Action, Cx, Drawer, Tab, Title, Tone, Verb, View
 use crate::why;
 use crate::widgets::{self, knob, row, Button, Icon, Look, Segmented, Turned, KNOB};
 
-/// How long the birds need to begin to move, or to move in another way, in seconds.
-const BEGIN: f32 = 0.6;
-/// If a point of a bird would go so far at once, in units, it goes there slowly.
-const JUMP: f32 = 0.02;
 /// The time between two frames, in milliseconds. Heads turn within 100.
 const FRAME: u64 = 33;
 /// A joint is taken by a finger or a mouse that is so close to it, in points.
@@ -65,30 +57,6 @@ pub type Bend<'a> = &'a dyn Fn(u32, TextureId, [f32; 4], &dyn Fn(Point) -> Pos2)
 pub struct Animation {
     /// Until somebody touches the button, this is what the system asks for.
     is_paused: Option<bool>,
-    frames: Frames,
-    /// When they went on, in seconds.
-    last: f64,
-    /// What the frames show: how the birds move, and the version and the place of each one when all were there. Whenever it
-    /// changes, another round begins.
-    wanted: (How, Vec<(u32, Place)>),
-    round: u32,
-    /// The round of the last frame that was on the screen.
-    shown: Option<u32>,
-    /// How many of its frames are still to come.
-    #[cfg(test)]
-    due: u32,
-    /// The birds whose mesh was ordered and has not come.
-    #[cfg(test)]
-    meshless: BTreeSet<u32>,
-    /// The furthest that any joint went at once when there were other frames: of birds that kept their meshes, and of those that
-    /// got others at the same moment.
-    #[cfg(test)]
-    jump: [f32; 2],
-    actors: HashMap<u32, Moving>,
-    /// A bird that moves keeps its mesh until there is a frame for the new one.
-    coming: HashMap<u32, Moving>,
-    /// Which meshes were ordered: for this texture, after joints came so many times, and with these corrections.
-    asked: HashMap<u32, (TextureId, u32, Fix)>,
     /// The joint that is dragged, and how far it was from the finger.
     drag: Option<(Joint, egui::Vec2)>,
     gif: Option<Gif>,
@@ -173,156 +141,19 @@ impl Default for Tags {
     }
 }
 
-/// A bird that can move.
-struct Moving {
-    actor: Actor,
-    /// As it is in the photo.
-    mesh: Layer,
-    reasons: Vec<Reason>,
-    /// How much it moves, from 0 to 1. While a joint is dragged, the bird is as in its photo.
-    awake: f32,
-    /// Where its points were when it began to move in another way. `None` if that was as in the photo.
-    before: Option<[Vec<Point>; 2]>,
-    /// Where the vertices of the mesh and `Actor::ends` are now.
-    now: [Vec<Point>; 2],
-}
-
-impl Moving {
-    fn new(actor: Actor, mesh: Layer) -> Self {
-        let mut new = Self {
-            actor,
-            mesh,
-            reasons: Vec::new(),
-            awake: 0.0,
-            before: None,
-            now: Default::default(),
-        };
-        new.now = new.still();
-        new
-    }
-
-    /// Whether it is not as in its photo any more.
-    fn has_begun(&self) -> bool {
-        self.awake > 0.0 || self.before.is_some()
-    }
-
-    fn still(&self) -> [Vec<Point>; 2] {
-        let ends = self.actor.ends().map(|end| end.at);
-        [self.mesh.points.clone(), ends.collect()]
-    }
-
-    /// Its points in a frame, if it is in there.
-    fn find<'a>(&self, layers: &'a [Layer]) -> Option<[&'a [Point]; 2]> {
-        let version = self.actor.version as usize;
-        let points = |look| {
-            let layer = layers.iter().find(|layer| layer.look == look)?;
-            Some(layer.points.as_slice())
-        };
-        Some([points(Of::Bird(version))?, points(Of::Bones(version))?])
-    }
-
-    /// Goes to points that belong to other motions than the last ones. It begins where it is, so that it does not jump.
-    fn change(&mut self, points: Option<[&[Point]; 2]>) {
-        let was = std::mem::take(&mut self.now);
-        self.follow(points);
-        let all = was.iter().zip(&self.now);
-        let mut all = all.flat_map(|(was, now)| was.iter().zip(now));
-        if points.is_some() && all.any(|(was, now)| (*now - *was).length() > JUMP) {
-            (self.before, self.awake) = (Some(was), 0.0);
-            self.follow(points);
-        }
-    }
-
-    /// Goes to these points, as far as it is awake.
-    fn follow(&mut self, points: Option<[&[Point]; 2]>) {
-        self.before.take_if(|_| points.is_none());
-        self.now = self.before.clone().unwrap_or_else(|| self.still());
-        let share = self.awake * self.awake * (3.0 - 2.0 * self.awake);
-        for (now, to) in self.now.iter_mut().zip(points.into_iter().flatten()) {
-            for (at, to) in now.iter_mut().zip(to) {
-                *at += (*to - *at) * share;
-            }
-        }
-    }
-
-    fn bones(&self) -> Vec<Bone> {
-        let mut bones = self.actor.bones.clone();
-        let ends = bones.iter_mut().flat_map(|bone| &mut bone.ends);
-        for (end, at) in ends.zip(&self.now[1]) {
-            end.at = *at;
-        }
-        bones
-    }
-
-    /// The joints that a person can move.
-    fn joints(&self) -> impl Iterator<Item = (Joint, Point)> + '_ {
-        let (joints, now) = (&self.actor.joints, &self.now[1]);
-        let now = now.iter().skip(now.len() - joints.len());
-        joints.iter().map(|end| end.joint).zip(now.copied())
-    }
-
-    /// The picture over the mesh.
-    fn mesh(
-        &self,
-        texture: TextureId,
-        [left, top, width, height]: [f32; 4],
-        on_screen: &dyn Fn(Point) -> Pos2,
-    ) -> Mesh {
-        let mut mesh = Mesh::with_texture(texture);
-        let vertices = self.now[0].iter().zip(&self.mesh.points);
-        mesh.vertices = Vec::from_iter(vertices.map(|(at, rest)| Vertex {
-            pos: on_screen(*at),
-            uv: pos2((rest.x - left) / width, (rest.y - top) / height),
-            color: Color32::WHITE,
-        }));
-        mesh.indices = self.mesh.triangles.as_flattened().to_vec();
-        mesh
-    }
-}
-
 /// A GIF, or another file with the animation, that is made or ready.
 struct Gif {
     number: u64,
     kind: FileKind,
-    of: Subject,
+    of: Shown,
+    /// The studio begins as soon as it has planned how the birds move.
+    is_ordered: bool,
     share: f32,
     done: Option<Result<Arc<Vec<u8>>, String>>,
 }
 
-/// What a GIF shows.
-#[derive(PartialEq)]
-pub(super) struct Subject {
-    /// The format that a person has chosen. Without one, the picture suits the screen, and a GIF stays when a phone is turned.
-    format: Option<Format>,
-    what: What,
-}
-
-#[derive(PartialEq)]
-enum What {
-    Collage(Box<Collage>),
-    Scene(Box<Film>),
-}
-
-struct Collage {
-    plan: Plan,
-    fixes: BTreeMap<u32, Fix>,
-    how: How,
-}
-
-impl PartialEq for Collage {
-    fn eq(&self, other: &Self) -> bool {
-        // Their order depends on the size of the picture.
-        let whole = |all: &Self| {
-            let mut plan = all.plan.clone();
-            let names = std::mem::take(&mut plan.names).into_iter();
-            let names = names.map(Some).chain(std::iter::repeat(None));
-            let birds = std::mem::take(&mut plan.birds).into_iter().zip(names);
-            plan.size = [0, 0];
-            (plan, BTreeMap::from_iter(birds))
-        };
-        self.how == other.how && self.fixes == other.fixes && whole(self) == whole(other)
-    }
-}
+/// What a GIF shows: what a person has chosen, the birds, and whether it has bones and tags. A GIF stays when a phone is turned.
+type Shown = (Choice, BTreeMap<u32, u32>, bool);
 
 impl Animation {
     /// Somebody who has started an animation on a device that is set to reduce motion wants the next ones to play, too.
@@ -352,44 +183,6 @@ impl Animation {
         hovered.filter(|_| left <= 0.0)
     }
 
-    /// Takes an answer of the studio.
-    pub fn take(&mut self, answer: Answer, bytes: Option<Vec<u8>>) {
-        let bytes = bytes.unwrap_or_default();
-        match answer {
-            Answer::Skin(actor) => {
-                let mesh = read(&bytes).and_then(|mut layers| layers.pop());
-                if let Some(mesh) = mesh {
-                    let bird = actor.bird;
-                    #[cfg(test)]
-                    self.meshless.remove(&bird);
-                    let new = Moving::new(*actor, mesh);
-                    self.coming.remove(&bird);
-                    let moves = self.actors.get(&bird).is_some_and(Moving::has_begun);
-                    let birds = match moves {
-                        true => &mut self.coming,
-                        false => &mut self.actors,
-                    };
-                    birds.insert(bird, new);
-                }
-            }
-            Answer::Reasons(version, reasons) => {
-                let mut all = self.actors.values_mut().chain(self.coming.values_mut());
-                if let Some(own) = all.find(|own| own.actor.version == version) {
-                    own.reasons = reasons;
-                }
-            }
-            Answer::Frame { round, frame } => {
-                if let Some(layers) = read(&bytes).filter(|_| round == self.round) {
-                    self.frames.put(frame, layers);
-                    #[cfg(test)]
-                    {
-                        self.due -= 1;
-                    }
-                }
-            }
-        }
-    }
-
     /// Takes an answer about the file that is made.
     pub fn take_film(&mut self, answer: film::Answer, bytes: Option<Vec<u8>>) {
         let (film::Answer::Share { number, .. } | film::Answer::Done { number, .. }) = answer;
@@ -410,125 +203,14 @@ impl Animation {
         let mut gif = self.gif.take();
         let unfinished = gif.as_mut().filter(|gif| gif.done.is_none());
         let has_failed = unfinished.map(|gif| gif.done = Some(Err(super::STOPPED.into())));
-        // A new one begins again with the versions.
         *self = Self {
             is_paused: self.is_paused,
             number: self.number,
-            round: self.round,
             hints: self.hints,
             gif,
             ..Self::default()
         };
         has_failed.is_some()
-    }
-
-    /// Goes on with the frames, and moves the birds whose mesh has the newest corrections. Returns whether anything moves.
-    fn tick(&mut self, ui: &Ui, fixes: &BTreeMap<u32, Fix>, is_still: bool) -> bool {
-        let now = ui.input(|input| input.time);
-        let seconds = (now - self.last).clamp(0.0, 0.1) as f32;
-        self.last = now;
-        let is_paused = self.is_paused();
-        let is_moving = !is_paused && !is_still;
-        if is_moving {
-            self.frames.go_on(seconds);
-        }
-        let layers = self.frames.layers();
-        let round = self.frames.round();
-        let is_new = std::mem::replace(&mut self.shown, round) != round;
-        let is_there = |_: &u32, new: &mut Moving| new.find(&layers).is_some();
-        #[cfg(test)]
-        let before = self.places_of_joints();
-        // Nothing can lead from the old mesh of a bird to the new one, but it goes on at the same moment.
-        let mut replaced = BTreeSet::new();
-        for (bird, mut new) in self.coming.extract_if(is_there) {
-            if let Some(old) = self.actors.get(&bird) {
-                new.awake = if old.before.is_some() { 1.0 } else { old.awake };
-                replaced.insert(bird);
-            }
-            self.actors.insert(bird, new);
-        }
-        let mut goes_on = is_moving;
-        for (bird, own) in &mut self.actors {
-            let fix = fixes.get(bird).cloned().unwrap_or_default();
-            let is_fixed = own.actor.fix == fix;
-            let points = own.find(&layers).filter(|_| is_fixed);
-            if points.is_none() && is_fixed && own.has_begun() {
-                // These frames have a newer mesh, or there is an even newer one. Until its frames come, the bird stays as it is.
-                continue;
-            }
-            if points.is_none() {
-                own.awake = 0.0;
-            } else if !is_paused {
-                own.awake = (own.awake + seconds / BEGIN).min(1.0);
-                goes_on |= own.awake < 1.0;
-            }
-            match is_new && !replaced.contains(bird) {
-                true => own.change(points),
-                false => own.follow(points),
-            }
-        }
-        #[cfg(test)]
-        for (bird, now) in self.places_of_joints() {
-            let was = before
-                .get(&bird)
-                .filter(|was| is_new && was.len() == now.len());
-            let ways = was.into_iter().flatten().zip(now);
-            let ways = ways.map(|(was, now)| (now - *was).length());
-            let jump = &mut self.jump[usize::from(replaced.contains(&bird))];
-            *jump = ways.fold(*jump, f32::max);
-        }
-        goes_on
-    }
-
-    #[cfg(test)]
-    fn places_of_joints(&self) -> HashMap<u32, Vec<Point>> {
-        let actors = self.actors.iter();
-        actors
-            .map(|(bird, own)| (*bird, own.now[1].clone()))
-            .collect()
-    }
-
-    /// Orders the next frames with these birds. They are made again if the birds or their motions are others now.
-    fn order_frames(
-        &mut self,
-        live: &Desk,
-        size: [u32; 2],
-        birds: &[(u32, Place)],
-        how: How,
-        fixes: &BTreeMap<u32, Fix>,
-    ) {
-        let version = |(bird, place): &(u32, Place)| {
-            let own = self.coming.get(bird).or(self.actors.get(bird))?;
-            let fix = fixes.get(bird).cloned().unwrap_or_default();
-            (own.actor.fix == fix).then_some((own.actor.version, *place))
-        };
-        // Until all birds have their mesh, those that come are in the frames that are ordered later.
-        let all = birds.iter().map(version).collect::<Option<Vec<_>>>();
-        let wanted = (how, all.unwrap_or_else(|| self.wanted.1.clone()));
-        if wanted != self.wanted {
-            self.wanted = wanted;
-            self.round += 1;
-            self.frames.renew();
-            #[cfg(test)]
-            {
-                self.due = 0;
-            }
-        }
-        let round = self.round;
-        self.frames.order(|from, count| {
-            live.order(Any::Animation(Order::Frames(Wanted {
-                round,
-                size,
-                birds: birds.to_vec(),
-                how,
-                from,
-                count,
-            })));
-            #[cfg(test)]
-            {
-                self.due += count;
-            }
-        });
     }
 }
 
@@ -641,7 +323,7 @@ impl View for Animated<'_> {
                 }
             }
             let save = Verb::new("Save", Action::Show(Over::Animation)).look(Look::Main);
-            let is_ready = collages.subject().is_some() && !cx.status.wait.is_on();
+            let is_ready = collages.now_shown().is_some() && !cx.status.wait.is_on();
             let save = save.enabled(is_ready);
             verbs.extend([Verb::Space, bones(), save]);
             return verbs;
@@ -833,33 +515,16 @@ impl Collages {
             Make::Shuffle => self.commit(|choice| choice.recipe.motion.seed += 1),
             Make::Arrange => self.commit(|choice| choice.arranged += 1),
             Make::File(kind) => {
-                if let Some((of, live)) = self.subject().zip(self.live.as_ref()) {
-                    let number = self.animation.number + 1;
-                    let what = match &of.what {
-                        What::Collage(of) => film::Of::Collage {
-                            plan: of.plan.clone().into(),
-                            fixes: of.fixes.clone(),
-                            how: of.how,
-                        },
-                        What::Scene(of) => film::Of::Scene {
-                            number: of.number,
-                            is_explained: of.is_explained,
-                        },
-                    };
-                    live.order(Any::Film(Some(film::Order {
-                        number,
-                        kind,
-                        of: what,
-                    })));
-                    self.animation.number = number;
-                    self.animation.gif = Some(Gif {
-                        number,
-                        kind,
-                        of,
-                        share: 0.0,
-                        done: None,
-                    });
-                }
+                animation.number += 1;
+                let number = animation.number;
+                self.animation.gif = self.now_shown().map(|of| Gif {
+                    number,
+                    kind,
+                    of,
+                    is_ordered: false,
+                    share: 0.0,
+                    done: None,
+                });
             }
             Make::NoFile => {
                 if let Some(live) = &self.live {
@@ -870,37 +535,44 @@ impl Collages {
         }
     }
 
-    /// What a GIF would show. `None` while that is not finished.
-    fn subject(&self) -> Option<Subject> {
-        // With their joints, the birds move in other ways.
-        if self.cut().is_some() || !self.has_joints(true) {
-            return None;
-        }
-        let what = match self.animated().has_ground() {
-            true => self.scenes.finished().map(|film| What::Scene(film.into())),
-            false => self.collage().map(|all| What::Collage(all.into())),
+    /// What a GIF of this moment shows. `None` while that is not finished.
+    fn now_shown(&self) -> Option<Shown> {
+        let is_scene = self.animated().has_ground();
+        let scene = self.scenes.finished(is_scene);
+        let is_there = match is_scene {
+            true => scene.is_some(),
+            false => self.sheet().is_some() && !self.is_waiting(),
         };
-        what.map(|what| Subject {
-            format: self.choice.recipe.format,
-            what,
-        })
+        // With their joints, the birds move in other ways.
+        let is_there = is_there && self.cut().is_none() && self.has_joints(true);
+        let choice = || Choice {
+            // What beaker decides by itself can also be about other designs.
+            decided: Default::default(),
+            ..self.choice.clone()
+        };
+        let birds = || self.ready().into_iter().collect();
+        let is_explained = scene.is_some_and(|(_, is_explained)| is_explained);
+        is_there.then(|| (choice(), birds(), is_explained))
     }
 
-    /// The collage that is on the screen.
-    fn collage(&self) -> Option<Collage> {
+    /// What the collage on the screen depends on while its birds move. `None` if they don't, or if another picture is coming.
+    fn sheet(&self) -> Option<Sheet> {
         let (number, _, asked) = self.ordered.as_ref()?;
-        let is_there = *number == self.stage.shown && asked.plan.print.is_none();
-        let is_finished = !self.is_waiting();
-        (is_there && is_finished && self.has_birds()).then(|| Collage {
-            plan: asked.plan.clone(),
-            fixes: self.choice.fixes.clone(),
+        let arranged = self.stage.arranged.as_ref()?;
+        let is_there = *number == arranged.number && asked.plan.print.is_none();
+        // While a joint is dragged, or a knob is turned, they move as before.
+        let before = self.before.as_ref().map(|(choice, _)| choice);
+        let moves = is_there && self.has_birds() && self.pace() != Pace::Still;
+        moves.then(|| Sheet {
+            picture: *number,
+            fixes: before.unwrap_or(&self.choice).fixes.clone(),
             how: self.motion().how(),
         })
     }
 
     /// What a file with the animation is called, without its ending. `None` while there is nothing to save.
     pub fn film_to_save(&self) -> Option<String> {
-        self.subject().map(|_| self.file_name(self.animated()))
+        (self.now_shown()).map(|_| self.file_name(self.animated()))
     }
 
     /// The design on this page.
@@ -940,15 +612,28 @@ impl Collages {
         self.fitted(cx, area, Align2::CENTER_CENTER)
     }
 
-    /// A GIF of something else is not wanted any more.
-    pub(super) fn drop_old_gif(&mut self) {
+    /// Has the GIF made that somebody wants. One of something else is not wanted any more.
+    pub(super) fn look_at_gif(&mut self) {
         let gif = self.animation.gif.as_ref();
         // That it failed can still be read.
         let Some(gif) = gif.filter(|gif| !matches!(gif.done, Some(Err(_)))) else {
             return;
         };
-        if self.subject().is_some_and(|subject| subject != gif.of) {
-            self.make_animation(Make::NoFile);
+        if self.now_shown().is_some_and(|now| now != gif.of) {
+            return self.make_animation(Make::NoFile);
+        }
+        let planned = self.scenes.finished(self.animated().has_ground());
+        let (Some(live), Some((of, is_explained))) = (&self.live, planned) else {
+            return;
+        };
+        if let Some(gif) = self.animation.gif.as_mut().filter(|gif| !gif.is_ordered) {
+            gif.is_ordered = true;
+            live.order(Any::Film(Some(film::Order {
+                number: gif.number,
+                kind: gif.kind,
+                of,
+                is_explained,
+            })));
         }
     }
 
@@ -975,36 +660,32 @@ impl Collages {
         }
         let (look, aiming) = self.aim();
         let held = self.held_bird();
-        let is_still = self.motion().is_still();
-        let is_moving = self.animation.tick(ui, &self.choice.fixes, is_still);
+        let is_still = self.animation.is_paused() || self.motion().is_still();
+        let fixes = (self.pace() != Pace::Still).then_some(&self.choice.fixes);
+        let live = self.live.as_ref();
+        let is_moving = self.scenes.tick(ui, live, is_still, false, fixes);
         let seats = self.seats().into_iter();
         let birds = seats.filter_map(|seat| Some((seat.id, seat.shown?)));
         let decorations = &self.choice.decorations;
         let others = decorations.iter().map(|one| (one.number, one.number));
         let hand = |(seat, shown)| Some((shown, *self.choice.hands.get(&seat)?));
         let hands = birds.chain(others).filter_map(hand).collect();
-        let painted = RefCell::new(Vec::new());
         let shows_bones = cx.settings.shows_bones;
         let bones = RefCell::new(Vec::new());
-        let animation = &self.animation;
-        let bend =
-            |bird, texture, area: [f32; 4], on_screen: &dyn Fn(Point) -> Pos2| -> Option<Mesh> {
-                if decorations.iter().any(|one| one.number == bird) {
-                    return None;
+        let scenes = &self.scenes;
+        let bend = |bird, texture, area: [f32; 4], on_screen: &dyn Fn(Point) -> Pos2| {
+            // The joints of the bird that is corrected are drawn below.
+            let is_bird = decorations.iter().all(|one| one.number != bird);
+            if shows_bones && is_bird && held != Some(bird) {
+                let mut all = scenes.bones(bird);
+                for end in all.iter_mut().flat_map(|bone| &mut bone.ends) {
+                    let at = on_screen(end.at);
+                    end.at = Point::new(at.x, at.y);
                 }
-                painted.borrow_mut().push((bird, texture, area));
-                let own = animation.actors.get(&bird)?;
-                // The joints of the bird that is corrected are drawn below.
-                if shows_bones && held != Some(bird) {
-                    let mut all = own.bones();
-                    for end in all.iter_mut().flat_map(|bone| &mut bone.ends) {
-                        let at = on_screen(end.at);
-                        end.at = Point::new(at.x, at.y);
-                    }
-                    bones.borrow_mut().push(all);
-                }
-                Some(own.mesh(texture, area, on_screen))
-            };
+                bones.borrow_mut().push(all);
+            }
+            scenes.bend(bird, texture, area, on_screen)
+        };
         let wish = Wish {
             look,
             aiming,
@@ -1020,14 +701,16 @@ impl Collages {
             bend: Some(&bend),
         };
         self.stage.paint(ui, canvas, &self.cast.birds, &wish);
-        let painted = painted.into_inner();
         self.draw_bones(ui, canvas, &bones.into_inner());
-        self.order_birds(painted);
+        if let Some((live, sheet)) = self.live.as_ref().zip(self.sheet()) {
+            let time = ui.input(|input| input.time);
+            (self.scenes).order_collage(live, time, sheet, self.cast.joints);
+        }
         if is_moving && self.has_birds() {
             let soon = Duration::from_millis(FRAME);
             ui.ctx().request_repaint_after(soon);
         }
-        self.drop_old_gif();
+        self.look_at_gif();
         if let Some(bird) = held {
             self.show_joints(ui, canvas, bird);
         }
@@ -1092,8 +775,8 @@ impl Collages {
 
     /// Why a bird moves as it does.
     fn reasons(&self, bird: u32) -> Option<&[Reason]> {
-        let own = self.animation.actors.get(&bird)?;
-        (!own.reasons.is_empty()).then_some(&own.reasons)
+        let reasons = self.scenes.reasons(Some(bird));
+        (!reasons.is_empty()).then_some(reasons)
     }
 
     /// Draws a tag beside each bird, and the reasons for the motions of the one under the pointer. Those of the bird that is
@@ -1150,8 +833,8 @@ impl Collages {
         };
         let distance = |bird: usize, at: Point| {
             let (at, place) = (canvas.min + vec2(at.x, at.y), &birds[bird].0);
-            let own = self.animation.actors.get(&(place.bird as u32));
-            let beats = own.is_some_and(|own| own.actor.flaps);
+            let own = self.scenes.jointed(place.bird as u32);
+            let beats = own.is_some_and(|own| own.flaps);
             let room = if beats { BEAT } else { 0.0 };
             self.stage.distance(all, place, room, canvas, at)
         };
@@ -1165,45 +848,19 @@ impl Collages {
         beside_all(whole, &still, size, distance)
     }
 
-    /// Orders the meshes of birds that have none for their picture and their corrections, and the next frames.
-    fn order_birds(&mut self, painted: Vec<(u32, TextureId, [f32; 4])>) {
-        let Some(live) = &self.live else {
-            return;
-        };
-        // While they fly to their places, they already move as they will there. In the picture, one that is selected can be in
-        // front of the others, but not in the GIF.
-        let places = self.stage.homes().iter();
-        let places = places.map(|place| (place.bird as u32, *place));
-        let is_painted = |(bird, _): &(u32, Place)| painted.iter().any(|(own, ..)| own == bird);
-        let birds = Vec::from_iter(places.filter(is_painted));
-        for (bird, texture, area) in painted {
-            let fix = self.choice.fixes.get(&bird).cloned().unwrap_or_default();
-            let new = (texture, self.cast.joints, fix.clone());
-            if self.animation.asked.get(&bird) != Some(&new) {
-                live.order(Any::Animation(Order::Skin { bird, area, fix }));
-                self.animation.asked.insert(bird, new);
-                #[cfg(test)]
-                self.animation.meshless.insert(bird);
-            }
-        }
-        if let Some(arranged) = self.stage.arranged.as_ref().filter(|_| !birds.is_empty()) {
-            let (how, fixes) = (self.motion().how(), &self.choice.fixes);
-            (self.animation).order_frames(live, arranged.size, &birds, how, fixes);
-        }
-    }
-
     /// The joints of a bird, and where they are: as it moves, or as a person drags them.
     fn joints(&self, bird: u32) -> Vec<(Joint, Point)> {
-        let Some(own) = self.animation.actors.get(&bird) else {
-            return Vec::new();
-        };
-        // The studio needs a moment to follow a finger.
-        let fix = self.choice.fixes.get(&bird);
-        let fix = fix.filter(|fix| **fix != own.actor.fix);
-        let dragged = |joint| fix.and_then(|fix| fix.get(joint));
-        let joints = own.joints();
-        let joints = joints.map(|(joint, at)| (joint, dragged(joint).unwrap_or(at)));
-        joints.collect()
+        let mut joints = self.scenes.joints(bird);
+        if let Some(fix) = self.choice.fixes.get(&bird) {
+            // The studio needs a moment to follow a finger.
+            for (joint, at) in &mut joints {
+                *at = fix
+                    .get(*joint)
+                    .filter(|_| self.before.is_some())
+                    .unwrap_or(*at);
+            }
+        }
+        joints
     }
 
     /// Selects birds, and moves joints.
@@ -1268,8 +925,8 @@ impl Collages {
             let right = widgets::steps(ui, &response, [Key::ArrowLeft], [Key::ArrowRight]);
             let down = widgets::steps(ui, &response, [Key::ArrowUp], [Key::ArrowDown]);
             if (right, down) != (0.0, 0.0) {
-                let own = self.animation.actors.get(&bird);
-                let joints = own.into_iter().flat_map(|own| &own.actor.joints);
+                let own = self.scenes.jointed(bird);
+                let joints = own.into_iter().flat_map(|own| &own.joints);
                 let known = joints.copied().find(|own| own.joint == *joint);
                 if let Some(known) = known {
                     let to = known.at + Point::new(right, down) * STEP;
@@ -1295,7 +952,7 @@ impl Collages {
 
     /// Draws the joints of the selected bird.
     fn show_joints(&self, ui: &Ui, canvas: Rect, bird: u32) {
-        let own = self.animation.actors.get(&bird);
+        let own = self.scenes.jointed(bird);
         let Some((place, own)) = self.stage.place(bird).zip(own) else {
             return;
         };
@@ -1306,7 +963,7 @@ impl Collages {
             answer.map_or(at, |(stir, pivot, height)| stir.at(at, pivot, height))
         };
         let painter = ui.painter().with_clip_rect(canvas.expand(8.0));
-        let bones = own.bones().into_iter().map(|bone| {
+        let bones = self.scenes.bones(bird).into_iter().map(|bone| {
             bone.ends.map(|end| {
                 let dragged = joints.iter().find(|(joint, _)| *joint == end.joint);
                 on_screen(dragged.map_or(end.at, |(_, at)| *at))
@@ -1318,7 +975,7 @@ impl Collages {
                 painter.line_segment(*bone, Stroke::new(width, color));
             }
         }
-        for ((_, at), end) in joints.iter().zip(&own.actor.joints) {
+        for ((_, at), end) in joints.iter().zip(&own.joints) {
             let at = on_screen(*at);
             painter.circle_filled(at, 8.0, paper());
             // A joint that was only guessed from the outline is a ring. It can be dragged to where it is.
@@ -1478,10 +1135,7 @@ impl Collages {
 
     /// Why a bird moves as it does.
     fn show_why(&self, ui: &mut Ui, cx: &Cx, bird: u32) {
-        let reasons = match self.animated().has_ground() {
-            true => self.scenes.reasons(Some(bird)),
-            false => self.reasons(bird).unwrap_or_default(),
-        };
+        let reasons = self.scenes.reasons(Some(bird));
         let name = cx.collection.title_of(self.cast.item(bird));
         ui.label(RichText::new(name).font(bold(BODY)));
         ui.add_space(4.0);
@@ -1527,8 +1181,8 @@ impl Collages {
 
     /// What can be corrected about a bird, apart from its joints.
     fn show_fix(&mut self, ui: &mut Ui, cx: &mut Cx, bird: u32) {
-        let own = self.animation.actors.get(&bird);
-        let found = own.is_some_and(|own| own.actor.seems_to_fly);
+        let own = self.scenes.jointed(bird);
+        let found = own.is_some_and(|own| own.seems_to_fly);
         let fix = self.choice.fixes.get(&bird);
         let is_flying = fix.and_then(|fix| fix.is_flying).unwrap_or(found);
         let width = ui.available_width();
@@ -1581,53 +1235,27 @@ fn upright(bird: &Bird) -> beaker::collage::Rect {
 
 #[cfg(test)]
 impl Collages {
-    /// Whether all birds on the canvas have the mesh that belongs to their picture and their corrections, and all frames are
-    /// there that were ordered with them.
+    /// Whether all birds on the canvas move as they should, and all frames are there that were ordered.
     pub fn can_all_move(&self) -> bool {
-        let animation = &self.animation;
-        let can_move = |place: &Place| {
-            let bird = place.bird as u32;
-            let fix = self.choice.fixes.get(&bird).cloned().unwrap_or_default();
-            let asked = animation.asked.get(&bird);
-            let own = animation.actors.get(&bird);
-            let is_new = own.is_some_and(|own| {
-                let version = own.actor.version;
-                own.actor.fix == fix && animation.wanted.1.iter().any(|(own, _)| *own == version)
-            });
-            asked.is_some_and(|asked| (asked.1, &asked.2) == (self.cast.joints, &fix)) && is_new
-        };
         let places = self.stage.poses().iter();
-        let mut birds = places
-            .filter(|place| !self.is_decoration(place.bird as u32))
-            .peekable();
-        let has_all = animation.due == 0 && animation.meshless.is_empty();
-        has_all && birds.peek().is_some() && birds.all(can_move)
+        let mut birds = places.map(|place| place.bird as u32);
+        self.sheet()
+            .is_some_and(|sheet| self.scenes.has_come(&sheet, self.cast.joints))
+            && birds.all(|bird| self.scenes.jointed(bird).is_some())
     }
 
-    pub fn round_on_screen(&self) -> Option<u32> {
-        self.animation.shown
-    }
-
-    pub fn versions_of_meshes(&self) -> BTreeMap<u32, u32> {
-        let actors = self.animation.actors.iter();
-        actors
-            .map(|(bird, own)| (*bird, own.actor.version))
-            .collect()
-    }
-
-    /// Since the last time: of birds that kept their meshes, and of the others.
-    pub fn furthest_jump(&mut self) -> [f32; 2] {
-        std::mem::take(&mut self.animation.jump)
+    /// The furthest that any point of a bird went at once since the last time because other frames came.
+    pub fn furthest_jump(&mut self) -> f32 {
+        self.scenes.jump()
     }
 
     /// The birds as they are bent now.
     pub fn shapes(&self) -> BTreeMap<u32, Vec<Point>> {
-        let shape = |place: &Place| {
-            let bird = place.bird as u32;
-            let own = self.animation.actors.get(&bird)?;
-            Some((bird, own.now[0].clone()))
-        };
-        self.stage.poses().iter().filter_map(shape).collect()
+        let places = self.stage.poses().iter().map(|place| place.bird as u32);
+        let birds = places.filter(|bird| !self.is_decoration(*bird));
+        birds
+            .filter_map(|bird| Some((bird, self.scenes.shape_of(bird)?)))
+            .collect()
     }
 
     pub fn joints_on_screen(&self) -> Vec<(Joint, [f32; 2])> {
@@ -1662,7 +1290,7 @@ impl Collages {
     }
 
     pub fn is_flying(&self, bird: u32) -> bool {
-        self.animation.actors[&bird].actor.is_flying
+        self.scenes.jointed(bird).unwrap().is_flying
     }
 
     pub fn gif(&self) -> Option<Arc<Vec<u8>>> {

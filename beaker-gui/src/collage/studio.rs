@@ -4,7 +4,6 @@
 //! A picture of birds that move comes in parts: where the birds are, a texture for each of them, and what lies below and
 //! above them. Patterns and prints come as a whole.
 
-pub mod animation;
 pub mod film;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
@@ -104,7 +103,6 @@ pub enum Order {
     Page(u64, Box<page::Order>),
     /// The joints of a bird, in fractions of the photo's width.
     Joints(u32, Box<Joints>),
-    Animation(animation::Order),
     Scene(scene::Order),
     /// It replaces the last one. `None` stops it.
     Film(Option<film::Order>),
@@ -208,7 +206,6 @@ pub enum Answer {
         area: Rect,
         size: [u32; 2],
     },
-    Animation(animation::Answer),
     Scene(scene::Answer),
     Film(film::Answer),
     /// The size of a finished file, which comes beside it, or why there is none.
@@ -337,7 +334,6 @@ pub struct Studio {
     previews: VecDeque<(u32, Plan)>,
     save: Option<(u64, Plan, Kind)>,
     page: page::Work,
-    animation: animation::Work,
     scene: scene::Work,
     film: Option<Film>,
     /// The arrangements of the last pictures, with their numbers. Moving a bird by hand does not change them, "Undo" goes
@@ -347,7 +343,8 @@ pub struct Studio {
     rough: VecDeque<u64>,
     /// Where beaker has put the decorations of these pictures.
     spots: BTreeMap<u64, Spots>,
-    made: BTreeMap<u32, Made>,
+    /// With what each texture shows, in units of the bird.
+    made: BTreeMap<u32, (Made, Rect)>,
     /// The photo from which pieces are cut. One at a time, because photos take much memory.
     photo: Option<Photo>,
     /// The last bird from which pieces were cut on a color, so that a piece can be dragged without delay.
@@ -628,7 +625,6 @@ impl Studio {
                     self.scene.outdate(number);
                 }
             }
-            Order::Animation(order) => self.animation.take(order),
             Order::Scene(order) => self.scene.take(order),
             Order::Film(order) => self.film = order.map(Film::new),
         }
@@ -636,7 +632,7 @@ impl Studio {
 
     /// Does the next piece of work. Returns `None` if nothing is left. `is_wanted` stops it at once.
     pub fn step(&mut self, is_wanted: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Told>> {
-        if let Some(frames) = self.frames().or_else(|| self.bend()) {
+        if let Some(frames) = self.frames() {
             return Some(frames);
         }
         if let Some(mut show) = self.show.take() {
@@ -682,8 +678,7 @@ impl Studio {
             return Some(vec![page]);
         }
         let Some((id, plan)) = self.previews.pop_front() else {
-            let scene = self.set_scene().or_else(|| self.mesh());
-            return scene.or_else(|| self.film(is_wanted));
+            return self.set_scene().or_else(|| self.film());
         };
         if self.searches(&plan) {
             self.previews.push_front((id, plan));
@@ -1427,7 +1422,7 @@ impl Studio {
                 edges,
                 is_tidy: !Arc::ptr_eq(&member.bird.pixels, &member.on(layout).pixels),
             };
-            let is_fine = self.made.get(&number).is_some_and(|old| {
+            let is_fine = self.made.get(&number).is_some_and(|(old, _)| {
                 let ratio = old.size / new.size;
                 (old.version, old.edges, old.is_tidy) == (new.version, new.edges, new.is_tidy)
                     && (1.0 / STALE..STALE).contains(&ratio)
@@ -1436,22 +1431,25 @@ impl Studio {
         });
         // Those without any come first.
         let (_, number, new) = stale.min_by_key(|(has_one, ..)| *has_one)?;
-        // So the others have their turn before it is made again.
-        self.made.insert(number, new);
         let bird = self.birds.get(&number)?.on(layout);
         let place = Place::new(0, Point::default(), new.size.max(1.0));
         let sticker = Sticker::new(bird, &place, typical, &show.plan.finish);
         let picture = sticker.picture();
         let (width, height) = picture.dimensions();
-        let area = [
-            sticker.corner[0] as f32,
-            sticker.corner[1] as f32,
-            width as f32,
-            height as f32,
-        ];
+        let [left, top] = sticker.corner.map(|side| side as f32);
+        let area = [left, top, width as f32, height as f32].map(|side| side / place.size);
+        let [left, top, across, down] = area;
+        let area_of = Rect {
+            left,
+            top,
+            right: left + across,
+            bottom: top + down,
+        };
+        // So the others have their turn before it is made again.
+        self.made.insert(number, (new, area_of));
         let answer = Answer::Sticker {
             bird: number,
-            area: area.map(|side| side / place.size),
+            area,
             size: [width, height],
         };
         Some(vec![(answer, Some(premultiplied(picture)))])
