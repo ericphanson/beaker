@@ -109,7 +109,10 @@ impl World {
                 let count = (steep(way, side(way, 1.0)) / (step * unit)).ceil();
                 count / rate + RAMP + 2.0 * TURNS as f32 / STEPS as f32
             }
-            Travel::Swims { speed } => way.length() / (speed * unit) + GLIDES,
+            Travel::Swims { speed } => {
+                let turns = 2.0 * 2.0 / (AROUND * STEPS as f32);
+                way.length() / (speed * unit) + GLIDES + turns
+            }
             Travel::Flies | Travel::Stays => 0.0,
         }
     }

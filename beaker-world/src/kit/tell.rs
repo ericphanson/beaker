@@ -91,7 +91,7 @@ pub fn tell(before: &World, after: &World, name: impl Fn(u32) -> String) -> Vec<
                 _ => {}
             }
         }
-        if new.doing == Doing::Script && matches!(old.doing, Doing::Back(_)) {
+        if new.doing.follows() && matches!(old.doing, Doing::Back(_)) {
             say("follows its script again".into());
         }
     }

@@ -8,7 +8,7 @@ use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::reason::{Reason, Source};
 use beaker_collage::Bird;
 use beaker_world::kit::Event;
-use beaker_world::{Doing, Flight, Floor, Flyer, STEPS};
+use beaker_world::{Flight, Floor, Flyer, STEPS};
 
 use super::explain::shared;
 use super::paper::Home;
@@ -363,7 +363,7 @@ impl Scene {
         // A bird that eats instead doesn't leave.
         let follows = |k: usize, time: f32| {
             let world = self.world(time);
-            world.is_none_or(|world| world.birds[k].doing == Doing::Script)
+            world.is_none_or(|world| world.birds[k].doing.follows())
         };
         let trips = trips.filter(|(k, time, _)| follows(*k, *time));
         trips.map(|(_, time, event)| (time, event)).collect()

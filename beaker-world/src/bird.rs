@@ -4,7 +4,7 @@ use beaker_collage::geometry::{Point, Rect};
 use serde::{Deserialize, Serialize};
 
 use crate::go::{steep, turning};
-use crate::{side, Floor, Goes, On, State, Surface, STEPS, TURNS};
+use crate::{side, Begun, Floor, Gesture, Goes, On, State, Surface, STEPS, TURNS};
 
 /// What doesn't change about a bird while the world goes on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -93,7 +93,8 @@ pub enum Mind {
     Visits,
 }
 
-/// What birds do without any input. It only depends on the time, and is repeated after a while, so animated GIFs can show it, too.
+/// What birds do without any input. It only depends on the time, and is repeated after a while, so animated GIFs can show it, too. It
+/// has to [rest](State::rests) in at least one step of this loop, because birds that did something else come back to it then.
 pub trait Script {
     /// What the bird with this key does at a step. `None` while it is outside of the picture.
     fn state(&self, key: u32, step: u32) -> Option<State>;
@@ -106,7 +107,7 @@ pub trait Script {
 }
 
 /// The script of a bird in a game without a scene. It rests at home.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Habit {
     pub faces_left: bool,
     /// By how many degrees it is turned in its place.
@@ -114,6 +115,32 @@ pub struct Habit {
     /// Where it goes from time to time, if it can. It turns around there and comes back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strolls: Option<Point>,
+    /// For so many steps, at least one, it rests at home before it goes there again.
+    #[serde(default = "usual_rest", skip_serializing_if = "is_usual_rest")]
+    pub rests: u32,
+    /// It begins to preen on its way home, and is still busy with that when it sets off again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preens: bool,
+}
+
+fn usual_rest() -> u32 {
+    4 * STEPS
+}
+
+fn is_usual_rest(rests: &u32) -> bool {
+    *rests == usual_rest()
+}
+
+impl Default for Habit {
+    fn default() -> Self {
+        Self {
+            faces_left: false,
+            turn: 0.0,
+            strolls: None,
+            rests: usual_rest(),
+            preens: false,
+        }
+    }
 }
 
 impl Bird {
@@ -222,7 +249,8 @@ impl Habit {
         };
         let takes = (seconds * STEPS as f32).ceil() as u32;
         let leg = takes + TURNS;
-        let gone = (step % (REST + 2 * leg)).checked_sub(REST);
+        let long = self.rests + 2 * leg;
+        let gone = (step % long).checked_sub(self.rests);
         let (goes_back, moment) = match gone {
             Some(gone) if takes > 0 => (gone >= leg, gone % leg),
             _ => (true, leg),
@@ -264,10 +292,18 @@ impl Habit {
                 speed: (to - from).x / seconds,
             },
         };
+        let preens = Begun {
+            gesture: Gesture::Preen,
+            since: ((step + takes / 2) % long) as f32 / STEPS as f32,
+            long: (self.rests + takes) as f32 / STEPS as f32,
+            ease: [0.5; 2],
+        };
+        let begun = (self.preens && takes > 0 && preens.since < preens.long).then_some(preens);
         State {
             facing,
             up,
             turn: self.turn,
+            begun: begun.into_iter().collect(),
             on: match (bird.travel, surface.map(|area| area.surface)) {
                 (Travel::Flies, _) => On::Air,
                 (Travel::Stays, _) => On::Perch(None),
@@ -282,6 +318,3 @@ impl Habit {
         }
     }
 }
-
-/// So many steps a bird rests at home between two strolls.
-const REST: u32 = 4 * STEPS;

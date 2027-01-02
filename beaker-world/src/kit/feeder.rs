@@ -239,7 +239,7 @@ pub fn feeder(seed: u64) -> Record {
             } else {
                 0.0
             },
-            strolls: None,
+            ..Habit::default()
         };
         record.habits.insert(key, habit);
     }

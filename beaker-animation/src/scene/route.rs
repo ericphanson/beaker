@@ -445,8 +445,10 @@ pub(crate) struct Tour {
 impl Tour {
     /// For how long it goes without a rest, in seconds.
     const WITHOUT: [f32; 2] = [2.2, 7.0];
-    /// The shortest rest. Some are many times as long.
+    /// The shortest rest. Some are many times as long. In a loop with little time, it is shorter, but at least so long that a bird
+    /// that reacts to something can [come back](beaker_world::Meet) during each of them.
     const SHORTEST: f32 = 0.4;
+    const LEAST: f32 = 0.1;
 
     /// The stops of a loop. With the last one, it is back at 0, where it began. Empty if it can't go anywhere.
     pub fn stops(&self, seconds: f32, dice: &mut Dice) -> Vec<Stop> {
@@ -502,7 +504,7 @@ impl Tour {
         });
         let left = seconds - takes.sum::<f32>();
         let shortest = Self::SHORTEST.min(0.5 * left / places.len() as f32);
-        if shortest <= 0.0 {
+        if shortest < Self::LEAST {
             // The pauses are too short. A shorter way has fewer of them.
             let less = Self {
                 part: 0.8 * self.part,

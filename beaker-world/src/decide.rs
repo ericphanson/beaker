@@ -142,7 +142,7 @@ impl World {
                 (None, _) => {}
                 (Some(Ok(wish)), Some((by, _))) if by == actor.bird.key => {
                     let state = actor.state.as_ref().expect("it can be seen");
-                    if let Doing::Script = actor.doing {
+                    if actor.doing.follows() {
                         actor.motion = Motion::of(&actor.bird, state);
                         actor.begun.clear();
                     }

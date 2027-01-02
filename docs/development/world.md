@@ -37,7 +37,11 @@ Without any input, a bird follows its script: a function from the step to a `Sta
 | Flies | Passes over the food, lower than usual |
 | Sits on something, is seen from the front, looks back, or its legs are hidden | Looks at it |
 
-A bird that has eaten has to get back into its loop without a jump. One that walks goes to a place where its script will rest at the time when the bird can be there. One that swims moves along with its script while the distance between them gets smaller.
+**A bird that has eaten always gets back into its loop**, whatever its script does, and without a jump:
+
+- The bird goes to the first place where its script rests (`State::rests`) after the bird can be there, and waits for it. A rest of a single step is enough, so any script that rests at least once in its loop can be met. This usually takes as long as the way back, and at most one loop more. If the bird comes too late because others were in its way, it chooses a place again, but this time allows for more time than it can need.
+- On the water, scripts also rest while they drift slowly without paddling, as a pod does. Then the bird swims along with its script, and the distance between them gets smaller.
+- From then on, the bird is where its script says (`Doing::Joins`). If the script is in the middle of something, such as preening, the bird leaves that out until it is over, because it would have to begin in the middle. After that, it does exactly what the script says (`Doing::Script`).
 
 **Feet don't slide** because the place of a bird only moves with its steps. `Goes::Walks` contains the number of steps, and the `stride`: where a step leads, compared with a normal one. The body draws the legs so that the foot on the ground stays where it is. This only works if the stride changes while one leg is directly below the body, and if the bird stops after a whole number of steps. To turn around, a bird makes a small hop. On paper, this hop also brings it upright, and far enough into the picture that nothing of it is cut off on its way.
 
@@ -75,7 +79,7 @@ This prints how often each species came, how many visits it ate, how often it ga
 - **Everything that the next step depends on is in `World`.** A world can be saved at any step, and goes on in the same way after it is loaded.
 - **Each bird has its own random numbers,** which follow from the seed, its key and its own past. So another bird or another input doesn't change them.
 - **An impossible input is ignored.** It is never an error, so a record is still valid after you remove birds or inputs from it.
-- **A bird that follows its script is exactly where the script says,** also after it has been somewhere else.
+- **A bird that follows its script is exactly where the script says,** also after it has been somewhere else. Scripts have to rest somewhere in their loop, or the birds can't get back.
 - **Birds can always get back.** On their way, they go around each other, but always get closer to their goal, even if they overlap for a moment. They only stop to eat, in a place that they have reserved, or for a moment if somebody taps them. This is why the time until everybody is back has an upper limit, which the tests check.
 
 ## Writing a test

@@ -2,7 +2,7 @@
 
 use beaker_collage::traits::Offer;
 use beaker_world::kit::{self, FEEDER, GARDEN};
-use beaker_world::{Input, STEPS};
+use beaker_world::{Doing, Floor, Input, Script, Travel, STEPS};
 
 use super::super::able::Able;
 use super::super::habit::Habit;
@@ -55,12 +55,14 @@ fn all() -> Vec<(Vec<Skin>, Scene)> {
     }
     for seed in [1, 3, 5] {
         let (birds, skins) = birds(&MIXED);
-        let choice = Choice {
-            lively: lively(seed),
-            ..choice(seed, Plot::Rest)
-        };
-        let scene = Scene::new(&birds, &skins, &choice);
-        all.push((skins, scene));
+        for plot in [Plot::Natural, Plot::Roam, Plot::Rest] {
+            let choice = Choice {
+                lively: lively(seed),
+                ..choice(seed, plot)
+            };
+            let scene = Scene::new(&birds, &skins, &choice);
+            all.push((skins.clone(), scene));
+        }
     }
     let darts = |(_, scene): &&(_, Scene)| scene.actors.iter().any(|one| one.script.darts());
     assert!(all.iter().filter(darts).count() > 3);
@@ -80,10 +82,60 @@ fn without_inputs_a_scene_stays_the_same() {
     }
 }
 
+/// Scenes of all plots and collages, from quiet to as lively as possible and with short and long loops. Some birds have to do something
+/// half of the time, and some fly away.
+fn plans() -> Vec<(Vec<Skin>, Scene)> {
+    let sets = [birds(&MIXED), birds(&[OnGround; 6]), swimmers(6)];
+    let plots = [Plot::Natural, Plot::Roam, Plot::Rest];
+    let mut all = Vec::new();
+    for seed in 0..64 {
+        let mut dice = Dice::new(seed);
+        let (birds, skins) = &sets[seed as usize % 3];
+        let lively = Lively {
+            often: [0.0, 1.0, 3.0, 10.0][dice.below(4)],
+            ..Lively::default()
+        };
+        let seconds = [20.0, 36.0, 90.0][dice.below(3)];
+        if seed % 4 == 3 {
+            let scene = on_paper(birds, skins, seed);
+            all.push((skins.clone(), scene));
+            continue;
+        }
+        let busy = |k: usize| {
+            let does = [Does::Preen, Does::Peck, Does::Look][k % 3];
+            let to = (does == Does::Look).then_some(To::Look(Toward::Down));
+            let deed = |part: f32| Deed {
+                time: part * seconds,
+                does,
+                long: Some(0.15 * seconds),
+                to,
+            };
+            (k, [0.1, 0.4, 0.7].map(deed).to_vec())
+        };
+        let own = |k: usize| {
+            let wish = Wish {
+                way: [None, Some(Way::Leave)][dice.below(2)],
+                ..Wish::default()
+            };
+            (k, wish)
+        };
+        let choice = Choice {
+            lively,
+            seconds,
+            wishes: (0..birds.len()).step_by(4).map(own).collect(),
+            deeds: (1..birds.len()).step_by(2).map(busy).collect(),
+            ..choice(seed, plots[dice.below(3)])
+        };
+        let scene = Scene::new(birds, skins, &choice);
+        all.push((skins.clone(), scene));
+    }
+    all
+}
+
 /// The rules of the world are true in real scenes as well.
 #[test]
 fn random_games_in_scenes() {
-    for (number, (skins, scene)) in (0..).zip(all()) {
+    for (number, (skins, scene)) in (0..).zip(plans()) {
         let mut dice = Dice::new(number);
         let mut record = scene.record(&skins, Vec::new());
         let keys = Vec::from_iter(record.birds.iter().map(|bird| bird.key));
@@ -98,6 +150,63 @@ fn random_games_in_scenes() {
             panic!("{found}");
         }
     }
+}
+
+/// So many steps a bird needs at most to cross the floor.
+fn crosses(bird: &beaker_world::Bird, floor: &Floor) -> u32 {
+    let speed = match bird.travel {
+        Travel::Walks { step, rate, .. } => step * rate,
+        Travel::Swims { speed } => speed,
+        Travel::Flies | Travel::Stays => return 0,
+    };
+    let areas = floor.areas.iter().map(|area| area.rect);
+    let seconds = areas.map(|rect| {
+        // It is the slowest where it is the smallest, and when it goes up or down.
+        let unit = bird.unit(floor, Point::new(0.0, rect.top));
+        (rect.size().x + 2.0 * rect.size().y) / (speed * unit)
+    });
+    (seconds.fold(0.0, f32::max) * STEPS as f32) as u32
+}
+
+/// Whatever a plan says, each bird follows it again after it has eaten. Usually, it goes back and waits for its plan for less than a
+/// loop. If others were in its way, it needs a second loop, and in a third one, the plan ends what it had begun before.
+#[test]
+fn every_bird_finds_back_to_its_way() {
+    let mut came = 0;
+    for (number, (skins, scene)) in plans().into_iter().enumerate() {
+        let mut dice = Dice::new(number as u64);
+        let mut record = scene.record(&skins, Vec::new());
+        let rect = scene.floor.rect;
+        for second in 0..8 {
+            let x = dice.between(rect.left, rect.right);
+            let at = Point::new(x, dice.between(rect.top, rect.bottom));
+            record.inputs.push((second * STEPS, Input::Food(at)));
+        }
+        let long = (scene.long() * STEPS as f32) as u32;
+        let end = record.end() + long + 30 * STEPS;
+        let mut world = record.world(&scene);
+        // The step at which each bird that isn't back yet has eaten
+        let mut ate = BTreeMap::new();
+        while world.step < end || !ate.is_empty() {
+            world.step(&record.at(world.step), &scene);
+            for actor in &world.birds {
+                let (key, step) = (actor.bird.key, world.step);
+                if let Doing::Eat { .. } = actor.doing {
+                    ate.insert(key, step);
+                } else if actor.doing == Doing::Script {
+                    came += u32::from(ate.remove(&key).is_some());
+                    assert_eq!(actor.state, scene.state(key, step), "{number}: bird {key}");
+                }
+                let since = ate.get(&key).map_or(0, |ate| step - ate);
+                let most = 3 * long + 4 * crosses(&actor.bird, &scene.floor) + 10 * STEPS;
+                assert!(
+                    since < most,
+                    "{number}: {since} steps after it has eaten, in a loop of {long}: {actor:?}"
+                );
+            }
+        }
+    }
+    assert!(came > 100, "{came}");
 }
 
 /// Each scene and each collage can have visitors, and the rules of the feeder are true there as well.
@@ -225,7 +334,18 @@ fn feet_never_slide_on_the_way_to_food() {
         let is_paper = seed % 2 == 1;
         let scene = match is_paper {
             true => on_paper(&birds, &skins, seed),
-            false => Scene::new(&birds, &skins, &choice(seed, Plot::Rest)),
+            false => {
+                let (plot, often) =
+                    [(Plot::Rest, 1.0), (Plot::Natural, 3.0)][seed as usize / 2 % 2];
+                let choice = Choice {
+                    lively: Lively {
+                        often,
+                        ..Lively::default()
+                    },
+                    ..choice(seed, plot)
+                };
+                Scene::new(&birds, &skins, &choice)
+            }
         };
         let mut dice = Dice::new(seed);
         let area = scene.floor.areas[0].rect.grown(-0.05);

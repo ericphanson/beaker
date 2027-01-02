@@ -61,14 +61,20 @@ impl State {
 }
 
 impl State {
-    /// Whether it rests in its place, and neither turns around nor hops. What its head does doesn't matter.
-    pub fn rests(&self) -> bool {
+    /// Whether it stays in its place, or only drifts on the water without paddling. What its head does there doesn't matter.
+    pub(crate) fn stays(&self) -> bool {
         let stays = match self.goes {
             Goes::Stays => true,
-            Goes::Walks { pace, .. } => pace == 0.0,
+            Goes::Walks { pace, .. } | Goes::Swims { pace, .. } => pace == 0.0,
             _ => false,
         };
-        stays && self.is_level()
+        let hops = |one: &Begun| one.gesture == Gesture::HopAside;
+        stays && !self.begun.iter().any(hops)
+    }
+
+    /// The same for one that doesn't turn around either. This is when a bird can come back to its script.
+    pub fn rests(&self) -> bool {
+        self.stays() && self.is_level()
     }
 
     /// Whether it stands or swims, and looks to one side.

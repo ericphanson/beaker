@@ -96,6 +96,9 @@ pub enum Doing {
     },
     /// It goes back to its script.
     Back(Option<Meet>),
+    /// It has been back for so many steps, and is where its script says. But what that had begun to do before, such as preening,
+    /// the bird leaves out.
+    Joins(u32),
     /// A visitor is outside of the picture, and doesn't come before this step.
     Away(u32),
     /// It flies to its place, or out of the picture if it has none.
@@ -118,13 +121,18 @@ impl Doing {
     pub fn goes(&self) -> bool {
         matches!(self, Self::Eat { .. } | Self::Back(_))
     }
+
+    /// Whether it does nothing of its own.
+    pub fn follows(&self) -> bool {
+        matches!(self, Self::Script | Self::Joins(_))
+    }
 }
 
-/// Where a bird comes back to its script, and at which step it is there at the latest. The script rests there then.
+/// Where a bird comes back to its script, which rests there at this step. The bird is there before, and waits.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Meet {
     pub goal: Goal,
-    pub until: u32,
+    pub at: u32,
 }
 
 /// Something in the world that isn't a bird.
@@ -347,6 +355,11 @@ impl World {
                 next.state = Some(now);
                 return next;
             }
+            Doing::Joins(since) => {
+                let since = *since + 1;
+                next.join(now, since);
+                return next;
+            }
             Doing::Look(left) => {
                 *left = left.saturating_sub(1);
                 if *left == 0 && is_done {
@@ -384,20 +397,22 @@ impl World {
         let goal = match &mut next.doing {
             _ if waits => None,
             Doing::Eat { goal, .. } => Some(*goal),
-            Doing::Back(meet) if bird.travel.is_on_feet() => {
-                let is_late = meet.is_some_and(|meet| self.step > meet.until);
-                if meet.is_none() || is_late && !now.rests() {
-                    *meet = self.meet(actor, script);
+            Doing::Back(meet) => {
+                let rests_there = |meet: Meet| now.rests() && Goal::of(&now) == meet.goal;
+                let is_late = meet.is_some_and(|meet| self.step >= meet.at && !rests_there(meet));
+                *meet = meet.filter(|_| !is_late);
+                if meet.is_none() && now.stays() && !bird.travel.is_on_feet() {
+                    // The bird swims along with its script, and the distance between them gets smaller
+                    if let Some(last) = scripted(self.step).filter(State::stays) {
+                        state.at += (now.at - last.at) * (state.near / last.near);
+                    }
+                    Some(Goal::of(&now))
+                } else {
+                    *meet = meet.or_else(|| self.meet(actor, script, is_late));
+                    meet.map(|meet| meet.goal)
                 }
-                meet.map(|meet| meet.goal)
             }
-            _ => {
-                // The bird swims along with its script, and the distance between them gets smaller
-                let (last, near) =
-                    scripted(self.step).map_or((now.at, now.near), |last| (last.at, last.near));
-                state.at += (now.at - last) * (state.near / near);
-                Some(Goal::of(&now))
-            }
+            _ => None,
         };
         let is_there = self.go(actor, goal, &mut state, &mut next.motion) && !waits;
         if let (Doing::Eat { left, .. }, true) = (&mut next.doing, is_there) {
@@ -412,11 +427,8 @@ impl World {
             *left -= 1;
         }
         if let (Doing::Back(_), true) = (next.doing, is_there && is_done) {
-            let is_same = Goal::of(&now) == Goal::of(&state);
-            let rests = !bird.travel.is_on_feet() || now.rests();
-            if is_same && rests && now.is_quiet() {
-                next.doing = Doing::Script;
-                next.state = Some(now);
+            if now.rests() && Goal::of(&now) == Goal::of(&state) {
+                next.join(now, 0);
                 return next;
             }
         }
@@ -425,29 +437,31 @@ impl World {
         next
     }
 
-    /// Where a bird on its feet can meet its script: the first place in which the script rests when the bird is there.
-    fn meet(&self, actor: &Actor, script: &dyn Script) -> Option<Meet> {
-        /// The script has to rest for so many steps at least. It is asked every few steps, and not beyond the longest loop.
-        const RESTS: u32 = 2 * STEPS / 3;
-        const EVERY: u32 = 5;
+    /// Where a bird can meet its script: the first place in which the script rests after the bird has come there. How
+    /// long it rests doesn't matter. So each script that rests at all can be met once in its loop at least. `None` if it doesn't rest
+    /// for a long time, and then the bird asks again in the next step.
+    ///
+    /// Others may be in the way. If the bird `was_late` because of that, it plans with several times as much time, so this hardly ever
+    /// happens twice.
+    fn meet(&self, actor: &Actor, script: &dyn Script, was_late: bool) -> Option<Meet> {
+        /// How many times as long as usual it takes at most, and how many seconds more.
+        const LONGER: [f32; 2] = [1.2, 4.0];
+        const MORE: f32 = 1.0;
+        /// Most loops are shorter.
         const LONGEST: u32 = 180 * STEPS;
-        let from = actor.state.as_ref()?.at;
-        let state = |step: u32| script.state(actor.bird.key, step);
-        // Others may be in its way
-        let takes =
-            |to: Point| ((1.2 * self.time(&actor.bird, from, to) + 1.0) * STEPS as f32) as u32;
-        let first = self.step + takes(from);
+        let here = Goal::of(actor.state.as_ref()?);
+        let longer = LONGER[usize::from(was_late)];
+        let takes = |to: Point| {
+            let seconds = longer * self.time(&actor.bird, here.at, to) + MORE;
+            (seconds * STEPS as f32) as u32
+        };
         // The way is longer than it can be in the picture
-        let last = self.step + takes(from + self.floor.rect.size()) + LONGEST;
-        let mut steps = (first..last).step_by(EVERY as usize);
-        steps.find_map(|step| {
-            let there = state(step).filter(State::rests)?;
+        let last = takes(here.at + self.floor.rect.size()) + LONGEST;
+        (1..last).find_map(|passed| {
+            let at = self.step + passed;
+            let there = script.state(actor.bird.key, at).filter(State::rests)?;
             let goal = Goal::of(&there);
-            let until = step + RESTS;
-            let stays =
-                || state(until).is_some_and(|later| later.rests() && Goal::of(&later) == goal);
-            let is_in_time = step >= self.step + takes(there.at);
-            (is_in_time && stays()).then_some(Meet { goal, until })
+            (goal == here || passed >= takes(goal.at)).then_some(Meet { goal, at })
         })
     }
 }
@@ -463,6 +477,19 @@ impl Goal {
 }
 
 impl Actor {
+    /// It is where its script is `now`, for so many steps already. What the script had begun to do before would begin in the middle, so
+    /// the bird leaves it out. If there is nothing like that, it does exactly what the script says from now on.
+    fn join(&mut self, mut now: State, since: u32) {
+        let passed = (since as f32 + 0.5) / STEPS as f32;
+        let can_do = |one: &Begun| one.gesture.is_slight() || one.since < passed;
+        self.doing = match now.begun.iter().all(can_do) {
+            true => Doing::Script,
+            false => Doing::Joins(since),
+        };
+        now.begun.retain(can_do);
+        self.state = Some(now);
+    }
+
     /// Somebody has tapped it.
     fn look_up(&mut self) {
         let Some(state) = &self.state else { return };
@@ -472,7 +499,7 @@ impl Actor {
         }
         let moves = self.bird.travel.moves();
         match self.doing {
-            Doing::Script if moves => {
+            Doing::Script | Doing::Joins(_) if moves => {
                 self.motion = Motion::of(&self.bird, state);
                 self.doing = Doing::Back(None);
                 // It ends what it has begun
@@ -480,7 +507,9 @@ impl Actor {
                 self.begun = ends.copied().collect();
             }
             Doing::Script => self.doing = Doing::Look(LOOK),
-            Doing::Eat { .. } | Doing::Back(_) => {}
+            Doing::Eat { .. } => {}
+            // Afterwards, it decides again where it goes
+            Doing::Back(_) => self.doing = Doing::Back(None),
             Doing::Sits(_) => {}
             _ => return,
         }

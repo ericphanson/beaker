@@ -101,6 +101,9 @@ pub fn garden(seed: u64) -> Record {
                 0.0
             },
             strolls: strolls.then_some(to),
+            // Some hardly rest, or are busy whenever they do
+            rests: [1, 5, 120][dice.below(3)],
+            preens: dice.roll() < 0.3,
         };
         record.habits.insert(key, habit);
     }
@@ -287,7 +290,8 @@ const RULES: &[Rule] = &[
         name: "Feet never slide",
         broken: |before, after, _| {
             // What only follows a script is up to the script.
-            let follows = |actor: &Actor| matches!(actor.doing, Doing::Script | Doing::Look(_));
+            let follows =
+                |actor: &Actor| actor.doing.follows() || matches!(actor.doing, Doing::Look(_));
             let led = (before.birds.iter().zip(&after.birds))
                 .filter(|(old, new)| !(follows(old) && follows(new)));
             led.filter_map(|(old, new)| Some((new, old.state.as_ref()?, new.state.as_ref()?)))
@@ -330,6 +334,22 @@ const RULES: &[Rule] = &[
             let actor = birds.find(|actor| {
                 let is_scripted = actor.doing == Doing::Script;
                 is_scripted && actor.state != script.state(actor.bird.key, after.step)
+            })?;
+            Some(format!("bird {} is {:?}", actor.bird.key, actor.state))
+        },
+    },
+    Rule {
+        name: "A bird that has come back is where the script says, and leaves something out",
+        broken: |_, after, script| {
+            let mut birds = after.birds.iter();
+            let actor = birds.find(|actor| {
+                let is_back = matches!(actor.doing, Doing::Joins(_));
+                let still = |state: State| State {
+                    begun: Vec::new(),
+                    ..state
+                };
+                let now = script.state(actor.bird.key, after.step);
+                is_back && (actor.state == now || actor.state.clone().map(still) != now.map(still))
             })?;
             Some(format!("bird {} is {:?}", actor.bird.key, actor.state))
         },
@@ -422,6 +442,23 @@ const SITUATIONS: &[Situation] = &[
         },
     },
     Situation {
+        name: "A bird comes back while its script does something that it had begun before",
+        happens: |_, after, _| {
+            let mut birds = after.birds.iter();
+            birds.any(|actor| matches!(actor.doing, Doing::Joins(_)))
+        },
+    },
+    Situation {
+        name: "A bird misses its script, because others were in its way",
+        happens: |before, after, _| {
+            let mut birds = after.birds.iter().zip(&before.birds);
+            birds.any(|(actor, old)| match (old.doing, actor.doing) {
+                (Doing::Back(Some(old)), Doing::Back(Some(new))) => old.at != new.at,
+                _ => false,
+            })
+        },
+    },
+    Situation {
         name: "A bird in the air passes over food",
         happens: |_, after, _| {
             let mut birds = after.birds.iter();
@@ -488,7 +525,8 @@ fn must_be_eaten(world: &World, thing: &Thing) -> bool {
 /// Enough steps for the slowest bird to cross the floor once for each seed, and then some to go home and to meet its script there.
 fn patience(world: &World) -> u32 {
     let rect = world.floor.rect.size();
-    let least = world.floor.sizes.at(world.floor.rect.top);
+    let farthest = world.floor.areas.iter().map(|area| area.rect.top);
+    let least = world.floor.sizes.at(farthest.fold(rect.y, f32::min));
     let crosses = world.birds.iter().map(|actor| {
         let bird = &actor.bird;
         let speed = match bird.travel {
