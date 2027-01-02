@@ -578,12 +578,10 @@ impl Studio {
     fn picture_of_plant(&mut self) -> Option<Vec<Told>> {
         let set = self.scene.scenes.last()?;
         let (number, k) = (set.number, set.planted);
-        let plant = set.scene.plants.get(k)?;
-        let cutout = self
-            .birds
-            .get(&(PLANTS + plant.planted.decoration as u32))?;
+        let plant = set.scene.plants.get(k)?.planted.decoration;
+        let cutout = self.birds.get(&(PLANTS + plant as u32))?;
         let scale = set.view[0] as f32 / set.scene.size[0] as f32;
-        let (mut picture, mesh) = paint::plant(plant, &cutout.bird, scale);
+        let (mut picture, mesh) = paint::plant(&set.scene, k, &cutout.bird, scale * paint::BENDS);
         set.scene.light.shine(&mut picture);
         let answer = Answer::Plant {
             number,

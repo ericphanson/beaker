@@ -34,6 +34,13 @@ fn wait(gui: &mut Gui) {
     panic!("beaker goes on working: {}", all(gui));
 }
 
+/// The same while photos are still being analyzed, so that something is always on its way.
+fn wait_in_between(gui: &mut Gui) {
+    gui.run_steps(2);
+    wait_until(gui, |gui| gui.state().views.collages.is_scene_done());
+    gui.run_steps(20);
+}
+
 fn layers(gui: &Gui) -> Vec<Layer> {
     gui.state().views.collages.scene_now()
 }
@@ -116,7 +123,7 @@ fn birds_sit_on_plants_in_a_scene() {
         assert_eq!(plants(&gui), 1);
         let wish = gui.state().views.collages.wish_of_scene();
         assert_eq!(wish.plants, Some(vec![Decoration::Larch]));
-        click(&mut gui, "Save GIF");
+        save(&mut gui, FileKind::Gif);
         wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
         if size == PHONE {
             // The last one that was chosen is in sight when somebody comes back.
@@ -381,10 +388,10 @@ fn birds_that_come_after_a_change_are_offered() {
         wait_for_birds(&mut gui);
         let ctx = gui.ctx.clone();
         gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
-        wait(&mut gui);
+        wait_in_between(&mut gui);
         select(&mut gui);
         click(&mut gui, "Take out");
-        wait(&mut gui);
+        wait_in_between(&mut gui);
         let before = who(&gui).len();
         send(&mut gui, (8..25).map(|photo| found_in(&records, photo)));
         send(&mut gui, [News::Ended(Ok(()))]);

@@ -40,6 +40,7 @@ use crate::idle::Idle;
 use crate::pace::{Lively, Side, Way, Wish};
 use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
+use crate::sway::{Held, Moved, Swaying};
 use crate::wind::Wind;
 use route::{Body, Flap, Route, Spot};
 use trip::Trip;
@@ -80,6 +81,8 @@ pub struct Actor {
     pub perch: Option<usize>,
     /// It sits on a plant, which is in front of everything else.
     is_in_front: bool,
+    /// The position of that plant in [`Scene::plants`], and the point of it at which the bird holds on.
+    holds_on: Option<(usize, Held)>,
 }
 
 /// A plant in front of everything in a scene, apart from the birds that sit on it.
@@ -152,7 +155,9 @@ pub struct Scene {
     /// What birds sit on: a fence or something else in the picture, or wires, which are behind all birds.
     pub perches: Vec<Perch>,
     pub plants: Vec<Plant>,
-    /// It moves what is in the picture of the stage, see [`air`].
+    /// What the wind does to them, in the same order.
+    pub swaying: Vec<Swaying>,
+    /// It also moves what is in the picture of the stage, see [`air`].
     wind: Wind,
     pub actors: Vec<Actor>,
     /// Where the birds that are in the picture of the stage are on the canvas, in the order of [`Stage::birds`].
@@ -371,7 +376,19 @@ impl Scene {
         if let Some(air) = air {
             air.carry(self, time, &mut shown);
         }
+        let plants = Vec::from_iter((0..self.plants.len()).map(|plant| self.bent(plant, time)));
+        for bird in &mut shown {
+            if let Some((plant, held)) = &self.actors[bird.actor].holds_on {
+                let off = held.now(&plants[*plant]) - held.at;
+                (bird.at, bird.base) = (bird.at + off, bird.base + off);
+            }
+        }
         shown
+    }
+
+    /// How the wind bends a plant at a moment.
+    fn bent(&self, plant: usize, time: f32) -> Vec<Moved> {
+        self.swaying[plant].at(self.begin + time * self.speed)
     }
 }
 

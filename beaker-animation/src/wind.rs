@@ -111,8 +111,7 @@ impl Wind {
     /// outside of it. 1 is the strongest gust of the usual strength, and at 0, everything is as it is in the picture. The
     /// breeze goes a little to both sides of that.
     pub fn at(&self, time: f32, x: f32) -> f32 {
-        let way = if self.from_left { x } else { 1.0 - x };
-        let time = time - CROSSES * way;
+        let time = time - self.later(x);
         let gust = |(from, strong): &(f32, f32)| {
             let first = ahead(*from, time, self.long);
             // In a short loop, the gust of the last time isn't over yet.
@@ -126,6 +125,11 @@ impl Wind {
         };
         let gusts = self.gusts.iter().map(gust).sum::<f32>();
         self.strength * (gusts + swell(&self.waves, time / self.long))
+    }
+
+    /// How many seconds later than at the edge where it comes into the picture the wind is at a place. `x` is as for [`at`](Self::at).
+    pub(crate) fn later(&self, x: f32) -> f32 {
+        CROSSES * if self.from_left { x } else { 1.0 - x }
     }
 
     /// 1 if it blows to the right, and -1 if it blows to the left.

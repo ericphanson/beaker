@@ -35,6 +35,7 @@ use crate::pace::{
 use crate::reason::{number, Reason, Source};
 use crate::rig::WINGS_STILL;
 use crate::skin::{Pose, Skin};
+use crate::sway::Swaying;
 use crate::takeoff::Takeoff;
 use crate::wind::Wind;
 use perch::MARGIN;
@@ -1025,6 +1026,18 @@ fn draft(
     }
     left_out.retain(|(bird, _)| !is_out(bird));
     left_out.sort_unstable_by_key(|(bird, _)| *bird);
+    let swaying = (1..).zip(&planner.plants).map(|(k, plant)| {
+        let seed = choice.seed.wrapping_mul(0x5851_f42d).wrapping_add(k);
+        Swaying::new(&plant.planted, &wind, canvas.x, long, seed)
+    });
+    let swaying = Vec::from_iter(swaying);
+    for actor in actors.iter_mut().filter(|actor| actor.is_in_front) {
+        let (Some(twig), Route::Sit(sit)) = (actor.perch, &actor.route) else {
+            continue;
+        };
+        let plant = (planner.plants.iter()).position(|plant| plant.twigs.contains(&twig));
+        actor.holds_on = plant.map(|plant| (plant, swaying[plant].hold(sit.at)));
+    }
     let light = stage.light.unwrap_or_default().part(choice.light);
     if light.gain < DARKER {
         let so = "The birds are darker than in your photos";
@@ -1048,6 +1061,7 @@ fn draft(
         part,
         perches: planner.perches,
         plants: planner.plants,
+        swaying,
         wind,
         cover: planner.cover.filter(|_| hides).map(|cover| cover.feet),
         own: planner.own,
@@ -1821,6 +1835,7 @@ impl Planner<'_> {
             is_hidden: player.hides_feet(),
             is_on_ground: player.role == Role::Walk && !player.hides_feet() && !player.is_free,
             perch: player.perch,
+            holds_on: None,
             is_in_front: player
                 .perch
                 .is_some_and(|perch| self.plant_of(perch).is_some()),

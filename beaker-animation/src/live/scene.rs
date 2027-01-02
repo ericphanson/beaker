@@ -24,8 +24,8 @@ pub struct Staged {
     skins: Arc<[Skin]>,
     /// Where the vertices of each bird are in its picture. `None` for those that the scene leaves out.
     birds: Vec<Option<(Vec<Point>, Picture)>>,
-    /// The same for the corners of each plant.
-    plants: Vec<(Vec<Point>, Picture)>,
+    /// The same for the mesh of each plant.
+    plants: Vec<(Mesh, Picture)>,
     picture: RgbImage,
     file: Option<File>,
     own: Vec<Option<RgbaImage>>,
@@ -68,11 +68,14 @@ impl Staged {
 
     /// With the cutouts of [`Scene::plants`], in the same order.
     pub fn with_plants(mut self, cutouts: &[Bird]) -> Result<Self> {
-        let plants = self.scene.plants.iter().zip(cutouts);
-        let plants = plants.map(|(plant, cutout)| {
-            let (mut picture, mesh) = of_plant(plant, cutout, FINER);
+        let plants = cutouts.iter().enumerate().map(|(plant, cutout)| {
+            let (mut picture, mesh) = of_plant(&self.scene, plant, cutout, FINER);
             self.scene.light.shine(&mut picture);
-            Ok((mesh.points, Picture::cutout(&picture)?))
+            let mesh = Mesh {
+                places: mesh.points,
+                triangles: mesh.triangles,
+            };
+            Ok((mesh, Picture::cutout(&picture)?))
         });
         self.plants = plants.collect::<Result<_>>()?;
         Ok(self)
@@ -156,10 +159,7 @@ impl Source for Staged {
                 },
                 None => Mesh::square(),
             },
-            Look::Plant(plant) => Mesh {
-                places: self.plants.get(plant)?.0.clone(),
-                ..Mesh::square()
-            },
+            Look::Plant(plant) => self.plants.get(plant)?.0.clone(),
             Look::Own(_) => Mesh::square(),
             _ => return None,
         })

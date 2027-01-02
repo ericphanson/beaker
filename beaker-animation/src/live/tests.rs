@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use beaker_collage::image::{Rgba, RgbaImage};
-use beaker_collage::pose::Pose::{Flying, InWater, OnGround};
+use beaker_collage::pose::Pose::{Flying, InVegetation, InWater, OnGround};
 use beaker_collage::{bough, made_up, Decoration, Scenery};
 
 use super::curves::between;
@@ -432,6 +432,7 @@ fn a_scene_moves_as_in_a_gif() {
         (Scenery::Dunes, vec![], [Flying, OnGround, Flying, OnGround]),
         (Scenery::River, vec![], [InWater, InWater, Flying, InWater]),
         (Scenery::Marsh, vec![Decoration::Log], [OnGround; 4]),
+        (Scenery::Sky, vec![Decoration::Larch], [InVegetation; 4]),
     ] {
         let source = || scene(scenery, &plants, &poses, 12.0);
         let is_plant = |(_, layer): &(Name, Layer)| matches!(layer.look, Look::Plant(_));

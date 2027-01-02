@@ -11,7 +11,7 @@ use beaker_collage::{Backdrop, Bird, Place};
 use rayon::prelude::*;
 
 use super::air::Air;
-use super::{Light, Plant, Role, Scene, Shown, IN_FRONT};
+use super::{Light, Role, Scene, Shown, IN_FRONT};
 use crate::rig::{Fix, Rig};
 use crate::skin::{smooth, Skin};
 
@@ -23,7 +23,7 @@ pub enum Look {
     /// The picture of a bird. The triangles are those of its [`Skin`].
     Bird(usize),
     Plain([u8; 3]),
-    /// The picture of a plant, by its position in [`Scene::plants`]. The four vertices are its corners, from the top left one on.
+    /// The picture of a plant, by its position in [`Scene::plants`]. The triangles are those of its [`plant`].
     Plant(usize),
     /// One of the birds in the picture of the stage, by its position in [`Stage::birds`](super::Stage::birds). The four vertices are
     /// the corners of its box. It is drawn again, because another bird is behind it.
@@ -52,6 +52,8 @@ pub struct Layer {
 
 /// The triangles of four corners.
 const CORNERS: [[u32; 3]; 2] = [[0, 1, 2], [0, 2, 3]];
+/// The picture of a plant is so many times finer than what is shown, or it would get blurred when it bends.
+pub const BENDS: f32 = 1.25;
 const WHITE: [u8; 3] = [255; 3];
 const DARK: [u8; 3] = [24, 30, 40];
 
@@ -164,6 +166,7 @@ impl Scene {
         air: Option<&Air>,
     ) -> Vec<([usize; 2], Layer)> {
         let shown = self.seen(time, skins, air);
+        let moment = time;
         // For the birds.
         let time = time * self.speed;
         // Birds in the air are behind the cover, too. `Scene::at` has sorted them.
@@ -205,7 +208,7 @@ impl Scene {
                 }
             }
             if k == before_plants {
-                let plants = self.standing().enumerate();
+                let plants = self.standing(moment).enumerate();
                 layers.extend(plants.map(|(k, layer)| ([is_plant, k], layer)));
             }
             if let Some(next) = next {
@@ -220,16 +223,11 @@ impl Scene {
         layers
     }
 
-    /// The plants. All of them are behind all birds on them, so that no leaf hides a head.
-    fn standing(&self) -> impl Iterator<Item = Layer> + '_ {
-        self.plants.iter().enumerate().filter_map(|(k, plant)| {
-            let planted = &plant.planted;
-            let bough = planted.decoration.origin().bough.as_ref()?;
-            Some(Layer {
-                points: planted.corners(bough).into(),
-                triangles: CORNERS.into(),
-                ..Layer::new(Look::Plant(k))
-            })
+    /// The plants at a moment. All of them are behind all birds on them, so that no leaf hides a head.
+    fn standing(&self, time: f32) -> impl Iterator<Item = Layer> + '_ {
+        (0..self.plants.len()).map(move |plant| Layer {
+            points: self.swaying[plant].points(&self.bent(plant, time)),
+            ..Layer::new(Look::Plant(plant))
         })
     }
 
@@ -408,8 +406,8 @@ pub struct Stickers {
     pictures: Vec<Option<Picture>>,
     /// Those that are in the picture of the stage, as large as on the canvas, and where they are.
     own: Vec<Option<(RgbaImage, [i64; 2])>>,
-    /// The plants as they are on the canvas, and where their top left corners are.
-    plants: Vec<(RgbaImage, [i64; 2])>,
+    /// The plants with their triangles.
+    plants: Vec<(Picture, Vec<[u32; 3]>)>,
 }
 
 /// The mesh of a bird for a scene, in which birds have no border and no shadow around them.
@@ -445,10 +443,12 @@ pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
     (picture, uv)
 }
 
-/// The picture of a plant for a scene, and its mesh, whose points are fractions of the picture. `scale` is how many pixels one of
-/// the canvas becomes. [`Scene::light`] still has to shine on it.
-pub fn plant(plant: &Plant, cutout: &Bird, scale: f32) -> (RgbaImage, Layer) {
-    let place = plant.planted.place(0, cutout);
+/// The picture of a plant in a scene, by its position in [`Scene::plants`], and its mesh, whose points are fractions of the picture.
+/// `scale` is how many pixels one of the canvas becomes. It should be a [little more](BENDS) than what is shown.
+/// [`Scene::light`] still has to shine on it.
+pub fn plant(scene: &Scene, plant: usize, cutout: &Bird, scale: f32) -> (RgbaImage, Layer) {
+    let swaying = &scene.swaying[plant];
+    let place = scene.plants[plant].planted.place(0, cutout);
     let size = (place.size * scale).min(1.5 * cutout.unit);
     let sticker = Sticker::new(
         cutout,
@@ -458,26 +458,47 @@ pub fn plant(plant: &Plant, cutout: &Bird, scale: f32) -> (RgbaImage, Layer) {
     );
     let picture = sticker.picture();
     let corner = Point::new(sticker.corner[0] as f32, sticker.corner[1] as f32);
-    let [right, bottom] = [cutout.pixels.width(), cutout.pixels.height()].map(|side| side as f32);
-    let corners = [[0.0, 0.0], [right, 0.0], [right, bottom], [0.0, bottom]];
-    let uv = corners.map(|[x, y]| {
-        let at = cutout.to_units(Point::new(x, y)) * size - corner;
-        Point::new(
-            at.x / picture.width() as f32,
-            at.y / picture.height() as f32,
-        )
+    let [wide, high] = [cutout.pixels.width(), cutout.pixels.height()].map(|side| side as f32);
+    let [across, down] = [picture.width(), picture.height()].map(|side| side as f32);
+    let uv = swaying.uv.iter().map(|uv| {
+        let at = cutout.to_units(Point::new(uv.x * wide, uv.y * high)) * size - corner;
+        Point::new(at.x / across, at.y / down)
     });
+    let uv = Vec::from_iter(uv);
+    // Most of the mesh has nothing on it.
+    let is_covered = |triangle: &&[u32; 3]| {
+        let area = Rect::around(triangle.iter().map(|k| uv[*k as usize]));
+        let range = |from: f32, to: f32, count: u32| {
+            let side = count as f32;
+            let first = (from * side).floor().clamp(0.0, side) as u32;
+            first..(to * side).ceil().clamp(0.0, side) as u32
+        };
+        let mut rows = range(area.top, area.bottom, picture.height());
+        rows.any(|y| {
+            let mut columns = range(area.left, area.right, picture.width());
+            columns.any(|x| picture.get_pixel(x, y).0[3] > 0)
+        })
+    };
     let mesh = Layer {
-        points: uv.into(),
-        triangles: CORNERS.into(),
-        ..Layer::new(Look::Plant(0))
+        triangles: swaying
+            .triangles
+            .iter()
+            .filter(is_covered)
+            .copied()
+            .collect(),
+        points: uv,
+        ..Layer::new(Look::Plant(plant))
     };
     (picture, mesh)
 }
 
 impl Picture {
     fn new(bird: &Bird, skin: &Skin, size: f32, light: Light) -> Self {
-        let (mut picture, uv) = picture(bird, skin, size);
+        let (picture, uv) = picture(bird, skin, size);
+        Self::of(picture, uv, light)
+    }
+
+    fn of(mut picture: RgbaImage, uv: Vec<Point>, light: Light) -> Self {
         light.shine(&mut picture);
         let (width, height) = picture.dimensions();
         let premultiplied = |pixel: &Rgba<u8>| {
@@ -595,14 +616,12 @@ impl Stickers {
 
     /// Adds the cutouts of [`Scene::plants`], in the same order.
     pub fn with_plants(mut self, scene: &Scene, cutouts: &[Bird]) -> Self {
-        let drawn = |(plant, cutout): (&Plant, &Bird)| {
-            let place = plant.planted.place(0, cutout);
-            let sticker = Sticker::new(cutout, &place, place.size, &Finish::PLAIN);
-            let mut picture = sticker.picture();
-            scene.light.shine(&mut picture);
-            (picture, sticker.corner.map(Into::into))
+        let drawn = |(k, cutout): (usize, &Bird)| {
+            let (picture, mesh) = plant(scene, k, cutout, BENDS);
+            let picture = Picture::of(picture, mesh.points, scene.light);
+            (picture, mesh.triangles)
         };
-        self.plants = scene.plants.iter().zip(cutouts).map(drawn).collect();
+        self.plants = cutouts.iter().enumerate().map(drawn).collect();
         self
     }
 
@@ -630,8 +649,12 @@ impl Stickers {
                     continue;
                 }
                 Look::Plant(number) => {
-                    if let Some((plant, [x, y])) = self.plants.get(number) {
-                        overlay(canvas, plant, *x, *y);
+                    if let Some((plant, triangles)) = self.plants.get(number) {
+                        let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
+                            let uv = plant.uv[k[0]] * a + plant.uv[k[1]] * b + plant.uv[k[2]] * c;
+                            (plant.sample(uv), 1.0)
+                        };
+                        fill(canvas, &layer.points, triangles, paint);
                     }
                     continue;
                 }

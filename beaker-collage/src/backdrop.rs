@@ -34,6 +34,8 @@ macro_rules! pictures {
             }
 
             pub fn origin(self) -> &'static Origin {
+                // A place on a plant can be 0.5235, which isn't meant as a sixth of pi
+                #[allow(clippy::approx_constant)]
                 static ORIGINS: &[Origin] = &[$($origin),*];
                 &ORIGINS[self as usize]
             }
