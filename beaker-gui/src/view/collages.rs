@@ -24,6 +24,9 @@ mod piece;
 mod scene;
 mod stage;
 
+#[cfg(test)]
+pub use scene::Seen;
+
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1093,7 +1096,6 @@ impl Collages {
         if let Some(before) = before.filter(|(choice, _)| *choice != self.choice) {
             self.past.push(before);
             self.future.clear();
-            self.scenes.go_on();
         }
     }
 

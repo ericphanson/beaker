@@ -446,38 +446,6 @@ fn the_others_stay_when_birds_come_or_go() {
     }
 }
 
-#[test]
-fn birds_that_come_later_find_places_between_the_first_ones() {
-    let (mut gui, records) = analyzing_at([1280.0, 800.0]);
-    send(&mut gui, (0..8).map(|photo| found_in(&records, photo)));
-    let ctx = gui.ctx.clone();
-    gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
-    wait_in_between(&mut gui);
-    click(&mut gui, "Pause");
-    let middles = |gui: &Gui| {
-        let shapes = gui.state().views.collages.shapes_in_scene().into_iter();
-        let middles = shapes.map(|(bird, points)| {
-            let sum = points
-                .iter()
-                .fold([0.0, 0.0], |[x, y], at| [x + at.x, y + at.y]);
-            (bird, sum.map(|sum| sum / points.len() as f32))
-        });
-        middles.collect::<BTreeMap<_, _>>()
-    };
-    let first = middles(&gui);
-    send(&mut gui, (8..25).map(|photo| found_in(&records, photo)));
-    send(&mut gui, [News::Ended(Ok(()))]);
-    wait(&mut gui);
-    let all = middles(&gui);
-    assert!(all.len() > first.len());
-    // With their joints, which come last, some birds do something else.
-    let stay = first.iter().filter(|(bird, [x, y])| {
-        let now = all.get(bird);
-        now.is_some_and(|now| (now[0] - x).abs() < 20.0 && (now[1] - y).abs() < 20.0)
-    });
-    assert!(4 * stay.count() >= 3 * first.len(), "{first:?} {all:?}");
-}
-
 /// Draws a frame only when one was asked for, as on a screen.
 fn watch_alone(gui: &mut Gui, is_there: impl Fn(&Gui) -> bool) {
     let next = Arc::new(Mutex::new(Some(Instant::now())));

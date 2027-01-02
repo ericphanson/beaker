@@ -115,6 +115,7 @@ pub fn choice(cast: &Cast, set: Option<&Set>, wanted: &Wanted) -> Choice {
         light: 1.0,
         most: wanted.most,
         expected: 0,
+        coming: Vec::new(),
         squeeze: false,
         there: there.collect(),
         wanted: Vec::new(),

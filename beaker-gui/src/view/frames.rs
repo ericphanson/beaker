@@ -67,6 +67,11 @@ impl Frames {
         self.known.contains_key(&self.now())
     }
 
+    /// Whether it can move from now on without a pause.
+    pub fn can_go_on(&self) -> bool {
+        self.ahead() >= ENOUGH
+    }
+
     /// How many frames are there after the one that is shown.
     pub fn ahead(&self) -> u32 {
         let next = self.now() + 1;
@@ -77,7 +82,7 @@ impl Frames {
     /// Goes on by some seconds, or as far as there are frames. Returns whether it had to stop.
     pub fn go_on(&mut self, seconds: f32) -> bool {
         let ahead = self.ahead();
-        self.is_rolling |= ahead >= ENOUGH;
+        self.is_rolling |= self.can_go_on();
         if !self.is_rolling {
             return false;
         }
@@ -106,6 +111,11 @@ impl Frames {
     #[cfg(test)]
     pub fn is_full(&self) -> bool {
         self.ahead() + BATCH >= AHEAD - 1
+    }
+    /// In frames since it began.
+    #[cfg(test)]
+    pub fn moment(&self) -> f64 {
+        self.at
     }
     /// The one with which it begins.
     #[cfg(test)]

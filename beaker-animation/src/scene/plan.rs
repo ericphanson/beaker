@@ -442,6 +442,7 @@ fn arrange(
             continue;
         }
         reasons.extend(planner.share(&mut cast.players, times));
+        cast.wait_for(&choice.coming);
 
         let wind = planner.play(&mut cast);
         // Seconds that somebody has chosen are those of the film.

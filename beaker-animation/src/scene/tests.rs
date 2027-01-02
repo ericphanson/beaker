@@ -106,6 +106,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         light: 1.0,
         most: 20,
         expected: 0,
+        coming: Vec::new(),
         squeeze: false,
         there: Vec::new(),
         wanted: Vec::new(),
@@ -3105,6 +3106,159 @@ fn the_first_birds_leave_room_for_the_others() {
         assert!(count(&all) >= count(&scene), "{number}");
         if all.stage.scenery == new.stage.scenery {
             assert!(2 * count(&all) > count(&new), "{number}");
+        }
+    }
+}
+
+/// As on the first visit of somebody whose photos are still being analyzed.
+#[test]
+fn the_place_is_there_before_the_birds_and_stays_when_they_come() {
+    for (number, (list, choice)) in lists().into_iter().enumerate() {
+        let open = Choice {
+            expected: list.len(),
+            ..choice.clone()
+        };
+        let found = Choice {
+            coming: (0..5).collect(),
+            ..open.clone()
+        };
+        let place = scene_of(&list[..5], &found, None);
+        assert!(place.actors.is_empty() && place.left_out.is_empty());
+        let about = |scene: &Scene| format!("{:?} {:?} {:?}", scene.stage, scene.part, scene.wind);
+        let mut dice = Dice::new(number as u64);
+        let (mut left, mut there, mut scene) = (list, Vec::new(), place.clone());
+        while !left.is_empty() {
+            // One or two at a time, in any order, and the last ones when nobody else is expected.
+            for _ in 0..=dice.below(2).min(left.len() - 1) {
+                there.push(left.swap_remove(dice.below(left.len())));
+            }
+            let choice = if left.is_empty() { &choice } else { &open };
+            let next = scene_of(&there, choice, Some(&scene));
+            assert_eq!(about(&next), about(&place), "{number}");
+            assert!(next.has_places_of(&scene), "{number}");
+            let (before, after) = (all_about(&scene, &there), all_about(&next, &there));
+            for (key, about) in &before {
+                let now = after.get(key).expect("nobody leaves");
+                assert_same(about, now, &format!("scene {number}: bird {key}"));
+            }
+            scene = next;
+        }
+        let new = scene_of(&there, &choice, None);
+        if scene.stage.scenery == new.stage.scenery {
+            let [all, new] = [&scene, &new].map(|scene| scene.actors.len());
+            assert!(2 * all >= new, "scene {number}: {all} of {new} have places");
+        }
+    }
+}
+
+/// Birds are cut out in any order. If some photos show birds in the air, one of them is in the scene, also if it comes last.
+#[test]
+fn somebody_flies_whenever_birds_in_the_air_come() {
+    let poses = [[OnGround; 14].as_slice(), &[Flying; 3]].concat();
+    let (birds, skins) = birds(&poses);
+    for seed in 0..8 {
+        for plot in [Plot::Natural, Plot::Roam] {
+            let all = Choice {
+                most: 12,
+                ..choice(seed, plot)
+            };
+            let mut dice = Dice::new(seed);
+            let mut order = Vec::from_iter(0..birds.len());
+            // Half of the time, those in the air are the last ones.
+            if seed % 2 == 0 {
+                (1..order.len()).for_each(|k| order.swap(k, dice.below(k + 1)));
+            }
+            let scene_of = |count: usize, choice: Choice, before: Option<&Scene>| {
+                let there = &order[..count];
+                let birds = Vec::from_iter(there.iter().map(|k| birds[*k].clone()));
+                let skins = Vec::from_iter(there.iter().map(|k| skins[*k].clone()));
+                let choice = Choice {
+                    keys: there.iter().map(|k| *k as u32).collect(),
+                    ..choice
+                };
+                match before {
+                    Some(before) => before.fill(&birds, &skins, &choice),
+                    None => Scene::new(&birds, &skins, &choice),
+                }
+            };
+            let open = Choice {
+                expected: birds.len(),
+                ..all.clone()
+            };
+            let found = Choice {
+                coming: (0..5).collect(),
+                ..open.clone()
+            };
+            let mut scene = scene_of(5, found, None);
+            for count in 1..=order.len() {
+                let is_last = count == order.len();
+                let choice = if is_last { &all } else { &open };
+                let next = scene_of(count, choice.clone(), Some(&scene));
+                assert!(next.has_places_of(&scene), "{seed} {plot:?}");
+                assert!(next.actors.len() <= all.most);
+                scene = next;
+            }
+            let flying = scene.actors.iter().filter(|one| one.role == Role::Fly);
+            assert!(flying.count() > 0, "{seed} {plot:?}: nobody flies");
+            assert_eq!(scene.actors.len(), all.most, "{seed} {plot:?}");
+        }
+    }
+}
+
+/// The joints and the species are found last. Without them, some photos seem to show something else.
+#[test]
+fn what_is_found_later_about_a_bird_moves_nobody() {
+    let (birds, _) = birds(&MIXED);
+    for (number, plot) in [Plot::Natural, Plot::Roam, Plot::Rest]
+        .into_iter()
+        .enumerate()
+    {
+        let listed = |knows: bool| {
+            let all = birds.iter().enumerate().map(|(k, bird)| {
+                let mut bird = bird.clone();
+                // The poses of some are unclear.
+                bird.about.pose = bird.about.pose.filter(|_| k % 3 > 0);
+                if knows {
+                    // The detector finds no legs, although the outline seemed to have some.
+                    bird.about.joints = Some(Default::default());
+                    bird.about.names = Some(Names {
+                        traits: Some([CRANE, SPARROW][k % 2]),
+                        ..magpie()
+                    });
+                }
+                Listed {
+                    key: k as u32,
+                    skin: skin(&bird),
+                    bird,
+                    wish: Wish::default(),
+                    place: None,
+                    deeds: Vec::new(),
+                    is_wanted: false,
+                }
+            });
+            Vec::from_iter(all)
+        };
+        let choice = choice(number as u64, plot);
+        let (before, after) = (listed(false), listed(true));
+        let role = |one: &Listed| habit::Role::of(&one.bird, &one.skin.rig).0;
+        assert!(before.iter().zip(&after).any(|(a, b)| role(a) != role(b)));
+        let scene = scene_of(&before, &choice, None);
+        let next = scene_of(&after, &choice, Some(&scene));
+        let skins = |list: &[Listed]| Vec::from_iter(list.iter().map(|one| one.skin.clone()));
+        for (k, actor) in scene.actors.iter().enumerate() {
+            let same = next.actors.iter().position(|now| now.bird == actor.bird);
+            let same = same.expect("nobody leaves");
+            let old = track(&scene, &skins(&before), k);
+            let now = track(&next, &skins(&after), same);
+            for (old, now) in old.iter().zip(&now) {
+                assert_eq!(old.is_some(), now.is_some());
+                let (Some(old), Some(now)) = (old, now) else {
+                    continue;
+                };
+                assert!((now.size / old.size - 1.0).abs() < 0.02);
+                let far = (now.at - old.at).length();
+                assert!(far < 0.03 * 560.0, "{far}: {actor:?}");
+            }
         }
     }
 }

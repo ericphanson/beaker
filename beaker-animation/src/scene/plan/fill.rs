@@ -8,7 +8,7 @@ use beaker_collage::geometry::Point;
 use beaker_collage::Bird;
 
 use super::cast::Cast;
-use super::{once, Plan, Planner, Player, LEFT_OUT};
+use super::{full, once, Plan, Planner, Player, LEFT_OUT, MOMENTS};
 use crate::dice::{distinct, For};
 use crate::pace::{Way, Wish};
 use crate::reason::{Reason, Source};
@@ -64,7 +64,27 @@ impl Asked {
         });
         all.collect()
     }
+
+    /// Whether this is the same, and only the joints or the species of the bird were not known before.
+    fn only_lacked(&self, now: &Self) -> bool {
+        let (old, new) = (&self.about, &now.about);
+        let has_new = (old.joints.is_none() && new.joints.is_some())
+            || (old.names.is_none() && new.names.is_some());
+        let known = Self {
+            about: About {
+                joints: old.joints.or(new.joints),
+                names: old.names.clone().or_else(|| new.names.clone()),
+                ..old.clone()
+            },
+            rig: now.rig.clone(),
+            ..self.clone()
+        };
+        has_new && known == *now
+    }
 }
+
+/// One in so many places is for birds in the air, as long as some can come.
+const IN_AIR: usize = 6;
 
 /// Fills the gaps of a scene, see [`Scene::fill`].
 pub(in crate::scene) fn fill(
@@ -100,11 +120,15 @@ pub(in crate::scene) fn fill(
     let is_called = |player: &Player| {
         player.is_placed() || player.is_wanted && !was_wanted.contains(&player.key)
     };
+    // Those that were left out can come if there can be more now, or if nobody waits for better ones any more.
+    let waited = old.choice.expected > 0 && choice.expected == 0;
+    let has_more = choice.most > old.choice.most || waited;
     let can_come = |player: &Player| {
         let is_known = left_out.contains_key(&player.bird) && is_same(player.bird);
-        !is_known || is_called(player) || choice.most > old.choice.most
+        !is_known || is_called(player) || has_more
     };
-    let all = Vec::from_iter((0..birds.len()).map(player).filter(can_come));
+    let there = (0..birds.len()).filter(|bird| !choice.coming.contains(bird));
+    let all = Vec::from_iter(there.map(player).filter(can_come));
     // Somebody only leaves if the number has changed, and not because a person puts another one in.
     let there = all.iter().filter(|one| one.was.is_some() || is_called(one));
     let most = match choice.most == old.choice.most {
@@ -154,15 +178,40 @@ pub(in crate::scene) fn fill(
         }
         gaps.push(player);
     }
+    // Birds in the air get the places that were kept for them, and the others share the rest. Somebody's own choice comes first.
+    let flies = |role: Role| role == Role::Fly;
+    let in_air = planner.actors.iter().filter(|actor| flies(actor.role));
+    let mut kept = (cast.most / IN_AIR).saturating_sub(in_air.count());
+    let is_new = |player: &Player| player.was.is_none() && flies(player.role);
+    let new = Vec::from_iter(gaps.iter().filter(|one| is_new(one)).map(|one| one.bird));
+    let first = &new[..kept.min(new.len())];
+    gaps.sort_by_key(|one| one.was.is_none() && !is_called(one) && !first.contains(&one.bird));
+    if choice.expected == 0 || cast.rests {
+        kept = 0;
+    }
     let mut reasons = Vec::new();
     for one in gaps {
-        if one.was.is_none() && planner.actors.len() >= cast.most {
-            break;
+        let (is_new, in_air) = (one.was.is_none(), flies(one.role));
+        let most = cast.most - if in_air || is_called(&one) { 0 } else { kept };
+        if is_new && planner.actors.len() >= most {
+            reasons.push((one.bird, full(planner.actors.len())));
+            continue;
         }
         let bird = one.bird;
+        // It moves better once its joints are known. But if it was somewhere else then, it goes on as it is.
+        let was = one
+            .was
+            .filter(|was| was.asked.only_lacked(&asked[&one.key]));
+        let before = was.map(|_| (planner.clone(), others.clone()));
         planner.take_out(bird);
         others.retain(|other| other.bird != bird);
-        let journey = planner.journey(&one);
+        // If nobody was there before, one of the birds can fly away, as in a new scene.
+        let pair = cast.journeys.iter().find(|(who, ..)| *who == bird);
+        let pair = pair.map(|(_, flying, _)| {
+            let away = once(planner.long, &mut one.own.dice(For::Trip));
+            (flying.bird, vec![away])
+        });
+        let journey = planner.journey(&one).or(pair);
         (planner.away).extend(journey.iter().map(|(_, away)| (bird, away.clone())));
         match planner.come(one, &others) {
             Ok(one) => {
@@ -170,14 +219,20 @@ pub(in crate::scene) fn fill(
                     planner.leave(&one, &player(flying), None);
                 }
                 others.push(one);
+                kept -= usize::from(is_new && in_air).min(kept);
             }
             Err(why) => reasons.push((bird, why)),
+        }
+        if let Some(before) = before {
+            if !planner.goes_on_as_in(&before.0, bird) {
+                (planner, others) = before;
+            }
         }
     }
 
     // What was true before is still true, apart from birds that have been tried again.
     let same = left_out.iter().map(|(bird, why)| (*bird, why.clone()));
-    reasons.extend(same.filter(|(bird, _)| is_same(*bird) && choice.most <= old.choice.most));
+    reasons.extend(same.filter(|(bird, _)| is_same(*bird) && !has_more));
     reasons.extend(cast.left_out);
     let is_there = |bird: usize| {
         let is_it = |actor: &Actor| {
@@ -240,7 +295,7 @@ impl Scene {
 
     fn plan_for(&self, choice: &Choice) -> Option<&Planner> {
         let Plan(planner) = self.plan.as_ref()?;
-        (!self.actors.is_empty() && planner.suits(choice)).then_some(planner)
+        (planner.has_begun() && planner.suits(choice)).then_some(planner)
     }
 
     /// The stage of this scene if nobody asks for another one. So birds that have come later don't bring another one when somebody
@@ -249,10 +304,10 @@ impl Scene {
         let Plan(planner) = self.plan.as_ref()?;
         let what = |choice: &Choice| (choice.stage.clone(), choice.seed, choice.plants.clone());
         let is_same = what(choice) == what(&planner.choice);
-        (!self.actors.is_empty() && is_same).then_some(&self.stage)
+        (planner.has_begun() && is_same).then_some(&self.stage)
     }
 
-    /// Whether most birds that are in both scenes have the same place there.
+    /// Whether it is the same place, where most birds that are in both scenes have the same places.
     pub fn has_places_of(&self, other: &Self) -> bool {
         let start = |scene: &Self, key: u32| {
             let Plan(Planner { keys, actors, .. }) = scene.plan.as_ref()?;
@@ -264,7 +319,7 @@ impl Scene {
         let (same, others): (Vec<_>, Vec<_>) =
             both.partition(|(one, other)| (*one - *other).length() < 1e-3);
         let is_here = (&self.stage, self.size, self.part) == (&other.stage, other.size, other.part);
-        is_here && same.len() > others.len()
+        is_here && (others.is_empty() || same.len() > others.len())
     }
 }
 
@@ -339,6 +394,11 @@ impl Planner {
         Some((journey.flying, away))
     }
 
+    /// Whether there is something that can stay: birds, or the place if some were to come.
+    fn has_begun(&self) -> bool {
+        !self.actors.is_empty() || self.choice.expected > 0
+    }
+
     /// Whether everything that was decided can stay with this choice.
     fn suits(&self, choice: &Choice) -> bool {
         let old = &self.choice;
@@ -364,6 +424,33 @@ impl Planner {
                 trip.lands *= times;
             }
         }
+    }
+
+    /// Lets a bird stand, sit or fly exactly where it did before. Returns whether it goes the same way in the same size.
+    fn goes_on_as_in(&mut self, before: &Self, bird: usize) -> bool {
+        let is_it = |actor: &&mut Actor| actor.bird == bird;
+        let now = self.actors.iter_mut().find(is_it);
+        let old = before.actors.iter().find(|actor| actor.bird == bird);
+        let Some((now, old)) = now.zip(old) else {
+            return false;
+        };
+        // Nobody sees such a difference.
+        let is_near = |a: f32, b: f32| (a - b).abs() < 0.005;
+        let is_same = |time: f32| match (now.script.state(time), old.script.state(time)) {
+            (Some(now), Some(old)) => {
+                (now.at - old.at).length() < 0.005
+                    && is_near(now.near, old.near)
+                    && is_near(now.facing, old.facing)
+            }
+            (now, old) => now.is_none() == old.is_none(),
+        };
+        let mut times = (0..4 * MOMENTS).map(|k| k as f32 / (4 * MOMENTS) as f32 * self.long);
+        let is_same = now.body.view == old.body.view
+            && is_near(now.body.size / old.body.size, 1.0)
+            && times.all(is_same);
+        // Its feet may be a little beside the point where they seemed to be.
+        now.body.base = old.body.base;
+        is_same
     }
 
     fn take_out(&mut self, bird: usize) {

@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 
+use anyhow::anyhow;
 use beaker::collage::joints::Joints;
 use beaker::species::Rank;
 
@@ -10,6 +11,7 @@ use super::steady::{cutout, flock, records, source};
 use super::*;
 use crate::collage::studio::native::by_hand::{random, LEFT, SEED};
 use crate::settings::Layer;
+use crate::view::collages::Seen;
 use crate::work::cuts::{Cuts, Step};
 
 /// What a person does, in words that do not depend on what is on the screen.
@@ -45,6 +47,16 @@ struct Visit {
     /// Where the lists of birds arrive that are to be cut out, and what is left of the last one.
     lists: Receiver<Wants>,
     cuts: Cuts,
+    /// How many more birds are cut out.
+    most: usize,
+    /// The model finds no outline of the bird in this photo.
+    given_up: Option<usize>,
+    /// The background of the first picture of a scene.
+    first: Option<Scenery>,
+    is_watched: bool,
+    /// How often a scene was compared with the one before.
+    compared: usize,
+    had_film: bool,
     /// What the workers have said and the page has not heard.
     on_the_way: VecDeque<News>,
     /// How often the progress bar has begun.
@@ -71,6 +83,12 @@ impl Visit {
             has_ended: false,
             lists: channel().1,
             cuts: Cuts::default(),
+            most: usize::MAX,
+            given_up: None,
+            first: None,
+            is_watched: false,
+            compared: 0,
+            had_film: false,
             on_the_way: VecDeque::new(),
             bars: 0,
             had_bar: false,
@@ -172,6 +190,12 @@ impl Visit {
         let Some((step, _)) = self.cuts.next() else {
             return false;
         };
+        if step == Step::Cut {
+            if self.most == 0 {
+                return false;
+            }
+            self.most -= 1;
+        }
         let mut birds = self.cuts.at(step);
         let cut = birds.swap_remove(random(birds.len()));
         let mut told = Vec::new();
@@ -184,7 +208,14 @@ impl Visit {
                     told.extend(self.cuts.put(&cut, Ok(cutout(&cut, true))));
                 }
             }
-            Step::Cut => told.extend(self.cuts.put(&cut, Ok(cutout(&cut, false)))),
+            Step::Cut => {
+                let given_up = self.given_up.map(|photo| source(photo).path);
+                let cutout = match given_up.as_ref() == Some(&cut.path) {
+                    true => Err(anyhow!("no outline")),
+                    false => Ok(cutout(&cut, false)),
+                };
+                told.extend(self.cuts.put(&cut, cutout));
+            }
             // That is about photos.
             Step::Survey => {}
             Step::Joints => {
@@ -229,6 +260,41 @@ impl Visit {
         let has_bar = self.gui.state().status.wait.is_on();
         self.bars += usize::from(has_bar && !self.had_bar);
         self.had_bar = has_bar;
+        if self.is_watched {
+            self.look(count > 0);
+        }
+    }
+
+    /// Nobody has changed the scene, so its place is the first one, and every bird that was there is still there, at the same place
+    /// and as large as before.
+    #[track_caller]
+    fn look(&mut self, has_news: bool) {
+        let mut scenes = self.gui.state().views.collages.scenes_now();
+        let is_same_moment = |pair: &&[Seen]| pair[0].moment == pair[1].moment;
+        for pair in scenes.windows(2).filter(is_same_moment) {
+            self.compared += 1;
+            assert_eq!(pair[0].still, pair[1].still, "the place has changed");
+            for (bird, area) in &pair[0].birds {
+                let now = pair[1].birds.get(bird);
+                let now = now.unwrap_or_else(|| panic!("{bird} has gone"));
+                // With its joints, it bends in another way.
+                let least = 0.1 * area.size().length();
+                let moves = [now.center() - area.center(), now.size() - area.size()];
+                let is_there = moves.iter().all(|by| by.length() < least);
+                assert!(is_there, "{bird} has moved from {area} to {now}");
+            }
+        }
+        // The button for saving the animation is never active for a moment only.
+        let has_film = self.gui.state().views.collages.film_to_save().is_some();
+        let is_lost = self.had_film && !has_film;
+        assert!(has_news || !is_lost, "nothing is finished any more");
+        self.had_film = has_film;
+        if let Some(now) = scenes.pop() {
+            assert_eq!(now.ovals, 0, "these birds are not cut out");
+            let scenery = now.scenery.expect("a background of beaker");
+            let first = *self.first.get_or_insert(scenery);
+            assert_eq!(scenery, first, "there is another background");
+        }
     }
 
     fn is_at_rest(&self) -> bool {
@@ -402,4 +468,67 @@ fn an_answer_to_an_old_question_does_not_end_the_next_ones() {
     );
     visit.rest();
     assert!(visit.gui.state().views.collages.knows_feet());
+}
+
+/// The first visit to the page Animation, while photos are analyzed and birds are cut out, in several orders.
+#[test]
+fn a_scene_keeps_its_place_and_its_birds_until_somebody_changes_it() {
+    for seed in 0..5 {
+        SEED.set(Some(seed * 0x9E37_79B9 + 3));
+        let mut visit = Visit::new(9, false);
+        visit.act(Act::Animation);
+        visit.is_watched = true;
+        visit.given_up = (seed % 2 == 0).then(|| random(9));
+        for _ in 0..random(150) {
+            visit.frame();
+        }
+        visit.rest();
+        let collages = &visit.gui.state().views.collages;
+        let count = collages.count_in_scene() + collages.left_out_of_scene().len();
+        assert_eq!(count, 9 - usize::from(visit.given_up.is_some()));
+        let birds = |visit: &Visit| {
+            visit
+                .gui
+                .state()
+                .views
+                .collages
+                .scenes_now()
+                .remove(0)
+                .birds
+        };
+        assert!(visit.compared > 0);
+        assert!(visit.had_film);
+        assert_eq!(visit.bars, 1);
+        let before = birds(&visit);
+        visit.is_watched = false;
+        let ctx = visit.gui.ctx.clone();
+        let shuffle = Make::Animate(crate::collage::animation::Make::Shuffle);
+        visit.gui.state_mut().apply(Action::Make(shuffle), &ctx);
+        visit.rest();
+        assert_ne!(birds(&visit), before);
+    }
+}
+
+#[test]
+fn the_place_is_there_first_and_nobody_waits_for_slow_birds() {
+    for seed in 0..3 {
+        SEED.set(Some(seed * 0x9E37_79B9 + 3));
+        let mut visit = Visit::new(9, false);
+        visit.most = 0;
+        visit.act(Act::Animation);
+        visit.is_watched = true;
+        for cut in 0..4 {
+            // Ten seconds.
+            for _ in 0..100 {
+                visit.frame();
+            }
+            let collages = &visit.gui.state().views.collages;
+            assert!(!collages.scenes_now().is_empty(), "nothing is there");
+            let count = collages.count_in_scene() + collages.left_out_of_scene().len();
+            assert_eq!(count, collages.birds_cut_out());
+            // Beaker may look for another photo of a bird of which a part is missing.
+            assert!(count <= cut && count + 1 >= cut, "{count} of {cut}");
+            visit.most = 1;
+        }
+    }
 }

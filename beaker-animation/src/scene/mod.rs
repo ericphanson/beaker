@@ -268,6 +268,9 @@ pub struct Choice {
     /// How many birds there will be if more of them come with [`Scene::fill`]. The first ones are then only so large that the others
     /// have room beside them. 0 if nobody else comes.
     pub expected: usize,
+    /// The birds of the list that aren't there yet, for example because they are still being cut out. They count for the choice of the
+    /// stage and for the sizes, and get their places with [`Scene::fill`] when they come.
+    pub coming: Vec<usize>,
     /// Whether all birds get smaller if they don't fit beside each other in a place whose scale is known. Otherwise, only as many are
     /// there as have room at their true size. That is for somebody who has chosen how many birds there are.
     pub squeeze: bool,

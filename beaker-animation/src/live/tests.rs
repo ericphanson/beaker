@@ -401,6 +401,7 @@ fn scene(
         light: 1.0,
         most: 20,
         expected: 0,
+        coming: Vec::new(),
         squeeze: false,
         there: Vec::new(),
         wanted: Vec::new(),

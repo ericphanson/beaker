@@ -87,6 +87,7 @@ pub fn choice(keys: Vec<u32>, seed: u64) -> Choice {
         light: 1.0,
         most: 12,
         expected: 0,
+        coming: Vec::new(),
         squeeze: false,
         there: Vec::new(),
         wanted: Vec::new(),

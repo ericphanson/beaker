@@ -52,6 +52,8 @@ pub struct Wish {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Candidate {
     pub bird: u32,
+    /// Whether it can be shown. Until it is cut out, it only counts for the choice of the place and for the sizes.
+    pub is_cut: bool,
     /// See `beaker_animation::key`. Another photo of a bird has the key of the first one, and gets its place.
     pub key: u32,
     pub names: Option<Names>,
@@ -143,7 +145,6 @@ pub struct Planned {
     pub has_light: bool,
     /// The birds to which the layers refer, and the version of the picture of each one that can be seen.
     pub birds: Vec<(u32, Option<u32>)>,
-    /// Without any, there is no picture, either.
     pub actors: Vec<Acting>,
     pub left_out: Vec<(u32, Reason)>,
     pub reasons: Vec<Reason>,
@@ -387,7 +388,7 @@ impl Studio {
             shown,
             has,
         } = coming;
-        let (mut numbers, mut keys) = (Vec::new(), Vec::new());
+        let (mut numbers, mut keys, mut coming) = (Vec::new(), Vec::new(), Vec::new());
         let (mut birds, mut skins) = (Vec::new(), Vec::new());
         for one in wish.birds {
             let Some(ready) = self.scene.birds.get(&one.bird) else {
@@ -395,6 +396,7 @@ impl Studio {
             };
             let mut bird = ready.bird.clone();
             bird.about.names = one.names;
+            coming.extend((!one.is_cut).then_some(numbers.len()));
             numbers.push(one.bird);
             keys.push(one.key);
             birds.push(bird);
@@ -447,6 +449,7 @@ impl Studio {
             light: wish.light,
             most: wish.most,
             expected: wish.expected,
+            coming,
             squeeze: wish.most != Motion::default().most,
             there: of(&there),
             wanted: of(&wish.wanted),
@@ -549,7 +552,7 @@ impl Studio {
         work.scenes.push(Set {
             number,
             air: map.and_then(|map| Air::new(&scene, &map)),
-            has_stage: planned.actors.is_empty(),
+            has_stage: false,
             planted: 0,
             scene,
             photo,

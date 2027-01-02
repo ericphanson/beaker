@@ -35,13 +35,7 @@ impl Collages {
             return;
         }
         let waited = time - *self.since.get_or_insert(time);
-        let seats = self.seats();
-        let left = seats.iter().filter(|seat| seat.next.is_some()).count();
-        if left != self.last_cut.0 || waited == 0.0 {
-            self.last_cut = (left, time);
-        }
-        let is_quick = time - self.last_cut.1 < PAUSE && waited < PATIENCE[0];
-        if !self.is_growing && left > 0 && is_quick {
+        if self.come_quickly(time, waited) {
             return;
         }
         let small = |cast: &super::Cast, birds: &[(u32, u32)]| {
@@ -52,7 +46,7 @@ impl Collages {
             // One bird, two birds and more have different designs, so nobody decides after the first of two.
             let count = self.count();
             let needed = if count > 2 { 1 } else { count };
-            let Some(birds) = self.candidates(cx, needed, waited) else {
+            let Some(birds) = self.candidates(cx, needed, waited, true) else {
                 return;
             };
             let birds = small(&self.cast, &birds);
@@ -64,7 +58,7 @@ impl Collages {
             self.sceneries.clear();
             self.offered.clear();
         }
-        if let Some(seats) = self.first_birds(cx, waited) {
+        if let Some(seats) = self.first_birds(cx, waited, true) {
             let birds = small(&self.cast, &seats);
             let favorites = Favorites::among(&birds);
             for kind in kinds {
@@ -90,6 +84,17 @@ impl Collages {
                 old.stars.clone_from(&now.stars);
             }
         }
+    }
+
+    /// Whether it is better to wait for all cutouts, because they come one right after the other.
+    pub fn come_quickly(&mut self, time: f64, waited: f64) -> bool {
+        let seats = self.seats();
+        let left = seats.iter().filter(|seat| seat.next.is_some()).count();
+        if left != self.last_cut.0 || waited == 0.0 {
+            self.last_cut = (left, time);
+        }
+        let is_quick = time - self.last_cut.1 < PAUSE && waited < PATIENCE[0];
+        !self.is_growing && left > 0 && is_quick
     }
 
     /// The designs that need a special bird and have none, because it is not decided yet or has left the collage.
@@ -120,17 +125,24 @@ impl Collages {
         }
     }
 
-    /// The birds for which beaker decides what stays when more of them come, after so many seconds.
-    pub fn first_birds(&self, cx: &Cx, waited: f64) -> Option<Vec<(u32, u32)>> {
+    /// The birds for which beaker decides what stays when more of them come, after so many seconds. For some decisions, they don't
+    /// have to be cut out.
+    pub fn first_birds(&self, cx: &Cx, waited: f64, are_cut: bool) -> Option<Vec<(u32, u32)>> {
         let sure = self.present() + self.cast.to_come(cx);
-        self.candidates(cx, ENOUGH.min(sure), waited)
+        self.candidates(cx, ENOUGH.min(sure), waited, are_cut)
     }
 
     /// The birds among which beaker chooses, with their seats. These are the first `count` birds, or all of them if all are cut out
     /// and no more come. `None` if it is better to wait for cutouts, after so many seconds.
-    fn candidates(&self, cx: &Cx, count: usize, waited: f64) -> Option<Vec<(u32, u32)>> {
+    fn candidates(
+        &self,
+        cx: &Cx,
+        count: usize,
+        waited: f64,
+        are_cut: bool,
+    ) -> Option<Vec<(u32, u32)>> {
         let seats = self.in_order(cx);
-        let is_settled = |seat: &Seat| seat.shown.is_some() && seat.next.is_none();
+        let is_settled = |seat: &Seat| seat.shown.is_some() && (seat.next.is_none() || !are_cut);
         let has_all = !self.is_growing && seats.iter().all(is_settled);
         let [is_late, is_too_late] = PATIENCE.map(|most| waited > most);
         let count = if is_late { count.min(FEWER) } else { count };
@@ -142,7 +154,7 @@ impl Collages {
         let ready = seats.iter().filter_map(|seat| Some((seat.id, seat.shown?)));
         let ready = Vec::from_iter(ready);
         let mut best = ready.clone();
-        best.retain(|(_, bird)| self.cast.is_cut(*bird));
+        best.retain(|(_, bird)| !are_cut || self.cast.is_cut(*bird));
         if best.is_empty() {
             best = ready;
         }

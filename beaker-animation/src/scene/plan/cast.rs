@@ -104,6 +104,16 @@ impl<'a> Player<'a> {
 }
 
 impl<'a> Cast<'a> {
+    /// Takes away birds that only count for the stage and the sizes until they come.
+    pub fn wait_for(&mut self, coming: &[usize]) {
+        let is_there = |bird: &usize| !coming.contains(bird);
+        self.players.retain(|player| is_there(&player.bird));
+        self.later.retain(|player| is_there(&player.bird));
+        self.left_out.retain(|(bird, _)| is_there(bird));
+        let both = |who: &usize, flying: &Player| is_there(who) && is_there(&flying.bird);
+        self.journeys.retain(|(who, flying, _)| both(who, flying));
+    }
+
     /// Chooses among all birds of the list. `stage` is there if somebody has chosen it, or if the last attempt has shown that some
     /// birds have no place there. `seats` is what birds can sit on, and there is no room for the birds of `no_room`.
     pub fn new(
@@ -136,7 +146,9 @@ impl<'a> Cast<'a> {
             let is_fine = fault(player).is_none() && has.is_none_or(|has| has.suits(player));
             (player.is_sure(), is_fine, player.worth())
         }));
-        left_out.extend(drop_faulty(&mut players, fault));
+        // As long as more birds come, there can be better ones.
+        let waits = choice.expected > 0 && choice.coming.is_empty();
+        left_out.extend(drop_faulty(&mut players, waits, fault));
         if let Some(has) = has {
             left_out.extend(drop_misfits(&mut players, has));
         }
@@ -225,9 +237,11 @@ pub(super) fn has_heads(players: &[Player]) -> bool {
     2 * heads.count() > players.len()
 }
 
-/// Takes away birds with a fault, unless somebody wants them or there are few others. Returns them with the reasons.
+/// Takes away birds with a fault, unless somebody wants them or there are few others and nobody `waits` for more. Returns them with
+/// the reasons.
 fn drop_faulty(
     players: &mut Vec<Player>,
+    waits: bool,
     fault: impl Fn(&Player) -> Option<Fault>,
 ) -> Vec<(usize, Reason)> {
     let faults = Vec::from_iter(players.iter().map(fault));
@@ -241,7 +255,8 @@ fn drop_faulty(
         let Some(fault) = faults.next().flatten() else {
             return true;
         };
-        let is_shown = player.is_sure() || shows_large || !fault.is_large && without < FEW;
+        let has_few = shows_large || !fault.is_large && without < FEW;
+        let is_shown = player.is_sure() || has_few && !waits;
         if is_shown {
             player.flaw = Some(fault.but_shown(player.is_wanted));
         } else {

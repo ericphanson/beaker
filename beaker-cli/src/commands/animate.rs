@@ -557,6 +557,7 @@ fn in_scene(
         wishes,
         plot: args.plot,
         light: args.light.unwrap_or(1.0),
+        coming: Vec::new(),
         squeeze: args.typed.contains("birds"),
         ..usual
     };
