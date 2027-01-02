@@ -417,6 +417,7 @@ fn choice(plot: Plot, most: usize, seed: u64, options: &Options) -> Choice {
         plot,
         light: 1.0,
         most,
+        expected: 0,
         squeeze: true,
         there: Vec::new(),
         plants: Vec::new(),

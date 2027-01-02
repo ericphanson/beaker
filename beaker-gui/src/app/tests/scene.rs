@@ -338,6 +338,8 @@ fn who(gui: &Gui) -> Vec<u32> {
     birds.into_iter().map(|(bird, _)| bird).collect()
 }
 
+type Shapes = BTreeMap<u32, Vec<beaker::collage::Point>>;
+
 /// Selects a bird in the scene.
 fn select(gui: &mut Gui) -> u32 {
     let (bird, at) = gui.state().views.collages.birds_in_scene()[0];
@@ -376,6 +378,104 @@ fn a_bird_that_was_taken_out_of_a_scene_comes_back() {
         wait(&mut gui);
         assert!(begin(&gui) == before);
     }
+}
+
+#[test]
+fn the_others_stay_when_birds_come_or_go() {
+    for (size, way) in [(PHONE, "On the move"), ([1280.0, 1000.0], "At rest")] {
+        let mut gui = at_scene(30.0, size);
+        click(&mut gui, way);
+        wait(&mut gui);
+        click(&mut gui, "Pause");
+        // The next ones stay at their first frame.
+        click(&mut gui, "Shuffle");
+        wait(&mut gui);
+        let shapes = |gui: &Gui| gui.state().views.collages.shapes_in_scene();
+        let count = |gui: &Gui| gui.state().views.collages.count_in_scene();
+        let (all, first) = (shapes(&gui), count(&gui));
+        let at_first = gui.state().views.collages.scene_begins();
+        #[track_caller]
+        fn assert_stay(before: &Shapes, now: &Shapes) {
+            assert!(!now.is_empty());
+            for (bird, shape) in now {
+                assert!(before.get(bird).is_none_or(|old| old == shape), "{bird}");
+            }
+        }
+        // Nobody comes in place of these.
+        for gone in 1..=2 {
+            let bird = select(&mut gui);
+            click(&mut gui, "Take out");
+            wait(&mut gui);
+            let now = shapes(&gui);
+            assert!(!now.contains_key(&bird) && now.keys().all(|bird| all.contains_key(bird)));
+            assert_eq!(count(&gui), first - gone);
+            assert_stay(&all, &now);
+        }
+        if size == PHONE {
+            open_tab(&mut gui, "Birds");
+        }
+        for back in 1..=2 {
+            let before = shapes(&gui);
+            click_first(&mut gui, "Taken out. Put it in");
+            wait(&mut gui);
+            assert_eq!(count(&gui), first - 2 + back);
+            assert_stay(&before, &shapes(&gui));
+        }
+        for steps in [-4, 2, 4] {
+            let before = shapes(&gui);
+            turn(&mut gui, "How many", steps);
+            wait(&mut gui);
+            assert_ne!(shapes(&gui).len(), before.len());
+            assert_stay(&before, &shapes(&gui));
+        }
+        // All get new places if somebody wants that, and it is the same scene again if it is undone.
+        let begin = |gui: &Gui| gui.state().views.collages.scene_begins();
+        let before = (count(&gui), begin(&gui));
+        click(&mut gui, "Auto position");
+        wait(&mut gui);
+        assert_eq!(count(&gui), before.0);
+        assert!(begin(&gui) != before.1);
+        click(&mut gui, "Undo");
+        wait(&mut gui);
+        assert!(begin(&gui) == before.1);
+        for _ in 0..14 {
+            click(&mut gui, "Undo");
+        }
+        wait(&mut gui);
+        assert!(begin(&gui) == at_first);
+    }
+}
+
+#[test]
+fn birds_that_come_later_find_places_between_the_first_ones() {
+    let (mut gui, records) = analyzing_at([1280.0, 800.0]);
+    send(&mut gui, (0..8).map(|photo| found_in(&records, photo)));
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
+    wait_in_between(&mut gui);
+    click(&mut gui, "Pause");
+    let middles = |gui: &Gui| {
+        let shapes = gui.state().views.collages.shapes_in_scene().into_iter();
+        let middles = shapes.map(|(bird, points)| {
+            let sum = points
+                .iter()
+                .fold([0.0, 0.0], |[x, y], at| [x + at.x, y + at.y]);
+            (bird, sum.map(|sum| sum / points.len() as f32))
+        });
+        middles.collect::<BTreeMap<_, _>>()
+    };
+    let first = middles(&gui);
+    send(&mut gui, (8..25).map(|photo| found_in(&records, photo)));
+    send(&mut gui, [News::Ended(Ok(()))]);
+    wait(&mut gui);
+    let all = middles(&gui);
+    assert!(all.len() > first.len());
+    // With their joints, which come last, some birds do something else.
+    let stay = first.iter().filter(|(bird, [x, y])| {
+        let now = all.get(bird);
+        now.is_some_and(|now| (now[0] - x).abs() < 20.0 && (now[1] - y).abs() < 20.0)
+    });
+    assert!(4 * stay.count() >= 3 * first.len(), "{first:?} {all:?}");
 }
 
 /// Draws a frame only when one was asked for, as on a screen.
@@ -631,12 +731,17 @@ fn another_photo_takes_the_place_of_a_bird() {
             has_others.then_some(bird.expect("it is there"))
         });
         let bird = others.expect("some species have several photos");
+        let shapes = |gui: &Gui| gui.state().views.collages.shapes_in_scene();
+        let before = shapes(&gui);
         click_first(&mut gui, "Photo 2 of ");
         wait_until(&mut gui, |gui| {
             let collages = &gui.state().views.collages;
             collages.is_scene_done() && collages.selected() != Some(bird)
         });
         assert!(!who(&gui).contains(&bird));
+        let now = shapes(&gui);
+        let same = now.iter().filter(|one| before.get(one.0) == Some(one.1));
+        assert_eq!(same.count(), before.len() - 1, "the others stay");
         if !sees(&gui, "Photo 1 of ") {
             // If the scene has no place for the other one, a phone shows why first.
             click_first(&mut gui, "Other photos of");

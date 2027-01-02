@@ -1001,9 +1001,18 @@ pub struct Choice {
     pub background: Option<u32>,
     /// The photos that were chosen for that, and where birds have a place in them.
     pub bands: BTreeMap<u32, animation::Bands>,
+    /// How many times somebody has wanted the best places for the birds of a scene.
+    pub arranged: u32,
+    /// Another photo of a bird also gets its place in a scene. So this has the first bird of a seat if that is another one now.
+    pub firsts: BTreeMap<u32, u32>,
 }
 
 impl Choice {
+    /// The bird that had this seat first.
+    pub fn first(&self, seat: u32) -> u32 {
+        self.firsts.get(&seat).copied().unwrap_or(seat)
+    }
+
     /// Gives a seat to another bird, with everything that was done to the one before.
     pub fn replace(&mut self, seat: u32, bird: u32) {
         for one in self.seats.iter_mut().flatten() {
@@ -1016,6 +1025,9 @@ impl Choice {
         self.empty.remove(&seat);
         self.want(bird);
         if seat != bird {
+            // If the one before comes back beside it, that has another place.
+            let firsts = [(bird, self.first(seat)), (seat, self.first(bird))];
+            self.firsts.extend(firsts);
             if let Some(hand) = self.hands.remove(&seat) {
                 // On another photo it looks elsewhere.
                 let stance = None;
@@ -1055,6 +1067,7 @@ impl Choice {
             self.recipe.paper = Paper::Auto;
         }
         self.bands.retain(|photo, _| !gone.contains(photo));
+        (self.firsts).retain(|seat, first| !gone.contains(seat) && !gone.contains(first));
     }
 
     pub fn want(&mut self, bird: u32) {

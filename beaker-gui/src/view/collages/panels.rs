@@ -18,7 +18,7 @@ use super::film::{tile, Film, NAME};
 use super::lettering::FIELD;
 use super::library::Shelf;
 use super::{stage, Collages};
-use crate::collage::{Format, Kind, Knob, Looks, Paper, MOST_LETTERS, PAPERS};
+use crate::collage::{animation, Format, Kind, Knob, Looks, Make, Paper, MOST_LETTERS, PAPERS};
 use crate::frame::{DrawerSize, Frame};
 use crate::nav::Step;
 use crate::stir;
@@ -942,8 +942,16 @@ impl Collages {
             if is_scene {
                 row.item(false, |ui| self.show_most(ui));
             }
-            if is_scene && cx.frame.is_desk() && row.item(false, choose_birds) {
-                cx.act(Action::Enter(Step::Birds));
+            // A computer has the second one beside "Shuffle", and a phone has the first one below the birds.
+            let (icon, name, act) = match cx.frame.is_desk() {
+                true => (Icon::Species, "Choose birds", Action::Enter(Step::Birds)),
+                false => {
+                    let arrange = Make::Animate(animation::Make::Arrange);
+                    (Icon::Collages, "Auto position", Action::Make(arrange))
+                }
+            };
+            if is_scene && row.item(false, |ui| round(ui, icon, name)) {
+                cx.act(act);
             }
             for (bird, reason, seat) in out.into_iter().chain(there) {
                 let is_held = seat.is_some() && seat == self.held;
@@ -1033,9 +1041,8 @@ impl Collages {
     }
 }
 
-/// The way to all birds, as large as a portrait beside it.
-fn choose_birds(ui: &mut Ui) -> bool {
-    let name = "Choose birds";
+/// A button that is as large as a portrait beside it.
+fn round(ui: &mut Ui, icon: Icon, name: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(vec2(84.0, PORTRAIT + 14.0), Sense::click());
     let center = pos2(rect.center().x, rect.top() + PORTRAIT / 2.0);
     let place = Rect::from_center_size(center, Vec2::splat(PORTRAIT - 4.0));
@@ -1043,7 +1050,7 @@ fn choose_birds(ui: &mut Ui) -> bool {
         let painter = ui.painter();
         let fill = if response.hovered() { hair() } else { field() };
         painter.circle_filled(center, place.width() / 2.0, fill);
-        Icon::Species.paint(painter, center, ink(), false);
+        icon.paint(painter, center, ink(), false);
         let below = pos2(center.x, place.bottom() + 1.0);
         painter.text(below, Align2::CENTER_TOP, name, sans(SMALL), pencil());
     });

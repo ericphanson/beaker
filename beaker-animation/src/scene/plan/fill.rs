@@ -8,7 +8,7 @@ use beaker_collage::geometry::Point;
 use beaker_collage::Bird;
 
 use super::cast::Cast;
-use super::{once, Planner, Player, LEFT_OUT};
+use super::{once, Plan, Planner, Player, LEFT_OUT};
 use crate::dice::{distinct, For};
 use crate::pace::{Way, Wish};
 use crate::reason::{Reason, Source};
@@ -73,9 +73,10 @@ pub(in crate::scene) fn fill(
     choice: &Choice,
 ) -> Scene {
     let mut old = before.plan.0.clone();
-    if old.actors.is_empty() || !old.suits(choice) {
-        return super::plan(birds, skins, choice);
+    if !before.suits(choice) {
+        return super::plan(birds, skins, choice, &[]);
     }
+    let was_wanted = old.wanted();
     let takes_as_long = choice.lively == old.choice.lively && choice.seconds == old.choice.seconds;
     if !takes_as_long {
         old.stretch(choice.seconds * choice.lively.possible().speed);
@@ -96,15 +97,16 @@ pub(in crate::scene) fn fill(
     };
 
     // Nobody else comes because something has changed about one bird.
+    let is_called = |player: &Player| {
+        player.is_placed() || player.is_wanted && !was_wanted.contains(&player.key)
+    };
     let can_come = |player: &Player| {
         let is_known = left_out.contains_key(&player.bird) && is_same(player.bird);
-        !is_known || player.is_wanted || choice.most > old.choice.most
+        !is_known || is_called(player) || choice.most > old.choice.most
     };
     let all = Vec::from_iter((0..birds.len()).map(player).filter(can_come));
-    // Somebody only leaves if the number has changed, and not because another one gets a place by hand.
-    let there = all
-        .iter()
-        .filter(|one| one.was.is_some() || one.is_placed());
+    // Somebody only leaves if the number has changed, and not because a person puts another one in.
+    let there = all.iter().filter(|one| one.was.is_some() || is_called(one));
     let most = match choice.most == old.choice.most {
         true => choice.most.max(there.count()),
         false => choice.most,
@@ -196,7 +198,69 @@ pub(in crate::scene) fn fill(
     planner.scene(wind, suiting, left_out.into_iter().collect())
 }
 
+/// Gives new places to the birds of a scene, see [`Scene::rearrange`].
+pub(in crate::scene) fn rearrange(
+    before: &Scene,
+    birds: &[Bird],
+    skins: &[Skin],
+    choice: &Choice,
+) -> Scene {
+    if !before.suits(choice) {
+        return super::plan(birds, skins, choice, &[]);
+    }
+    let old = &before.plan.0;
+    let (keys, was_wanted) = (distinct(&choice.keys, birds.len()), old.wanted());
+    let is_called = |bird: &usize| {
+        let is_placed = choice.places.get(bird).is_some_and(|one| one.at.is_some());
+        is_placed || choice.wanted.contains(bird) && !was_wanted.contains(&keys[*bird])
+    };
+    let now = |bird: usize| keys.iter().position(|key| *key == old.keys[bird]);
+    let there = Vec::from_iter(old.actors.iter().filter_map(|actor| now(actor.bird)));
+    let stays = |bird: &usize| there.contains(bird) || is_called(bird);
+    let left_out = before.left_out.iter();
+    let left_out = left_out.filter_map(|(bird, why)| Some((now(*bird)?, why.clone())));
+    let left_out = Vec::from_iter(left_out.filter(|(bird, _)| !is_called(bird)));
+    let most = Choice {
+        most: (choice.most).max((0..birds.len()).filter(stays).count()),
+        squeeze: true,
+        ..choice.clone()
+    };
+    let mut scene = super::plan(birds, skins, &most, &left_out);
+    scene.plan.0.choice = choice.clone();
+    scene
+}
+
+impl Scene {
+    /// Whether birds can keep their places with this choice. Otherwise, [`fill`](Self::fill) plans everything again.
+    pub fn suits(&self, choice: &Choice) -> bool {
+        !self.actors.is_empty() && self.plan.0.suits(choice)
+    }
+
+    /// Whether most birds that are in both scenes have the same place there.
+    pub fn has_places_of(&self, other: &Self) -> bool {
+        let start = |scene: &Self, key: u32| {
+            let Plan(Planner { keys, actors, .. }) = &scene.plan;
+            let actor = actors.iter().find(|actor| keys[actor.bird] == key)?;
+            Some(actor.route.start())
+        };
+        let both = self.plan.0.keys.iter();
+        let both = both.filter_map(|key| Some((start(self, *key)?, start(other, *key)?)));
+        let (same, others): (Vec<_>, Vec<_>) =
+            both.partition(|(one, other)| (*one - *other).length() < 1.0);
+        let is_here = (&self.stage, self.size, self.part) == (&other.stage, other.size, other.part);
+        is_here && same.len() > others.len()
+    }
+}
+
 impl Planner {
+    /// The keys of the birds that somebody has chosen one by one.
+    fn wanted(&self) -> Vec<u32> {
+        let wanted = self.choice.wanted.iter();
+        wanted
+            .filter_map(|bird| self.keys.get(*bird).copied())
+            .collect()
+    }
+
     /// Gives the birds their positions in another list, in which some can be missing, and returns why the others were left out.
     fn renumber(
         &mut self,

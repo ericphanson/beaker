@@ -245,6 +245,9 @@ pub struct Choice {
     pub light: f32,
     /// At most this many birds. If there are more, the scene has the clearest ones, of as many species as possible.
     pub most: usize,
+    /// How many birds there will be if more of them come with [`Scene::fill`]. The first ones are then only so large that the others
+    /// have room beside them. 0 if nobody else comes.
+    pub expected: usize,
     /// Whether all birds get smaller if they don't fit beside each other in a place whose scale is known. Otherwise, only as many are
     /// there as have room at their true size. That is for somebody who has chosen how many birds there are.
     pub squeeze: bool,
@@ -284,18 +287,24 @@ pub struct Shot {
 impl Scene {
     /// Plans a scene. `skins` are the meshes of the birds, in the same order. The same seed gives the same scene.
     pub fn new(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Self {
-        plan::plan(birds, skins, choice)
+        plan::plan(birds, skins, choice, &[])
     }
 
     /// The scene after something has changed: the list of birds, or what somebody wants of them. Birds of which nothing has changed do
     /// the same as before in the same place. One that has changed stays in its place if it can, and new ones find theirs between the
-    /// others. They only come while there are fewer than [`Choice::most`], and the others that were left out only if that number is
-    /// larger now.
+    /// others. They only come while there are fewer than [`Choice::most`], except for those that are [wanted](Choice::wanted) now and
+    /// weren't before. Birds that were left out only come if that number is larger now.
     ///
     /// If everything is livelier or takes longer, all birds stay in their places. With another stage, size, seed or plot, or with
     /// other plants, this is the same as [`Scene::new`]. Birds are the same if they have the same [key](Choice::keys).
     pub fn fill(&self, birds: &[Bird], skins: &[Skin], choice: &Choice) -> Self {
         plan::fill(self, birds, skins, choice)
+    }
+
+    /// The best places for the birds that [`fill`](Self::fill) would have in the scene. Nobody else comes, and nobody leaves as long
+    /// as there is a place for what they do.
+    pub fn rearrange(&self, birds: &[Bird], skins: &[Skin], choice: &Choice) -> Self {
+        plan::rearrange(self, birds, skins, choice)
     }
 
     /// The size of a bird when it is near, in pixels per unit. `None` if the bird is left out.

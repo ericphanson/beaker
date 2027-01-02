@@ -35,7 +35,8 @@ impl Planner {
     pub fn measure(&mut self, players: &mut [Player]) -> (Vec<f32>, Vec<Reason>) {
         let mut reasons = Vec::new();
         let canvas = self.canvas;
-        let count = players.len().max(1) as f32;
+        let to_come = self.choice.expected.min(self.choice.most);
+        let count = players.len().max(to_come).max(1) as f32;
         let side = canvas
             .x
             .min(canvas.y)

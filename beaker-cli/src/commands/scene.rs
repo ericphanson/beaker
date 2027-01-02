@@ -114,6 +114,7 @@ pub fn choice(cast: &Cast, set: Option<&Set>, wanted: &Wanted) -> Choice {
         plot: Plot::default(),
         light: 1.0,
         most: wanted.most,
+        expected: 0,
         squeeze: false,
         there: there.collect(),
         wanted: Vec::new(),

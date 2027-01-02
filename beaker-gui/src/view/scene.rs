@@ -20,7 +20,6 @@ use egui::{
 };
 
 use super::backdrops::is_missing;
-use super::decide::ENOUGH;
 use super::frames::Frames;
 use super::library::Shelf;
 use super::stage::SMOOTH;
@@ -50,14 +49,22 @@ const SIDE: f32 = 52.0;
 
 #[derive(Default)]
 pub struct Scenes {
+    /// The last one that was ordered, whether or not anybody still wants it.
+    number: u64,
     asked: Option<Asked>,
+    /// The scene from which the next one goes on, so that birds keep their places. It was there when the person changed something, or
+    /// while birds were still to come. Until then it is `None`, because what is known later, such as joints, may not depend on when
+    /// that is.
+    base: Option<u64>,
+    /// Since when it waits for the first birds.
+    waits: Option<f64>,
     /// It is planned, and its pictures are on their way.
     coming: Option<Set>,
     shown: Option<Set>,
     /// What `shown` covers, and how much it does.
     before: Option<Set>,
     share: f32,
-    /// Whether both have the same birds on the same stage.
+    /// Whether birds that are in both have the same places.
     keeps_places: bool,
     photo: Option<Photo>,
     /// The newest picture of each bird.
@@ -91,6 +98,9 @@ struct Asked {
     since: f64,
     wish: Wish,
     view: [u32; 2],
+    is_planned: bool,
+    /// Whether birds were still to come.
+    is_open: bool,
     /// How many birds were cut out.
     cut: usize,
     /// As in `super::Asked`.
@@ -515,8 +525,12 @@ impl Scenes {
         };
         match answer {
             Answer::Planned(plan) => {
-                let asked = self.asked.as_ref();
+                let asked = self.asked.as_mut();
                 if let Some(asked) = asked.filter(|asked| asked.number == plan.number) {
+                    asked.is_planned = true;
+                    if asked.is_open {
+                        self.base = Some(plan.number);
+                    }
                     self.coming = Some(Set::new(*plan, asked.wish.clone()));
                 }
             }
@@ -602,8 +616,25 @@ impl Scenes {
 
     /// The studio has to be opened again, and does not know anything any more.
     pub fn forget(&mut self) {
-        (self.asked, self.coming, self.photo) = (None, None, None);
+        self.go_back(None);
+        self.photo = None;
         self.stickers.clear();
+    }
+
+    /// The scene that is ordered next goes on from this one, and nobody needs the one that is being made.
+    pub fn go_back(&mut self, base: Option<u64>) {
+        (self.base, self.asked, self.coming) = (base, None, None);
+    }
+
+    /// From now on, birds keep the places that they have now.
+    pub fn go_on(&mut self) {
+        self.base = self.last();
+    }
+
+    /// The last scene, or the one from which it goes on if it isn't planned yet.
+    pub fn last(&self) -> Option<u64> {
+        let asked = self.asked.as_ref().filter(|asked| asked.is_planned);
+        asked.map(|asked| asked.number).or(self.base)
     }
 
     /// Since when somebody waits for a scene.
@@ -717,22 +748,10 @@ impl Scenes {
         if let Some((coming, shown)) = self.coming.as_mut().zip(self.shown.as_ref()) {
             // Only its pictures are others.
             is_same = coming.wish == shown.wish;
-            let Wish {
-                lively,
-                wind,
-                light,
-                ..
-            } = shown.wish;
-            let wish = Wish {
-                lively,
-                wind,
-                light,
-                ..coming.wish.clone()
-            };
-            if wish == shown.wish {
-                // The same birds are in the same places, so it goes on where it is.
+            keeps_places = coming.plan.keeps_places;
+            if keeps_places {
+                // It goes on where it is.
                 coming.frames.follow(&shown.frames);
-                keeps_places = true;
             }
         }
         let coming = self.coming.as_mut();
@@ -1177,16 +1196,26 @@ impl Collages {
                 .look(&set.plan.plants, ui.input(|input| input.time));
             self.decor.plant(live, &set.plan.plants);
         }
-        let ready = self.ready();
+        let (is_open, time) = (self.is_open(), ui.input(|input| input.time));
+        let mut ready = self.ready();
+        if is_open && self.scenes.asked.is_none() && self.scenes.base.is_none() {
+            let waited = time - *self.scenes.waits.get_or_insert(time);
+            match self.first_birds(cx, waited) {
+                Some(first) => ready = first,
+                None => return,
+            }
+        } else if is_open {
+            ready.retain(|(_, bird)| self.cast.is_cut(*bird));
+        }
         let motion = self.motion();
         let [width, height] = self.format(cx.frame).size(self.screen);
         let times = LONGEST / width.max(height) as f32;
-        let its = |(_, bird): &(u32, u32)| {
-            let item = self.cast.item(*bird);
+        let its = |(seat, bird): &(u32, u32)| {
+            let first = self.cast.item(self.choice.first(*seat));
             Candidate {
                 bird: *bird,
-                key: key_of(cx.collection, item),
-                names: cx.collection.name(item).1.map(Names::from),
+                key: key_of(cx.collection, first),
+                names: (cx.collection.name(self.cast.item(*bird)).1).map(Names::from),
             }
         };
         let fixes = self.choice.fixes.iter();
@@ -1206,12 +1235,14 @@ impl Collages {
             wind: motion.wind,
             light: motion.light,
             most: motion.most,
+            expected: if is_open { self.count() } else { 0 },
             wanted: (ready.iter())
                 .filter(|(seat, _)| self.choice.wanted.contains(seat))
                 .map(|(_, bird)| *bird)
                 .collect(),
             seed: motion.seed,
             size: [width, height].map(|side| (side as f32 * times).round() as u32),
+            arranged: self.choice.arranged,
         };
         let pixels = ui.pixels_per_point();
         let view = [canvas.width(), canvas.height()];
@@ -1223,10 +1254,9 @@ impl Collages {
         let cut = ready.iter().filter(|(_, bird)| self.cast.is_cut(*bird));
         let (cut, fits) = (cut.count(), self.cast.fits);
         let joints = self.cast.joints;
-        let (is_open, since) = (self.is_open(), self.scenes.since());
+        let since = self.scenes.since();
         let is_due = match &self.scenes.asked {
-            None if self.is_growing => ready.len() >= ENOUGH,
-            None => !is_open || ready.len() >= ENOUGH.min(self.present()),
+            None => true,
             Some(asked) => {
                 let old = &asked.wish;
                 let chosen = |wish: &Wish| {
@@ -1238,6 +1268,7 @@ impl Collages {
                         wish.size,
                         air,
                         wish.most,
+                        wish.arranged,
                     )
                 };
                 let has_others = old.plants != wish.plants;
@@ -1265,12 +1296,13 @@ impl Collages {
         if !is_due || ready.is_empty() {
             return;
         }
-        let number = self.scenes.asked.as_ref().map_or(0, |asked| asked.number);
         let shown = self.scenes.shown.as_ref().map_or(0, |set| set.plan.number);
-        let number = number.max(shown) + 1;
+        self.scenes.number += 1;
+        let number = self.scenes.number;
         live.order(Any::Scene(Order::Plan {
             number,
             wish: wish.clone().into(),
+            base: self.scenes.base,
             view,
             font: (SMALL - 1.0) * wish.size[0] as f32 / (view[0] as f32 / pixels),
             shown,
@@ -1278,11 +1310,13 @@ impl Collages {
                 .map(|sticker| sticker.version)
                 .collect(),
         }));
-        self.scenes.coming = None;
+        (self.scenes.coming, self.scenes.waits) = (None, None);
         self.scenes.asked = Some(Asked {
             number,
-            since: ui.input(|input| input.time),
+            since: time,
             wish,
+            is_planned: false,
+            is_open,
             view,
             cut,
             fits,
@@ -1330,6 +1364,14 @@ impl Collages {
 
     pub fn count_in_scene(&self) -> usize {
         self.scenes.count()
+    }
+
+    /// How the birds are bent and where they are now, by their numbers.
+    pub fn shapes_in_scene(&self) -> std::collections::BTreeMap<u32, Vec<Point>> {
+        let set = self.scenes.shown.as_ref().unwrap();
+        let layers = set.frames.layers().into_iter();
+        let birds = layers.filter_map(|layer| Some((set.its(&layer)?.0, layer.points)));
+        birds.collect()
     }
 
     pub fn seed(&self) -> u64 {

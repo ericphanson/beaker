@@ -64,8 +64,7 @@ impl Collages {
             self.sceneries.clear();
             self.offered.clear();
         }
-        let sure = self.present() + self.cast.to_come(cx);
-        if let Some(seats) = self.candidates(cx, ENOUGH.min(sure), waited) {
+        if let Some(seats) = self.first_birds(cx, waited) {
             let birds = small(&self.cast, &seats);
             let favorites = Favorites::among(&birds);
             for kind in kinds {
@@ -119,6 +118,12 @@ impl Collages {
         } else {
             !decided.stars.is_empty()
         }
+    }
+
+    /// The birds for which beaker decides what stays when more of them come, after so many seconds.
+    pub fn first_birds(&self, cx: &Cx, waited: f64) -> Option<Vec<(u32, u32)>> {
+        let sure = self.present() + self.cast.to_come(cx);
+        self.candidates(cx, ENOUGH.min(sure), waited)
     }
 
     /// The birds among which beaker chooses, with their seats. These are the first `count` birds, or all of them if all are cut out

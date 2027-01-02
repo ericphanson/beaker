@@ -117,6 +117,8 @@ struct Shown {
     seats: Vec<u32>,
     /// See `Plan::places`.
     places: usize,
+    /// The scene in which they have their places.
+    scene: Option<u64>,
 }
 
 /// The size of a picture, and its file.
@@ -644,6 +646,7 @@ impl Collages {
             // More birds were to come then.
             (self.is_growing, self.expected) = (true, shown.places);
         }
+        self.scenes.go_back(shown.scene);
         (self.choice, self.back) = (choice, Some((shown, 0)));
         let decoration = self.held.filter(|held| self.is_decoration(*held));
         self.held = place.and_then(|place| self.list().get(place).copied());
@@ -1065,7 +1068,11 @@ impl Collages {
     }
 
     fn now(&self) -> (Choice, Shown) {
-        (self.choice.clone(), self.base().clone())
+        let shown = Shown {
+            scene: self.scenes.last(),
+            ..self.base().clone()
+        };
+        (self.choice.clone(), shown)
     }
 
     /// Everything from here to the next `commit` is one step for undoing.
@@ -1083,6 +1090,7 @@ impl Collages {
         if let Some(before) = before.filter(|(choice, _)| *choice != self.choice) {
             self.past.push(before);
             self.future.clear();
+            self.scenes.go_on();
         }
     }
 
@@ -1120,6 +1128,7 @@ impl Collages {
                 ..Choice::default()
             };
         });
+        self.scenes.go_back(None);
     }
 
     /// Changes the birds. From now on, the person decides which there are.
@@ -1541,6 +1550,7 @@ impl Collages {
                 number: *number,
                 seats: asked.seats.clone(),
                 places: asked.plan.places,
+                scene: None,
             };
             self.back.take_if(|(_, by)| *by == self.shown.number);
         }

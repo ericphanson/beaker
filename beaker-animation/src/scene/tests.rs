@@ -94,6 +94,7 @@ fn choice(seed: u64, plot: Plot) -> Choice {
         plot,
         light: 1.0,
         most: 20,
+        expected: 0,
         squeeze: false,
         there: Vec::new(),
         wanted: Vec::new(),
@@ -2641,14 +2642,8 @@ fn lists() -> Vec<(Vec<Listed>, Choice)> {
     all
 }
 
-fn listed(list: &[Listed], key: u32) -> &Listed {
-    list.iter().find(|one| one.key == key).unwrap()
-}
-
-/// The scene of a list, as it goes on from another one.
-fn scene_of(list: &[Listed], choice: &Choice, before: Option<&Scene>) -> Scene {
-    let birds = Vec::from_iter(list.iter().map(|one| one.bird.clone()));
-    let skins = Vec::from_iter(list.iter().map(|one| one.skin.clone()));
+/// What a scene of this list needs.
+fn asked(list: &[Listed], choice: &Choice) -> (Vec<Bird>, Vec<Skin>, Choice) {
     let all = || list.iter().enumerate();
     let choice = Choice {
         keys: list.iter().map(|one| one.key).collect(),
@@ -2658,6 +2653,17 @@ fn scene_of(list: &[Listed], choice: &Choice, before: Option<&Scene>) -> Scene {
         wanted: (all().filter(|(_, one)| one.is_wanted).map(|(k, _)| k)).collect(),
         ..choice.clone()
     };
+    let birds = list.iter().map(|one| one.bird.clone()).collect();
+    (
+        birds,
+        list.iter().map(|one| one.skin.clone()).collect(),
+        choice,
+    )
+}
+
+/// The scene of a list, as it goes on from another one.
+fn scene_of(list: &[Listed], choice: &Choice, before: Option<&Scene>) -> Scene {
+    let (birds, skins, choice) = asked(list, choice);
     match before {
         Some(before) => before.fill(&birds, &skins, &choice),
         None => Scene::new(&birds, &skins, &choice),
@@ -2740,7 +2746,6 @@ fn a_change_of_one_bird_changes_nothing_about_the_others() {
                         one.key = 100 + step;
                         one.is_wanted = true;
                         list.push(old.clone());
-                        choice.most = scene.actors.len() + 1;
                     }
                 }
                 9 => _ = list.remove(k),
@@ -2763,8 +2768,13 @@ fn a_change_of_one_bird_changes_nothing_about_the_others() {
             let placed = list.iter().filter_map(|one| one.place.as_ref()?.at);
             let is_right = choice.most == most || after.len() <= choice.most.max(placed.count());
             assert!(is_right, "{told}: {}", after.len());
-            // Somebody who was wanted before can have found a place.
-            let can_come = |key: u32| what == 8 || key == old.key || listed(&list, key).is_wanted;
+            if what == 8 {
+                let why = next.left_out.iter();
+                let mut why = why.filter(|(bird, _)| *bird == k);
+                let is_full = why.any(|(_, why)| why.known == "Scene is full");
+                assert!(!is_full, "{told}: somebody wants it");
+            }
+            let can_come = |key: u32| what == 8 || key == old.key;
             let new = after.keys().filter(|key| !before.contains_key(key));
             let new = Vec::from_iter(new);
             assert!(new.len() <= 1, "{told}: {new:?} have come");
@@ -2790,6 +2800,58 @@ fn a_change_of_one_bird_changes_nothing_about_the_others() {
                 }
             }
             scene = next;
+        }
+    }
+}
+
+#[test]
+fn new_places_are_for_the_birds_that_are_there() {
+    for (number, (mut list, choice)) in lists().into_iter().enumerate() {
+        let scene = scene_of(&list, &choice, None);
+        let Some(first) = scene.actors.first() else {
+            continue;
+        };
+        list.remove(first.bird);
+        let scene = scene_of(&list, &choice, Some(&scene));
+        let (birds, skins, choice) = asked(&list, &choice);
+        let again = scene.rearrange(&birds, &skins, &choice);
+        let who = |scene: &Scene| Vec::from_iter(all_about(scene, &list).into_keys());
+        assert_eq!(who(&scene), who(&again), "{number}");
+        // They are the best ones already.
+        let more = again.rearrange(&birds, &skins, &choice);
+        assert_eq!(
+            all_about(&again, &list),
+            all_about(&more, &list),
+            "{number}"
+        );
+    }
+}
+
+#[test]
+fn the_first_birds_leave_room_for_the_others() {
+    let largest = |scene: &Scene| {
+        let all = scene.actors.iter().map(|actor| actor.body.size);
+        all.fold(0.0, f32::max)
+    };
+    let count = |scene: &Scene| scene.actors.len();
+    for (number, (list, choice)) in lists().into_iter().enumerate() {
+        let (few, usual) = (&list[..3], scene_of(&list[..3], &choice, None));
+        let expected = Choice {
+            expected: list.len(),
+            ..choice.clone()
+        };
+        let scene = scene_of(few, &expected, None);
+        if scene.actors.is_empty() {
+            continue;
+        }
+        assert!(largest(&scene) <= largest(&usual), "{number}");
+        let all = scene_of(&list, &choice, Some(&scene));
+        assert!(all.has_places_of(&scene), "{number}");
+        let new = scene_of(&list, &choice, None);
+        // Water can be chosen for the first ones, and the others have no place there.
+        assert!(count(&all) >= count(&scene), "{number}");
+        if all.stage.scenery == new.stage.scenery {
+            assert!(2 * count(&all) > count(&new), "{number}");
         }
     }
 }

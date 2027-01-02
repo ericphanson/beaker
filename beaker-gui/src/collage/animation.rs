@@ -333,6 +333,8 @@ pub enum Make {
     Play,
     /// Another scene with the same birds.
     Shuffle,
+    /// The best places for the birds that are in the scene.
+    Arrange,
     File(FileKind),
     /// Stops making a file, or forgets the finished one.
     NoFile,

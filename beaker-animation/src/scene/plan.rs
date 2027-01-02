@@ -41,7 +41,7 @@ use crate::sway::Swaying;
 use crate::takeoff::Takeoff;
 use crate::wind::Wind;
 use cast::{has_heads, Cast};
-pub(super) use fill::fill;
+pub(super) use fill::{fill, rearrange};
 use fill::{Asked, Was};
 use ground::needs_on;
 use place::Fixed;
@@ -299,8 +299,14 @@ impl Sizes {
     }
 }
 
-pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
-    let mut scene = on_plants(birds, skins, choice);
+/// Plans a scene without these birds.
+pub(super) fn plan(
+    birds: &[Bird],
+    skins: &[Skin],
+    choice: &Choice,
+    left_out: &[(usize, Reason)],
+) -> Scene {
+    let mut scene = on_plants(birds, skins, choice, left_out);
     let planner = &mut scene.plan.0;
     planner.asked = Asked::all(birds, skins, choice, &planner.keys);
     // Without the stage that beaker has chosen
@@ -309,9 +315,17 @@ pub(super) fn plan(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
 }
 
 /// Plans a scene in which birds can sit on the plants, if there are any.
-fn on_plants(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
+fn on_plants(
+    birds: &[Bird],
+    skins: &[Skin],
+    choice: &Choice,
+    left_out: &[(usize, Reason)],
+) -> Scene {
+    let arrange = |choice: &Choice, is_chosen: bool, is_strict: bool| {
+        arrange(birds, skins, choice, is_chosen, is_strict, left_out)
+    };
     if choice.plants.is_empty() {
-        return arrange(birds, skins, choice, choice.stage.is_some(), true);
+        return arrange(choice, choice.stage.is_some(), true);
     }
     let is_chosen = choice.stage.is_some();
     let stage = choice.stage.clone().unwrap_or_else(|| {
@@ -326,7 +340,7 @@ fn on_plants(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
         stage: Some(stage),
         ..choice.clone()
     };
-    let mut scene = arrange(birds, skins, &choice, is_chosen, true);
+    let mut scene = arrange(&choice, is_chosen, true);
     if !scene.plants.is_empty() {
         return scene;
     }
@@ -334,7 +348,7 @@ fn on_plants(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Scene {
     if let Some(stage) = &mut choice.stage {
         stage.ground = None;
     }
-    let other = arrange(birds, skins, &choice, is_chosen, false);
+    let other = arrange(&choice, is_chosen, false);
     if !other.plants.is_empty() {
         return other;
     }
@@ -353,6 +367,7 @@ fn arrange(
     choice: &Choice,
     is_chosen: bool,
     is_strict: bool,
+    left_out: &[(usize, Reason)],
 ) -> Scene {
     let [width, height] = choice.size.map(|side| side as f32);
     let (canvas, ratio) = (Point::new(width, height), width / height);
@@ -360,7 +375,7 @@ fn arrange(
     let (plants, twigs) = plants(&choice.plants, canvas, is_strict);
     let mut stage = choice.stage.clone();
     // What is there, but not enough of it, and the birds for which there is no room.
-    let (mut lacks, mut no_room) = (Vec::new(), Vec::new());
+    let (mut lacks, mut no_room) = (Vec::new(), left_out.to_vec());
     loop {
         let on_it = |stage: &Stage| [&stage.perches[..], &twigs[..]].concat();
         let all = birds.iter().zip(skins).zip(&keys).enumerate();

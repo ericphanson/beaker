@@ -23,6 +23,8 @@ use crate::examples;
 
 /// How many frames the page gets for each second. It draws more if the screen can show more.
 pub const FRAMES: f32 = 30.0;
+/// So many scenes are kept for "Undo". Before that, all birds get new places.
+const BASES: usize = 50;
 
 /// What a scene depends on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,16 +43,20 @@ pub struct Wish {
     pub light: f32,
     /// How many birds there are at most.
     pub most: usize,
+    /// How many there will be if more are on their way. Otherwise 0.
+    pub expected: usize,
     /// Those that a person has put in.
     pub wanted: Vec<u32>,
     pub seed: u64,
     pub size: [u32; 2],
+    /// See `collage::Choice::arranged`.
+    pub arranged: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Candidate {
     pub bird: u32,
-    /// See `beaker_animation::key`.
+    /// See `beaker_animation::key`. Another photo of a bird has the key of the first one, and gets its place.
     pub key: u32,
     pub names: Option<Names>,
 }
@@ -70,6 +76,8 @@ pub enum Order {
     Plan {
         number: u64,
         wish: Box<Wish>,
+        /// The scene from which this one goes on. Birds of which nothing has changed keep their places. `None` if all get new ones.
+        base: Option<u64>,
         /// The size of the canvas in pixels of the screen, and of the letters beside the birds in pixels of the scene.
         view: [u32; 2],
         font: f32,
@@ -129,6 +137,8 @@ pub enum Answer {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Planned {
     pub number: u64,
+    /// Whether birds that are also in the scene on the screen have the same places there.
+    pub keeps_places: bool,
     pub size: [u32; 2],
     /// The picture of beaker behind the birds, unless it is another photo.
     pub scenery: Option<Scenery>,
@@ -178,13 +188,25 @@ pub struct Work {
     gif: Option<Gif>,
     birds: BTreeMap<u32, Ready>,
     scenes: Vec<Set>,
+    bases: VecDeque<Base>,
     /// The last photo that somebody has put behind the birds.
     photo: Option<(u32, RgbImage)>,
+}
+
+/// A scene from which another one can go on.
+struct Base {
+    number: u64,
+    scene: Arc<Scene>,
+    choice: Choice,
+    /// As in `Wish`.
+    plants: Option<Vec<Decoration>>,
+    arranged: u32,
 }
 
 struct Coming {
     number: u64,
     wish: Wish,
+    base: Option<u64>,
     view: [u32; 2],
     font: f32,
     shown: u64,
@@ -260,6 +282,7 @@ impl Work {
             Order::Plan {
                 number,
                 wish,
+                base,
                 view,
                 font,
                 shown,
@@ -269,6 +292,7 @@ impl Work {
                 self.plan = Some(Coming {
                     number,
                     wish,
+                    base,
                     view,
                     font,
                     shown,
@@ -392,6 +416,7 @@ impl Studio {
         let Coming {
             number,
             wish,
+            base,
             view,
             font,
             shown,
@@ -420,6 +445,15 @@ impl Studio {
             let some = all.filter(|(_, number)| some.contains(number));
             Vec::from_iter(some.map(|(k, _)| k))
         };
+        let [width, height] = wish.size.map(|side| side as f32);
+        let mut bases = self.scene.bases.iter();
+        let base = base.and_then(|base| bases.position(|one| one.number == base));
+        let base = base.and_then(|base| self.scene.bases.remove(base));
+        let is_here = |base: &&Base| {
+            let old = &base.choice;
+            let old = (&old.stage, old.size, old.seed, &base.plants);
+            old == (&stage, wish.size, wish.seed, &wish.plants)
+        };
         let plants = match &wish.plants {
             None => Vec::new(),
             Some(chosen) if !chosen.is_empty() => chosen.clone(),
@@ -427,7 +461,11 @@ impl Studio {
             _ if stage.as_ref().is_some_and(|stage| !stage.suits_plants()) => Vec::new(),
             _ => vec![bough::suiting(&Vec::from_iter(&birds), wish.seed)],
         };
-        let [width, height] = wish.size.map(|side| side as f32);
+        // Other birds would be a reason for another plant.
+        let plants = match base.as_ref().filter(is_here) {
+            Some(base) => base.choice.plants.clone(),
+            None => bough::stand(&plants, Point::new(width, height), wish.seed),
+        };
         let choice = Choice {
             stage,
             size: wish.size,
@@ -443,15 +481,22 @@ impl Studio {
             plot: wish.plot,
             light: wish.light,
             most: wish.most,
+            expected: wish.expected,
             squeeze: wish.most != Motion::default().most,
             there: of(&there),
             wanted: of(&wish.wanted),
-            plants: bough::stand(&plants, Point::new(width, height), wish.seed),
+            plants,
             // The collage has only one photo of each series, unless a person wants more.
             shots: Vec::new(),
             keys,
         };
-        let scene = Scene::new(&birds, &skins, &choice);
+        let scene = Arc::new(match &base {
+            None => Scene::new(&birds, &skins, &choice),
+            Some(base) if base.arranged == wish.arranged => {
+                base.scene.fill(&birds, &skins, &choice)
+            }
+            Some(base) => base.scene.rearrange(&birds, &skins, &choice),
+        });
         let scale = view[0] as f32 / scene.size[0] as f32;
         let work = &mut self.scene;
         let versions = numbers.iter().enumerate().map(|(k, number)| {
@@ -492,6 +537,8 @@ impl Studio {
         let has_twigs = boughs.any(|bough| !bough.limbs.is_empty());
         let planned = Planned {
             number,
+            keeps_places: (work.scenes.iter())
+                .any(|set| set.number == shown && scene.has_places_of(&set.scene)),
             size: scene.size,
             scenery: scene.stage.scenery,
             has_front: scene.cover.is_some(),
@@ -523,12 +570,24 @@ impl Studio {
         let filmed = gif.map(|gif| gif.scene);
         work.scenes
             .retain(|set| set.number == shown || Some(set.number) == filmed);
+        // Those that were used last come last.
+        work.bases.extend(base);
+        work.bases.push_back(Base {
+            number,
+            scene: scene.clone(),
+            choice,
+            plants: wish.plants,
+            arranged: wish.arranged,
+        });
+        while work.bases.len() > BASES {
+            work.bases.pop_front();
+        }
         work.scenes.push(Set {
             number,
             air: map.and_then(|map| Air::new(&scene, &map)),
             has_stage: planned.actors.is_empty(),
             planted: 0,
-            scene: scene.into(),
+            scene,
             photo,
             numbers,
             birds,

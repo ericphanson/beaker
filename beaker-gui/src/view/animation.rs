@@ -629,6 +629,10 @@ impl View for Animated<'_> {
             verbs.extend(collages.undo_verbs(cx));
             if is_scene {
                 verbs.push(make("Shuffle", Make::Shuffle).key(Key::S, "S"));
+                // A phone has this button beside the birds, where there is more room.
+                if cx.frame.is_desk() {
+                    verbs.push(make("Auto position", Make::Arrange));
+                }
             }
             let save = Verb::new("Save", Action::Show(Over::Animation)).look(Look::Main);
             let is_ready = collages.subject().is_some() && !cx.status.wait.is_on();
@@ -812,6 +816,7 @@ impl Collages {
         match make {
             Make::Play => animation.is_paused = Some(!animation.is_paused()),
             Make::Shuffle => self.commit(|choice| choice.recipe.motion.seed += 1),
+            Make::Arrange => self.commit(|choice| choice.arranged += 1),
             Make::File(kind) => {
                 if let Some((of, live)) = self.subject().zip(self.live.as_ref()) {
                     let number = self.animation.number + 1;

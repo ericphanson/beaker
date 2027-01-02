@@ -106,6 +106,7 @@ fn main() -> Result<()> {
         },
         light: options.get("light", 1.0),
         most: options.get("most", 20),
+        expected: 0,
         squeeze: options.find("most").is_some(),
         there: Vec::new(),
         wanted: Vec::new(),
