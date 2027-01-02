@@ -1,7 +1,3 @@
-> Vigorous writing is concise. A sentence should contain no unnecessary words, a paragraph no unnecessary sentences, for the same reason that a drawing should have no unnecessary lines and a machine no unnecessary parts. This requires not that the writer make all his sentences short, or that he avoid all detail and treat his subjects only in outline, but that he make every word tell.
-
-— "Elementary Principles of Composition", _The Elements of Style_
-
 # Working on beaker
 
 [docs/architecture.md](docs/architecture.md) describes the structure of the code and its design principles. Read [docs/writing.md](docs/writing.md) before you write documentation, help texts, messages, reports or comments. [docs/retrospectives](docs/retrospectives/README.md) explains why some of the rules on this page exist.
