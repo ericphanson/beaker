@@ -2,8 +2,11 @@
 //!
 //! cargo run --release -p beaker-collage --example speed
 //!
-//! With RAYON_NUM_THREADS=1 it runs on one thread, as in a browser.
+//! With RAYON_NUM_THREADS=1 it runs on one thread, as in a browser. The number after the layouts stands for all places that they
+//! have found. It stays the same if a change only makes them faster.
 
+use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hasher};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -26,6 +29,7 @@ fn main() -> Result<()> {
         row(name, [step(few)?, step(some)?, step(many)?]);
         Ok(())
     };
+    let all_places = RefCell::new(DefaultHasher::new());
     for layout in Layout::ALL {
         let name = layout.name();
         let style = Style::of(layout);
@@ -35,10 +39,14 @@ fn main() -> Result<()> {
                     seed,
                     ..style.clone()
                 };
-                arrange(birds, SIZE, &style, &|_| true).map(drop)
+                let found = arrange(birds, SIZE, &style, &|_| true)?;
+                let places = format!("{:?}", found.places);
+                all_places.borrow_mut().write(places.as_bytes());
+                Ok(())
             })
         })?;
     }
+    println!("(places)   {:016x}", all_places.borrow().finish());
     let style = Style::of(Layout::Packed);
     // The pointer goes around the middle of the canvas, and all birds follow it.
     let middle = Point::new(SIZE[0] as f32, SIZE[1] as f32) * 0.5;

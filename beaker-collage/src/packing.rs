@@ -9,17 +9,19 @@
 //! [`grow`] and [`settle`] do only the second part, for birds that already are about where they should be.
 
 use std::array::from_fn;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
+use std::ops::Range;
+use std::rc::Rc;
 
 use anyhow::Result;
 use rayon::prelude::*;
 
 use crate::aim::{Aiming, Look};
 use crate::bird::{Bird, Outline};
-use crate::distance::distances;
+use crate::distance::{from_square, squares_in_columns, Nearest};
 use crate::geometry::{median, wrap, Dice, Point, Rect};
 use crate::layouts::Task;
-use crate::place::Place;
+use crate::place::{Frame, Place};
 
 /// Cells along the side of the square that each bird has on average, and the fewest along that of the
 /// canvas, and the most in all.
@@ -56,6 +58,8 @@ const SHRINKAGE: f32 = 1.1;
 /// push it away with about 1.
 const STEP: i32 = 5;
 const PULL: f32 = 0.05;
+/// So many places next to each other are judged at once. It is at least the number of steps to both sides.
+const AT_ONCE: usize = 12;
 /// A bird with a larger weight than this gets its place first.
 const STAR: f32 = 1.25;
 /// How many degrees better the other side must be before a bird that has a place is mirrored.
@@ -116,7 +120,9 @@ pub(crate) fn grow(
     let gap = table.gap(common);
     let small = |place: &Place| {
         let size = place.size * FIRST;
-        let stamp = table.stamp(place.bird, Place { size, ..*place }, gap);
+        let stamp = table
+            .stamp(place.bird, Place { size, ..*place }, gap)
+            .into();
         let at = [place.at.x, place.at.y].map(|at| (at / table.cell) as i32);
         Packed { stamp, at }
     };
@@ -178,23 +184,154 @@ struct Spot {
     direction: usize,
 }
 
+/// The first and last column, and the first and last row, of some cells.
+type Area = [[i32; 2]; 2];
+
 /// The cells that a bird covers, counted from its middle.
-#[derive(Clone)]
+#[derive(PartialEq)]
 struct Stamp {
     /// With the size, side and turn of the bird.
     place: Place,
-    cells: Vec<[i32; 2]>,
+    /// The covered cells: a row, and the first and last column of a piece of it.
+    pieces: Vec<(i32, [i32; 2])>,
+    /// Around all of them, and the middle.
+    area: Area,
     /// Cells of the outline, and some inside, that stand for all when distances are measured.
     probes: Vec<[i32; 2]>,
-    /// Where its middle can be: the first and last column, and the first and last row.
-    room: [[i32; 2]; 2],
+    /// Where its middle can be.
+    room: Area,
 }
 
 /// A bird on the table.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Packed {
-    stamp: Stamp,
+    stamp: Rc<Stamp>,
     at: [i32; 2],
+}
+
+/// A bird with its size, side and turn on the grid, for finding out which cells are on it.
+struct Pose<'a> {
+    bird: &'a Bird,
+    place: Place,
+    frame: Frame,
+    /// Side of a cell in pixels.
+    cell: f32,
+    /// How deep others may come over the edge, in units.
+    inset: f32,
+    /// A cell counts up to so far from the edge, in units. The bird only touches it then, but thin legs should not be lost.
+    touched: f32,
+    /// A cell nearer to the inside than the first distance is surely on the bird, and one beyond the second surely not. In
+    /// between, it depends on the face.
+    sure: [f32; 2],
+    /// Over so many cells in a row, the distance from the edge surely changes by less than a unit. In each of the two
+    /// directions of the outline's own grid, it changes by no more than one goes.
+    same: f32,
+    /// All cells outside of this are not on the bird.
+    area: Area,
+    /// Where its middle can be.
+    room: Area,
+}
+
+impl Pose<'_> {
+    /// Whether a cell is on the bird, and for how many cells to the right this is surely the same, this one included.
+    fn is_on(&self, x: i32, y: i32) -> (bool, i32) {
+        let at = Point::new(x as f32, y as f32) * self.cell;
+        let p = self.frame.to_bird(at);
+        let distance = self.bird.outline.distance(p);
+        let is_on = distance + self.inset < self.touched
+            || distance < self.inset && self.bird.is_near_face(p, self.inset);
+        let [inner, outer] = self.sure;
+        let from_edge = match distance < inner {
+            true => inner - distance,
+            false => distance - outer,
+        };
+        (is_on, 1 + ((from_edge * self.same) as i32).max(0))
+    }
+
+    /// Whether a cell that is on the bird, and not at its edge, is one of the [probes](Stamp::probes).
+    fn is_probe(x: i32, y: i32) -> bool {
+        x % 4 == 0 && y % 4 == 0
+    }
+
+    /// Those probes that are not chosen because they are at the edge. They are found much sooner than all.
+    fn some_probes(&self) -> Vec<[i32; 2]> {
+        let [[left, right], [top, bottom]] = self.area;
+        let mut probes = Vec::new();
+        for y in (top..=bottom).filter(|y| Self::is_probe(0, *y)) {
+            let mut x = left;
+            while x <= right {
+                // The next one in this row
+                x += (-x).rem_euclid(4);
+                let (is_on, same) = self.is_on(x, y);
+                let next = x + same;
+                while x < next.min(right + 1) {
+                    probes.extend(is_on.then_some([x, y]));
+                    x += 4;
+                }
+            }
+        }
+        probes
+    }
+
+    fn stamp(&self) -> Stamp {
+        let [[left, right], [top, bottom]] = self.area;
+        let (wide, high) = ((right - left + 1) as usize, (bottom - top + 1) as usize);
+        let mut grid = vec![false; wide * high];
+        let mut pieces: Vec<(i32, [i32; 2])> = Vec::new();
+        for (y, row) in (top..).zip(grid.chunks_exact_mut(wide)) {
+            let mut x = left;
+            while x <= right {
+                let (is_on, same) = self.is_on(x, y);
+                let next = (x + same).min(right + 1);
+                if is_on {
+                    row[(x - left) as usize..(next - left) as usize].fill(true);
+                    match pieces.last_mut() {
+                        Some((row, [_, last])) if (*row, *last) == (y, x - 1) => *last = next - 1,
+                        _ => pieces.push((y, [x, next - 1])),
+                    }
+                }
+                x = next;
+            }
+        }
+        let mut probes = Vec::new();
+        for (y, [first, last]) in &pieces {
+            let row = (y - top) as usize;
+            for x in *first..=*last {
+                let k = row * wide + (x - left) as usize;
+                let is_edge = || x == left || x == right || row == 0 || row + 1 == high;
+                let is_inside = || x > *first && x < *last && grid[k - wide] && grid[k + wide];
+                if Self::is_probe(x, *y) || is_edge() || !is_inside() {
+                    probes.push([x, *y]);
+                }
+            }
+        }
+        // Something must stand for a bird that is smaller than a cell.
+        if probes.is_empty() {
+            probes.push([0, 0]);
+        }
+        let point = |(y, columns): &(i32, [i32; 2])| [*columns, [*y; 2]];
+        Stamp {
+            place: self.place,
+            area: pieces.iter().map(point).fold([[0; 2]; 2], around),
+            pieces,
+            probes,
+            room: self.room,
+        }
+    }
+}
+
+/// A pose that was tried in [`Table::nearest`], with the cells under some of its probes, and under all of them if that wasn't
+/// enough for finding out that there is no room. They are counted from that under the middle.
+struct Tried<'a> {
+    pose: Pose<'a>,
+    some: Vec<isize>,
+    all: OnceCell<(Stamp, Vec<isize>)>,
+}
+
+/// What a bird has seen when it looked for a better place and stayed as it was. It stays again while this is the same.
+struct Seen {
+    area: Area,
+    is_taken: Vec<bool>,
 }
 
 impl<'a> Table<'a> {
@@ -320,6 +457,7 @@ impl<'a> Table<'a> {
         birds
             .iter()
             .for_each(|bird| self.mark(&mut taken, bird, true));
+        let mut seen = Vec::from_iter(birds.iter().map(|_| None::<Seen>));
         for round in 0..rounds {
             done(round as f32 / rounds as f32)?;
             // Birds that were packed already have room.
@@ -331,35 +469,19 @@ impl<'a> Table<'a> {
                         size,
                         ..bird.stamp.place
                     };
-                    bird.stamp = self.stamp(k, place, gap);
+                    bird.stamp = self.stamp(k, place, gap).into();
                     self.mark(&mut taken, bird, true);
+                    seen[k] = None;
                 }
             }
             for &k in &self.order {
                 self.mark(&mut taken, &birds[k], false);
-                let now = birds[k].stamp.place;
-                let grown = (now.size * GROWTH).min(most[k]);
-                let near = |stamp| self.fit(stamp, birds[k].at, &taken, gap);
-                let sized = |place: Place, size| near(self.stamp(k, Place { size, ..place }, gap));
-                // If there is no room to grow or to look the right way, it at least moves.
-                let better = self.better_aimed(k, &birds[k]).and_then(|(aimed, gain)| {
-                    let smaller = now.size / if gain > WORTH { SHRINKAGE } else { 1.0 };
-                    let mut sizes = [grown, now.size, smaller].into_iter();
-                    sizes.find_map(|size| sized(aimed, size))
-                });
-                let better = better
-                    .or_else(|| (grown > now.size).then(|| sized(now, grown))?)
-                    .or_else(|| near(birds[k].stamp.clone()));
-                let Packed { stamp, at } = &birds[k];
-                let is_taken = |[x, y]: &[i32; 2]| {
-                    let cell = self.index([x + at[0], y + at[1]]);
-                    cell.is_some_and(|cell| taken[cell])
-                };
-                if let Some(better) = better {
-                    birds[k] = better;
-                } else if stamp.probes.iter().any(is_taken) {
-                    let size = now.size / SHRINKAGE;
-                    birds[k].stamp = self.stamp(k, Place { size, ..now }, gap);
+                let is_same = |seen: &Seen| self.window(&taken, seen.area) == seen.is_taken;
+                if !seen[k].as_ref().is_some_and(is_same) {
+                    let (bird, area) = self.moved(k, &birds[k], most[k], &taken, gap);
+                    let is_taken = (bird == birds[k]).then(|| self.window(&taken, area));
+                    seen[k] = is_taken.map(|is_taken| Seen { area, is_taken });
+                    birds[k] = bird;
                 }
                 self.mark(&mut taken, &birds[k], true);
             }
@@ -367,14 +489,58 @@ impl<'a> Table<'a> {
         Ok((birds, taken))
     }
 
+    /// A bird after one step: larger or turned the right way if there is room for that, and where the others press least on
+    /// it. Also returns which part of the table this depends on.
+    fn moved(
+        &self,
+        k: usize,
+        bird: &Packed,
+        most: f32,
+        taken: &[bool],
+        gap: f32,
+    ) -> (Packed, Area) {
+        let now = bird.stamp.place;
+        let grown = (now.size * GROWTH).min(most);
+        let here = from_fn(|axis| bird.stamp.area[axis].map(|cell| cell + bird.at[axis]));
+        let seen = Cell::new(here);
+        let near = |stamp: Rc<Stamp>| {
+            let (spans, area) = self.reach(&stamp, bird.at, gap);
+            seen.set(around(seen.get(), area));
+            self.fit(stamp, spans, area, taken, gap)
+        };
+        let sized = |place: Place, size| near(self.stamp(k, Place { size, ..place }, gap).into());
+        // If there is no room to grow or to look the right way, it at least moves.
+        let better = self.better_aimed(k, bird).and_then(|(aimed, gain)| {
+            let smaller = now.size / if gain > WORTH { SHRINKAGE } else { 1.0 };
+            let mut sizes = [grown, now.size, smaller].into_iter();
+            sizes.find_map(|size| sized(aimed, size))
+        });
+        let better = better
+            .or_else(|| (grown > now.size).then(|| sized(now, grown))?)
+            .or_else(|| near(bird.stamp.clone()));
+        let is_taken = |[x, y]: &[i32; 2]| {
+            let cell = self.index([x + bird.at[0], y + bird.at[1]]);
+            cell.is_some_and(|cell| taken[cell])
+        };
+        let bird = better.unwrap_or_else(|| {
+            let mut bird = bird.clone();
+            if bird.stamp.probes.iter().any(is_taken) {
+                let size = now.size / SHRINKAGE;
+                bird.stamp = self.stamp(k, Place { size, ..now }, gap).into();
+            }
+            bird
+        });
+        (bird, seen.get())
+    }
+
     /// Places the birds at this common size as if the table were empty. `None` if there is no room for one
     /// of them.
     fn packed(&self, weights: &[f32], common: f32) -> Option<Vec<Packed>> {
         let gap = self.gap(common);
         let reach = (gap + 1.0).ceil() as i32;
-        let around = (-reach..=reach).flat_map(|y| (-reach..=reach).map(move |x| [x, y]));
-        let is_near = |[x, y]: &[i32; 2]| ((x * x + y * y) as f32) < (gap + 1.0) * (gap + 1.0);
-        let near = Vec::from_iter(around.filter(is_near));
+        let is_near = |x: i32, y: i32| ((x * x + y * y) as f32) < (gap + 1.0) * (gap + 1.0);
+        let wide = |y: i32| (0..=reach).rfind(|&x| is_near(x, y)).map(|x| (y, x));
+        let near = Vec::from_iter((-reach..=reach).filter_map(wide));
 
         // Cells on birds or too near to them.
         let mut taken = self.blocked.clone();
@@ -382,9 +548,10 @@ impl<'a> Table<'a> {
         for &k in &self.order {
             let bird = self.nearest(k, weights[k] * common, gap, &taken)?;
             for [x, y] in &bird.stamp.probes {
-                for [dx, dy] in &near {
-                    if let Some(cell) = self.index([x + dx + bird.at[0], y + dy + bird.at[1]]) {
-                        taken[cell] = true;
+                let [x, y] = [x + bird.at[0], y + bird.at[1]];
+                for (dy, wide) in &near {
+                    for (_, cells) in self.cells(y + dy, [x - wide, x + wide]) {
+                        taken[cells].fill(true);
                     }
                 }
             }
@@ -396,7 +563,7 @@ impl<'a> Table<'a> {
     /// All birds in the middle.
     fn piled(&self, weights: &[f32], common: f32) -> Vec<Packed> {
         let pile = |(k, weight): (usize, &f32)| {
-            let stamp = self.stamp(k, self.unturned(k, weight * common), 0.0);
+            let stamp = Rc::new(self.stamp(k, self.unturned(k, weight * common), 0.0));
             let at = stamp.room.map(|[first, last]| (first + last) / 2);
             Packed { stamp, at }
         };
@@ -416,10 +583,55 @@ impl<'a> Table<'a> {
         is_on.then_some((y * self.columns + x) as usize)
     }
 
+    /// Where the cells of a row from the first to the last of these columns are in the grid, and the column in which each part
+    /// starts. Those outside of the canvas are nowhere, unless it continues at the opposite edge.
+    fn cells(
+        &self,
+        mut y: i32,
+        [mut x, mut last]: [i32; 2],
+    ) -> impl Iterator<Item = (i32, Range<usize>)> {
+        let (columns, rows) = (self.columns, self.rows);
+        if matches!(self.room, Room::Endless) {
+            y = y.rem_euclid(rows);
+        } else {
+            (x, last) = (x.max(0), last.min(columns - 1));
+        }
+        if !(0..rows).contains(&y) {
+            last = x - 1;
+        }
+        std::iter::from_fn(move || {
+            (x <= last).then(|| {
+                let (start, first) = (x, x.rem_euclid(columns));
+                let count = (last - x + 1).min(columns - first);
+                x += count;
+                let cell = (y * columns + first) as usize;
+                (start, cell..cell + count as usize)
+            })
+        })
+    }
+
+    /// Which cells of an area are taken, row by row.
+    fn window(&self, taken: &[bool], [[left, right], [top, bottom]]: Area) -> Vec<bool> {
+        let columns = (right - left + 1) as usize;
+        let mut window = vec![false; columns * (bottom - top + 1) as usize];
+        for (y, row) in (top..).zip(window.chunks_exact_mut(columns)) {
+            for (x, cells) in self.cells(y, [left, right]) {
+                let first = (x - left) as usize;
+                row[first..first + cells.len()].copy_from_slice(&taken[cells]);
+            }
+        }
+        window
+    }
+
     fn mark(&self, taken: &mut [bool], bird: &Packed, value: bool) {
-        for [x, y] in &bird.stamp.cells {
-            if let Some(cell) = self.index([x + bird.at[0], y + bird.at[1]]) {
-                taken[cell] = value || self.blocked[cell];
+        for (y, columns) in &bird.stamp.pieces {
+            let columns = columns.map(|x| x + bird.at[0]);
+            for (_, cells) in self.cells(y + bird.at[1], columns) {
+                if value {
+                    taken[cells].fill(true);
+                } else {
+                    taken[cells.clone()].copy_from_slice(&self.blocked[cells]);
+                }
             }
         }
     }
@@ -441,7 +653,7 @@ impl<'a> Table<'a> {
         // The poses that the bird can have, and for each direction one of them and what it costs. It is turned
         // in steps for now, because each pose takes time.
         let step = self.aiming.max_turn_of(bird) / 2.0;
-        let mut poses: Vec<(Place, OnceCell<Stamp>)> = Vec::new();
+        let mut poses: Vec<(Place, OnceCell<Tried>)> = Vec::new();
         let choices: [_; DIRECTIONS] = from_fn(|direction| {
             let direction = (direction as f32 + 0.5) * 360.0 / DIRECTIONS as f32 - 180.0;
             let mut pose = unturned;
@@ -465,6 +677,20 @@ impl<'a> Table<'a> {
             });
             (which, cost)
         });
+        // The table, and around it as much as a bird can reach over its edges.
+        let points = bird.outline.extremes.iter().map(|p| p.length());
+        let far = (points.fold(0.0, f32::max) * size / self.cell) as i32 + 4;
+        let around = [[-far, self.columns + far], [-far, self.rows + far]];
+        let taken = self.window(taken, around);
+        let columns = (self.columns + 2 * far + 1) as isize;
+        let cell = |[x, y]: [i32; 2]| y as isize * columns + x as isize;
+        let corner = cell([far, far]);
+        // Not in their order, so that a cell that is taken is found soon.
+        let cells = |probes: &[[i32; 2]]| {
+            let parts = (0..16).map(|k| 7 * k % 16);
+            let probes = parts.flat_map(|first| probes.iter().skip(first).step_by(16));
+            Vec::from_iter(probes.map(|probe| cell(*probe)))
+        };
         let mut best: Option<(f32, usize, [i32; 2])> = None;
         for spot in &self.spots {
             let least = best.map_or(f32::INFINITY, |(cost, ..)| cost);
@@ -476,27 +702,42 @@ impl<'a> Table<'a> {
             if cost >= least {
                 continue;
             }
-            let (pose, stamp) = &poses[which];
-            let stamp = stamp.get_or_init(|| self.stamp(k, *pose, gap));
+            let (place, tried) = &poses[which];
+            let Tried { pose, some, all } = tried.get_or_init(|| {
+                let pose = self.pose(k, *place, gap);
+                let some = cells(&pose.some_probes());
+                let all = OnceCell::new();
+                Tried { pose, some, all }
+            });
             let at = if is_pinned {
-                from_fn(|axis| spot.at[axis].clamp(stamp.room[axis][0], stamp.room[axis][1]))
+                from_fn(|axis| spot.at[axis].clamp(pose.room[axis][0], pose.room[axis][1]))
             } else {
                 spot.at
             };
             let has_room = (0..2).all(|axis| {
-                let [first, last] = stamp.room[axis];
+                let [first, last] = pose.room[axis];
                 (first..=last).contains(&at[axis])
             });
-            let is_taken = |[x, y]: &[i32; 2]| {
-                let cell = self.index([x + at[0], y + at[1]]);
-                cell.is_some_and(|cell| taken[cell])
+            let middle = corner + cell(at);
+            let are_free = |probes: &[isize]| {
+                let mut probes = probes.iter();
+                !probes.any(|probe| taken[(middle + probe) as usize])
             };
-            if has_room && !stamp.probes.iter().any(is_taken) {
+            let all = || {
+                let all = all.get_or_init(|| {
+                    let stamp = pose.stamp();
+                    let probes = cells(&stamp.probes);
+                    (stamp, probes)
+                });
+                &all.1
+            };
+            if has_room && are_free(some) && are_free(all()) {
                 best = Some((cost, which, at));
             }
         }
         let (_, which, at) = best?;
-        let stamp = poses.swap_remove(which).1.into_inner()?;
+        let (stamp, _) = poses.swap_remove(which).1.into_inner()?.all.into_inner()?;
+        let stamp = stamp.into();
         Some(Packed { stamp, at })
     }
 
@@ -516,8 +757,8 @@ impl<'a> Table<'a> {
         differs.then(|| (pose, self.missed(&place) - aimed.miss))
     }
 
-    /// The cells under a bird. It gets smaller if it is larger than the canvas.
-    fn stamp(&self, k: usize, mut place: Place, gap: f32) -> Stamp {
+    /// A bird like this on the grid. It gets smaller if it is larger than the canvas.
+    fn pose(&self, k: usize, mut place: Place, gap: f32) -> Pose<'a> {
         let bird = self.task.birds[k];
         // As much as between birds, but a few large birds should not shrink for it.
         let short = self.task.canvas.x.min(self.task.canvas.y);
@@ -529,42 +770,29 @@ impl<'a> Table<'a> {
         let fits = (room.x / bounds.size().x).min(room.y / bounds.size().y);
         place.size *= fits.clamp(1e-3, 1.0);
         let bounds = place.bounds(bird).map(|p| p / self.cell);
-
+        let side = |low: f32, high: f32| [low.floor() as i32 - 1, high.ceil() as i32 + 1];
         let inset = (-self.task.style.spacing / 2.0).max(0.0);
-        let frame = place.frame();
-        // A cell that the bird only touches counts, too, so that thin legs are not lost.
         let touched = 0.5 * self.cell / place.size;
-        let is_on = |x: i32, y: i32| {
-            let p = frame.to_bird(Point::new(x as f32, y as f32) * self.cell);
-            let distance = bird.outline.distance(p);
-            distance + inset < touched
-                || inset > 0.0 && distance < inset && bird.is_near_face(p, inset)
-        };
-        let [left, top] = [bounds.left, bounds.top].map(|side| side.floor() as i32 - 1);
-        let [right, bottom] = [bounds.right, bounds.bottom].map(|side| side.ceil() as i32 + 1);
-        let (wide, high) = ((right - left + 1) as usize, (bottom - top + 1) as usize);
-        let all = (top..=bottom).flat_map(|y| (left..=right).map(move |x| [x, y]));
-        let grid = Vec::from_iter(all.clone().map(|[x, y]| is_on(x, y)));
-        let is_probe = |k: usize, [x, y]: [i32; 2]| {
-            let (column, row) = (k % wide, k / wide);
-            let is_edge = column == 0 || column + 1 == wide || row == 0 || row + 1 == high;
-            let is_inside = || grid[k - 1] && grid[k + 1] && grid[k - wide] && grid[k + wide];
-            x % 4 == 0 && y % 4 == 0 || is_edge || !is_inside()
-        };
-        let on = all.enumerate().filter(|(k, _)| grid[*k]);
-        let probes = on.clone().filter(|(k, at)| is_probe(*k, *at));
-        let probes = Vec::from_iter(probes.map(|(_, at)| at));
-        Stamp {
+        let Point { x: cos, y: sin } = Point::toward(place.turn);
+        Pose {
+            bird,
             place,
-            cells: on.map(|(_, at)| at).collect(),
-            // Something must stand for a bird that is smaller than a cell.
-            probes: if probes.is_empty() {
-                vec![[0, 0]]
-            } else {
-                probes
-            },
+            frame: place.frame(),
+            cell: self.cell,
+            inset,
+            touched,
+            sure: [touched - inset, inset.max(touched - inset)],
+            same: 0.95 * place.size / (self.cell * (cos.abs() + sin.abs())),
+            area: [
+                side(bounds.left, bounds.right),
+                side(bounds.top, bounds.bottom),
+            ],
             room: self.room(k, bounds, margin / self.cell),
         }
+    }
+
+    fn stamp(&self, k: usize, place: Place, gap: f32) -> Stamp {
+        self.pose(k, place, gap).stamp()
     }
 
     /// Where the middle of a bird with these bounds can be. All is in cells.
@@ -596,51 +824,96 @@ impl<'a> Table<'a> {
         ]
     }
 
-    /// Finds the place near `at` where the other birds press least on this one. `None` if they are too
-    /// near everywhere.
-    fn fit(&self, stamp: Stamp, at: [i32; 2], taken: &[bool], gap: f32) -> Option<Packed> {
-        let spans: [[i32; 2]; 2] = from_fn(|axis| {
+    /// The places near `at` to which a bird can move, and the area that has to be known for choosing one.
+    fn reach(&self, stamp: &Stamp, at: [i32; 2], gap: f32) -> (Area, Area) {
+        let spans: Area = from_fn(|axis| {
             let [first, last] = stamp.room[axis];
             let at = at[axis].clamp(first, last);
             [(at - STEP).max(first), (at + STEP).min(last)]
         });
         let reach = (gap * 3.0).ceil() as i32 + 1;
-        let [xs, ys] = from_fn(|axis| {
-            let along = stamp.cells.iter().map(|cell| cell[axis]);
-            let (low, high) = along.fold((0, 0), |(low, high), at| (low.min(at), high.max(at)));
-            [spans[axis][0] + low - reach, spans[axis][1] + high + reach]
+        let area = from_fn(|axis| {
+            let ([first, last], [low, high]) = (spans[axis], stamp.area[axis]);
+            [first + low - reach, last + high + reach]
         });
-        let columns = (xs[1] - xs[0] + 1) as usize;
-        let cells = (ys[0]..=ys[1]).flat_map(|y| (xs[0]..=xs[1]).map(move |x| [x, y]));
-        let is_taken = |at| self.index(at).is_some_and(|cell| taken[cell]);
+        (spans, area)
+    }
+
+    /// Finds the place where the other birds press least on this one. `None` if they are too near there.
+    fn fit(
+        &self,
+        stamp: Rc<Stamp>,
+        spans: Area,
+        area: Area,
+        taken: &[bool],
+        gap: f32,
+    ) -> Option<Packed> {
+        let [[left, right], [top, bottom]] = spans;
+        let window = self.window(taken, area).into_iter();
+        let columns = (area[0][1] - area[0][0] + 1) as usize;
+        let mut squares = squares_in_columns(window, columns);
+        // From here on, only the cells matter on which the bird can be, and in their rows, what is beside them.
+        let from = |axis: usize| (spans[axis][0] + stamp.area[axis][0] - area[axis][0]) as usize;
+        let count = |axis: usize| {
+            let ([first, last], [low, high]) = (spans[axis], stamp.area[axis]);
+            (last - first + high - low + 1) as usize
+        };
+        let ([beside, above], [wide, high]) = ([from(0), from(1)], [count(0), count(1)]);
+        squares.truncate((above + high) * columns);
+        squares.drain(..above * columns);
+        let mut nearest = Nearest::new(&squares, columns, beside..beside + wide);
+
+        // Where the cells of the bird are if its middle is in the first column and at the top.
+        let cell = |[x, y]: &[i32; 2]| {
+            let (x, y) = (x - stamp.area[0][0], y - stamp.area[1][0]);
+            y as usize * wide + x as usize
+        };
+        let probes = Vec::from_iter(stamp.probes.iter().map(cell));
         // From the edge of one cell to that of the other.
-        let mut free = distances(cells.map(is_taken), columns);
-        free.iter_mut().for_each(|distance| *distance -= 0.5);
-        let probes = |[x, y]: [i32; 2]| {
-            let (x, y) = (x - xs[0], y - ys[0]);
-            let probes = stamp.probes.iter();
-            probes.map(move |[dx, dy]| (y + dy) as usize * columns + (x + dx) as usize)
+        let free = |square: f32| from_square(square) - 0.5;
+        // Often there is no room anywhere, which is found out sooner than where there is most.
+        nearest.widen(gap as usize + 2);
+        let is_free = Vec::from_iter(nearest.squares.iter().map(|square| free(*square) >= gap));
+        let (across, down) = ((right - left) as usize, (bottom - top) as usize);
+        let mut places = (0..=down).flat_map(|y| (0..=across).map(move |x| y * wide + x));
+        if !places.any(|place| probes.iter().all(|probe| is_free[place + probe])) {
+            return None;
+        }
+
+        nearest.widen(columns);
+        let pressed = gap.max(2.0);
+        let press = |square: &f32| {
+            let free = free(*square);
+            let near = pressed / (free.max(0.0) + pressed / 2.0);
+            near * near + if free < 0.0 { 20.0 } else { 0.0 }
         };
-        let wide = gap.max(2.0);
-        let press = |free: &f32| {
-            let near = wide / (free.max(0.0) + wide / 2.0);
-            near * near + if *free < 0.0 { 20.0 } else { 0.0 }
-        };
-        let press = Vec::from_iter(free.iter().map(press));
+        let after = [0.0; AT_ONCE];
+        let press = Vec::from_iter(nearest.squares.iter().map(press).chain(after));
         let pull = match self.room {
             Room::Around(_) => PULL,
             Room::Within(_) | Room::Endless => 0.0,
         };
-        let cost = |at: [i32; 2]| {
-            let sum: f32 = probes(at).map(|k| press[k]).sum();
-            sum / stamp.probes.len() as f32 + pull * self.distance(at)
-        };
-        let [[left, right], [top, bottom]] = spans;
-        let near = (top..=bottom).flat_map(|y| (left..=right).map(move |x| [x, y]));
-        let costs = near.map(|at| (cost(at), at));
-        let (_, at) = costs.min_by(|a, b| a.0.total_cmp(&b.0))?;
-        let nearest = probes(at).map(|k| free[k]).fold(f32::INFINITY, f32::min);
-        (nearest >= gap).then_some(Packed { stamp, at })
+        let mut best = (f32::INFINITY, [left, top]);
+        for y in top..=bottom {
+            let row = (y - top) as usize * wide;
+            let mut sums = [0.0; AT_ONCE];
+            for probe in &probes {
+                let press = &press[row + probe..][..AT_ONCE];
+                sums.iter_mut()
+                    .zip(press)
+                    .for_each(|(sum, press)| *sum += press);
+            }
+            for (x, sum) in (left..=right).zip(sums) {
+                let cost = sum / probes.len() as f32 + pull * self.distance([x, y]);
+                if cost < best.0 {
+                    best = (cost, [x, y]);
+                }
+            }
+        }
+        let (_, at) = best;
+        let place = (at[1] - top) as usize * wide + (at[0] - left) as usize;
+        let has_room = probes.iter().all(|probe| is_free[place + probe]);
+        has_room.then_some(Packed { stamp, at })
     }
 
     /// The place on the canvas, exactly at the edge if the bird is cut off there.
@@ -674,5 +947,59 @@ impl<'a> Table<'a> {
         };
         let target = (self.look)(place.at).from(place.frame().to_canvas(head));
         target.map_or(0.0, |target| wrap(target - place.direction(gaze)).abs())
+    }
+}
+
+/// The smallest area with both of these.
+fn around(a: Area, b: Area) -> Area {
+    from_fn(|axis| [a[axis][0].min(b[axis][0]), a[axis][1].max(b[axis][1])])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{made_up, Layout, Style};
+
+    #[test]
+    fn a_stamp_has_exactly_the_cells_on_the_bird() {
+        let birds = made_up::birds(8);
+        for spacing in [0.05, -0.4] {
+            let task = Task {
+                birds: birds.iter().collect(),
+                weights: vec![1.0; birds.len()],
+                sizes: vec![1.0; birds.len()],
+                largest: vec![f32::INFINITY; birds.len()],
+                usual: 100.0,
+                sides: vec![None; birds.len()],
+                canvas: Point::new(900.0, 600.0),
+                near: None,
+                style: Style {
+                    spacing,
+                    ..Style::of(Layout::Packed)
+                },
+                progress: &|_| Ok(()),
+            };
+            let table = Table::new(&task, Room::Endless, &|_| Look::AsPhotographed);
+            for k in 0..birds.len() {
+                // The last one is larger than the canvas.
+                for (size, turn) in [(20.0, 0.0), (110.0, 30.0), (170.0, -100.0), (2000.0, 45.0)] {
+                    let place = Place {
+                        turn,
+                        is_mirrored: k % 2 == 1,
+                        ..Place::new(k, Point::default(), size)
+                    };
+                    let pose = table.pose(k, place, 2.0);
+                    let [[left, right], [top, bottom]] = pose.area;
+                    let cells = (top..=bottom).flat_map(|y| (left..=right).map(move |x| [x, y]));
+                    let wanted = Vec::from_iter(cells.filter(|[x, y]| pose.is_on(*x, *y).0));
+                    let stamp = pose.stamp();
+                    let pieces = stamp.pieces.iter();
+                    let cells = pieces.flat_map(|(y, [a, b])| (*a..=*b).map(move |x| [x, *y]));
+                    assert_eq!(Vec::from_iter(cells), wanted);
+                    let is_probe = |probe: &[i32; 2]| stamp.probes.contains(probe);
+                    assert!(pose.some_probes().iter().all(is_probe));
+                }
+            }
+        }
     }
 }

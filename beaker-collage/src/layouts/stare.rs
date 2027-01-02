@@ -84,10 +84,11 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
         let gap = |one: &Posed| {
             let others = all.iter().filter(|other| other.place.bird != k);
             others
-                .map(|other| one.gap(other, least).distance)
+                .map(|other| one.gap(other, least))
                 .fold(least, f32::min)
         };
-        let turned = posed(&aimed.place);
+        let mut turned = all[k].clone();
+        turned.put(aimed.place);
         if gap(&turned) >= gap(&all[k]) {
             all[k] = turned;
             places[k] = aimed.place;

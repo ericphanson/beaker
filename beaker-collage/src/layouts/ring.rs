@@ -443,7 +443,7 @@ impl Ring<'_> {
             } else {
                 self.spacing()
             };
-            self.birds[order[k]].gap(bird, gap).distance >= gap
+            self.birds[order[k]].has_gap(bird, gap)
         })
     }
 
@@ -576,7 +576,7 @@ impl Ring<'_> {
         let spacing = self.spacing() - 0.5 * CLOSER * self.size;
         on(self.ovals[oval]).all(|&one| {
             let mut others = on(self.ovals[oval - 1]);
-            others.all(|&two| self.birds[one].gap(&self.birds[two], spacing).distance >= spacing)
+            others.all(|&two| self.birds[one].has_gap(&self.birds[two], spacing))
         })
     }
 
@@ -649,7 +649,7 @@ impl Ring<'_> {
         let enough = self.spacing();
         let gaps = self.birds.iter().enumerate().flat_map(|(k, one)| {
             let others = self.birds[..k].iter();
-            others.map(move |other| one.gap(other, enough).distance)
+            others.map(move |other| one.gap(other, enough))
         });
         gaps.fold(f32::INFINITY, f32::min)
     }

@@ -161,15 +161,6 @@ pub struct Posed<'a> {
     reach: f32,
 }
 
-/// The gap between two birds in pixels.
-#[derive(Debug, Clone, Copy)]
-pub struct Gap {
-    /// Negative if they overlap: by how much one of them has to move.
-    pub distance: f32,
-    /// The direction in which the second bird has to move to get away from the first.
-    pub away: Point,
-}
-
 impl<'a> Posed<'a> {
     /// With an `inset`, neighbors may overlap by twice as much, and thin parts such as legs may lie
     /// across each other. Faces always stay free.
@@ -204,49 +195,45 @@ impl<'a> Posed<'a> {
         }
     }
 
-    /// The gap to another bird. If it is larger than `enough`, it is only estimated.
-    pub fn gap(&self, other: &Self, enough: f32) -> Gap {
+    /// The gap between the circles around two birds, in pixels. That between the birds is at least as large.
+    fn between_circles(&self, other: &Self) -> f32 {
         let between = other.place.at - self.place.at;
-        let away = between.unit();
-        let apart =
-            between.length() - self.reach * self.place.size - other.reach * other.place.size;
+        between.length() - self.reach * self.place.size - other.reach * other.place.size
+    }
+
+    /// How far the points of another bird are from this one, in pixels. Those that are farther away than `enough` can be
+    /// missing. The rim of one counts against the inside of the other, both without what may overlap, and
+    /// the face against all of the other.
+    fn distances<'b>(&'b self, other: &'b Self, enough: f32) -> impl Iterator<Item = f32> + 'b {
+        let near = self.reach * self.place.size + enough.max(0.0);
+        let rim = other.outline.iter().map(|p| (*p, self.inset));
+        let points = rim.chain(other.face.iter().map(|p| (*p, 0.0)));
+        points.filter_map(move |(p, inset)| {
+            let from_middle = p - self.place.at;
+            (from_middle.dot(from_middle) <= near * near).then(|| {
+                let distance = self.bird.outline.distance(self.frame.to_bird(p));
+                (distance + inset) * self.place.size
+            })
+        })
+    }
+
+    /// Whether the [gap](Self::gap) to another bird is at least this large, which is found out sooner than the gap.
+    pub fn has_gap(&self, other: &Self, least: f32) -> bool {
+        let is_apart = |distance| distance >= least;
+        self.between_circles(other) > least
+            || self.distances(other, least).all(is_apart)
+                && other.distances(self, least).all(is_apart)
+    }
+
+    /// The gap to another bird in pixels. If they overlap, it is negative: by how much one of them has to move. If it is larger
+    /// than `enough`, it is only estimated.
+    pub fn gap(&self, other: &Self, enough: f32) -> f32 {
+        let apart = self.between_circles(other);
         if apart > enough {
-            return Gap {
-                distance: apart,
-                away,
-            };
+            return apart;
         }
-        let mut nearest = (f32::INFINITY, away);
-        for (one, two, sign) in [(self, other, 1.0), (other, self, -1.0)] {
-            let near = one.reach * one.place.size + enough.max(0.0);
-            let is_near = |p: &&Point| {
-                let from_middle = **p - one.place.at;
-                from_middle.dot(from_middle) <= near * near
-            };
-            // The rim of one against the inside of the other, both without what may overlap, and the
-            // face against all of the other.
-            for (points, inset) in [(&two.outline, one.inset), (&two.face, 0.0)] {
-                let distances = points.iter().filter(is_near).map(|p| {
-                    let p = one.frame.to_bird(*p);
-                    (one.bird.outline.distance(p) + inset, p)
-                });
-                let least = distances.min_by(|a, b| a.0.total_cmp(&b.0));
-                let Some((distance, p)) = least else {
-                    continue;
-                };
-                let distance = distance * one.place.size;
-                if distance < nearest.0 {
-                    let slope = one.bird.outline.slope(p);
-                    let out = one.frame.to_canvas(slope) - one.place.at;
-                    nearest = (distance, out.unit() * sign);
-                }
-            }
-        }
-        // Partly along the line between the birds, so that hooked shapes come apart.
-        Gap {
-            distance: nearest.0,
-            away: (nearest.1 * 0.7 + away * 0.3).unit(),
-        }
+        let least = self.distances(other, enough).fold(f32::INFINITY, f32::min);
+        other.distances(self, enough).fold(least, f32::min)
     }
 }
 
@@ -280,14 +267,34 @@ mod tests {
         let at = |x: f32, inset| Posed::new(&disc, Place::new(0, Point::new(x, 0.0), 50.0), inset);
         for apart in [90.0, 120.0, 150.0] {
             let gap = at(0.0, 0.0).gap(&at(apart, 0.0), f32::INFINITY);
-            assert!(
-                (gap.distance - (apart - 2.0 * radius * 50.0)).abs() < 1.5,
-                "{gap:?}"
-            );
-            assert!(gap.away.x > 0.99);
+            assert!((gap - (apart - 2.0 * radius * 50.0)).abs() < 1.5, "{gap}");
             // With an inset, each gives way by as much.
             let closer = at(0.0, 0.1).gap(&at(apart, 0.1), f32::INFINITY);
-            assert!((closer.distance - gap.distance - 10.0).abs() < 1.5);
+            assert!((closer - gap - 10.0).abs() < 1.5);
+        }
+    }
+
+    #[test]
+    fn a_gap_is_there_if_it_is_large_enough() {
+        let birds = made_up::birds(6);
+        for (k, [one, two]) in birds.as_chunks().0.iter().enumerate() {
+            for inset in [0.0, 0.2] {
+                for apart in (0..200).step_by(7) {
+                    let first = Place::new(0, Point::default(), 50.0);
+                    let second = Place {
+                        turn: 40.0 * k as f32,
+                        ..Place::new(1, Point::new(apart as f32, 20.0), 70.0)
+                    };
+                    let (one, two) = (
+                        Posed::new(one, first, inset),
+                        Posed::new(two, second, inset),
+                    );
+                    for least in [-10.0, 0.0, 15.0] {
+                        let gap = one.gap(&two, least);
+                        assert_eq!(one.has_gap(&two, least), gap >= least, "{gap} {least}");
+                    }
+                }
+            }
         }
     }
 }

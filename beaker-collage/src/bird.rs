@@ -790,33 +790,27 @@ impl Outline {
     pub fn distance(&self, point: Point) -> f32 {
         // The value of a cell is that at its center.
         let at = self.middle + point * self.scale - Point::new(0.5, 0.5);
-        let x = at.x.clamp(0.0, (self.columns - 1) as f32);
-        let y = at.y.clamp(0.0, (self.rows - 1) as f32);
-        let outside = (at - Point::new(x, y)).length() / self.scale;
-        let (column, row) = (
-            (x as usize).min(self.columns - 2),
-            (y as usize).min(self.rows - 2),
-        );
+        // Many places are measured for each collage. Converting to and from `i32` is much faster than `usize`.
+        let last = [self.columns, self.rows].map(|count| count as i32 - 1);
+        let x = at.x.clamp(0.0, last[0] as f32);
+        let y = at.y.clamp(0.0, last[1] as f32);
+        // Most points are on the grid, and a square root takes time, too.
+        let outside = match at == Point::new(x, y) {
+            true => 0.0,
+            false => (at - Point::new(x, y)).length() / self.scale,
+        };
+        let (column, row) = ((x as i32).min(last[0] - 1), (y as i32).min(last[1] - 1));
         let (right, down) = (x - column as f32, y - row as f32);
-        let first = row * self.columns + column;
-        let top = &self.distances[first..first + 2];
-        let bottom = &self.distances[first + self.columns..first + self.columns + 2];
-        let [top, bottom] = [top, bottom].map(|pair| pair[0] + (pair[1] - pair[0]) * right);
+        let first = row as usize * self.columns + column as usize;
+        let cells = &self.distances[first..first + self.columns + 2];
+        let across = |left: usize| cells[left] + (cells[left + 1] - cells[left]) * right;
+        let (top, bottom) = (across(0), across(self.columns));
         top + (bottom - top) * down + outside
     }
 
     /// The distance from the deepest point to the edge, in units.
     pub(crate) fn depth(&self) -> f32 {
         -self.distances.iter().copied().fold(0.0, f32::min)
-    }
-
-    /// The direction in which the distance grows fastest.
-    pub fn slope(&self, point: Point) -> Point {
-        let step = 1.0 / self.scale;
-        let across = Point::new(step, 0.0);
-        let down = Point::new(0.0, step);
-        let slope = |step: Point| self.distance(point + step) - self.distance(point - step);
-        Point::new(slope(across), slope(down)).unit()
     }
 
     /// The edge as closed lines, in units. Those around holes run in the other direction.

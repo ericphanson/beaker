@@ -221,7 +221,7 @@ fn badness(canvas: Point, posed: &mut [Posed], places: &[Place]) -> f32 {
         let (one, size) = (&posed[place.bird], place.size);
         let gap = 0.05 * size;
         for two in &places[..k] {
-            let apart = one.gap(&posed[two.bird], gap).distance;
+            let apart = one.gap(&posed[two.bird], gap);
             bad += (gap - apart).max(0.0) / size.min(two.size);
         }
         let bounds = place.bounds(one.bird);

@@ -118,8 +118,12 @@ fn why_alone(bird: &Bird) -> Reason {
 /// that suits nobody.
 fn partners(task: &Task, dice: &mut Dice) -> Vec<Couple> {
     let count = task.birds.len();
+    // Each bird is measured once, and not again next to each of the others.
+    let inset = (-task.style.spacing / 2.0).max(0.0);
+    let posed = |bird| Posed::new(bird, Place::new(0, Point::default(), 1.0), inset);
+    let posed = Vec::from_iter(task.birds.iter().map(|bird| posed(bird)));
     let couple = Vec::from_par_iter((0..count).into_par_iter().map(|a| {
-        let couple = |b: usize| (a < b).then(|| couple(task, a, b));
+        let couple = |b: usize| (a < b).then(|| couple(task, &posed, a, b));
         Vec::from_iter((0..count).map(couple))
     }));
     let cost = |a: usize, b: usize| {
@@ -182,7 +186,7 @@ fn partners(task: &Task, dice: &mut Dice) -> Vec<Couple> {
 }
 
 /// Two birds next to each other, and what this costs, in degrees.
-fn couple(task: &Task, a: usize, b: usize) -> (f32, Couple) {
+fn couple(task: &Task, posed: &[Posed], a: usize, b: usize) -> (f32, Couple) {
     let birds = [a, b].map(|k| task.birds[k]);
     // The one on the left looks right, unless they look away from each other.
     let toward = match task.style.gaze {
@@ -190,7 +194,7 @@ fn couple(task: &Task, a: usize, b: usize) -> (f32, Couple) {
         Gaze::Out => [180.0, 0.0],
         _ => [f32::NAN; 2],
     };
-    let options = [[a, b], [b, a]].map(|pair| side_by_side(task, pair, toward));
+    let options = [[a, b], [b, a]].map(|pair| side_by_side(task, posed, pair, toward));
     let [first, second] = options;
     let (mut cost, couple) = if second.0 < first.0 { second } else { first };
     let colors = birds[0].color.iter().zip(&birds[1].color);
@@ -205,7 +209,7 @@ fn couple(task: &Task, a: usize, b: usize) -> (f32, Couple) {
 
 /// Turns two birds toward each other and puts them as near to each other as the outlines allow, the
 /// second to the right of the first, so that their heads are on the line along which they look.
-fn side_by_side(task: &Task, pair: [usize; 2], toward: [f32; 2]) -> (f32, Couple) {
+fn side_by_side(task: &Task, posed: &[Posed], pair: [usize; 2], toward: [f32; 2]) -> (f32, Couple) {
     let aiming = task.style.aiming();
     let birds = pair.map(|k| task.birds[k]);
     let start = pair.map(|k| Place::new(k, Point::default(), task.weights[k]));
@@ -248,15 +252,14 @@ fn side_by_side(task: &Task, pair: [usize; 2], toward: [f32; 2]) -> (f32, Couple
     let mut one = places[0];
     one.at = one.at - one.frame().to_canvas(head(0));
     let mut two = places[1];
-    let inset = (-task.style.spacing / 2.0).max(0.0);
     let gap = task.style.spacing.max(0.0) * NEARER;
-    let first = Posed::new(birds[0], one, inset);
-    let mut second = Posed::new(birds[1], two, inset);
+    let [mut first, mut second] = pair.map(|k| posed[k].clone());
+    first.put(one);
     let from_head = two.at - two.frame().to_canvas(head(1));
     let mut has_room = |distance: f32| {
         two.at = Point::toward(line) * distance + from_head;
         second.put(two);
-        (first.gap(&second, gap).distance >= gap, two)
+        (first.has_gap(&second, gap), two)
     };
     // From far away toward the first, up to where they touch.
     let (mut near, mut far) = (0.0, 8.0);

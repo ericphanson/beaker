@@ -1,5 +1,7 @@
 //! A flock that comes along a curve, small and far away at its start, and large and near at its end.
 
+use std::array::from_fn;
+
 use anyhow::Result;
 
 use super::spread::spread;
@@ -46,23 +48,29 @@ pub(crate) fn arrange(task: &Task, curve: &[Point; 4]) -> Result<Arranged> {
         let growth = small + (1.0 - small) * libm::powf(part, POWER);
         (on_curve(&curve, part), growth)
     }));
-    // The size of birds at a point, its distance from the curve, and the direction of the curve there.
+    // The step of the curve that is nearest to a point, and how far it is. Finding the least distance and then the step is
+    // faster than comparing one step with the next, and it is done for each cell of the canvas.
     let nearest = |p: Point| {
-        let far = |k: &usize| (steps[*k].0 - p).dot(steps[*k].0 - p);
-        let step = (0..=STEPS).min_by(|a, b| far(a).total_cmp(&far(b)));
-        let step = step.unwrap_or(0);
+        let squares: [f32; STEPS + 1] = from_fn(|k| (steps[k].0 - p).dot(steps[k].0 - p));
+        let least = (squares.iter()).fold(f32::INFINITY, |a, b| if *b < a { *b } else { a });
+        let step = squares.iter().position(|square| *square == least);
+        (step.unwrap_or(0), least.sqrt())
+    };
+    let growth = |p: Point| steps[nearest(p).0].1;
+    let along = |p: Point| {
+        let (step, _) = nearest(p);
         let ((before, _), (after, _)) = (steps[step.max(1) - 1], steps[(step + 1).min(STEPS)]);
-        (steps[step].1, far(&step).sqrt(), (after - before).angle())
+        (after - before).angle()
     };
     let margin = MARGIN * short;
     let band = Outline::on_canvas(canvas, |p| {
         let edge = p.x.min(p.y).min(canvas.x - p.x).min(canvas.y - p.y);
-        let (growth, far, _) = nearest(p);
-        (far - half * growth).max(margin - edge)
+        let (step, far) = nearest(p);
+        (far - half * steps[step].1).max(margin - edge)
     });
     let center = canvas / 2.0;
-    let look = |at: Point| task.look(center, nearest(at).2);
-    let first = spread(task, &band, &|p| nearest(p).0, &look);
+    let look = |at: Point| task.look(center, along(at));
+    let first = spread(task, &band, &growth, &look);
     let places = grow(task, Room::Within(&band), &look, &first)?;
     let setting = Setting {
         dials: Dials::from_iter([(Dial::Depth, (100.0 * (1.0 - small)).round())]),

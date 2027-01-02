@@ -956,7 +956,7 @@ mod tests {
                 let mut least = f32::INFINITY;
                 for (k, one) in posed.iter().enumerate() {
                     for two in &posed[..k] {
-                        least = least.min(one.gap(two, f32::INFINITY).distance / sizes);
+                        least = least.min(one.gap(two, f32::INFINITY) / sizes);
                     }
                 }
                 (least, sizes)
@@ -1136,7 +1136,7 @@ mod tests {
             let posed = Vec::from_iter(places.iter().map(posed));
             for (k, one) in posed.iter().enumerate() {
                 for two in &posed[..k] {
-                    let over = -one.gap(two, 0.0).distance / one.place.size.min(two.place.size);
+                    let over = -one.gap(two, 0.0) / one.place.size.min(two.place.size);
                     assert!(over < 0.03, "{seed}: {over}");
                 }
             }

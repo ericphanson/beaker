@@ -348,7 +348,7 @@ pub fn seats(
     let mut best: Option<(f32, Vec<Seat>)> = None;
     for k in 0..TRIES {
         seated.larger = smaller(k as f32 / TRIES as f32);
-        let (places, bad) = seated.on(&boughs, &mut dice);
+        let (places, bad) = seated.on(&boughs, &mut dice, f32::INFINITY);
         if best.as_ref().is_none_or(|(least, _)| bad < *least) {
             let seats = places.into_iter().map(|(place, twig)| Seat {
                 place,
@@ -575,7 +575,8 @@ impl<'a, 'b> Seated<'a, 'b> {
             });
             let boughs = Vec::from_iter(boughs);
             self.larger = large * smaller(part);
-            let (places, mut bad) = self.on(&boughs, &mut dice);
+            let most = best.as_ref().map_or(f32::INFINITY, |best| best.bad);
+            let (places, mut bad) = self.on(&boughs, &mut dice, most);
             bad += boughs.iter().map(|one| ends(one, canvas)).sum::<f32>();
             bad += crossing(&boughs[0], &boughs[1..], canvas);
             if best.as_ref().is_none_or(|best| bad < best.bad) {
@@ -617,8 +618,9 @@ impl<'a, 'b> Seated<'a, 'b> {
         }
     }
 
-    /// A place for each bird, and how bad they are, in sizes of a bird.
-    fn on(&mut self, boughs: &[Grown], dice: &mut Dice) -> (Vec<(Place, usize)>, f32) {
+    /// A place for each bird, and how bad they are, in sizes of a bird. If that is more than `most`, nobody wants them, and the
+    /// other birds get none.
+    fn on(&mut self, boughs: &[Grown], dice: &mut Dice, most: f32) -> (Vec<(Place, usize)>, f32) {
         let view = Rect::of_size(self.task.canvas);
         let perches = perches(boughs);
         let mut taken = vec![0; perches.len()];
@@ -669,6 +671,9 @@ impl<'a, 'b> Seated<'a, 'b> {
                 places.push((place, perch));
                 others.push(place);
                 bad += worse;
+            }
+            if bad > most {
+                break;
             }
         }
         let empty = busy.iter().filter(|count| **count == 0).count();
@@ -729,7 +734,7 @@ impl<'a, 'b> Seated<'a, 'b> {
         let outside = outside.map(|by| (by / place.size + EDGE).max(0.0));
         let gap = gap * place.size;
         let touching = others.iter().map(|other| {
-            let apart = one.gap(&self.posed[other.bird], gap).distance;
+            let apart = one.gap(&self.posed[other.bird], gap);
             let covers = if apart < 0.0 { 0.5 } else { 0.0 };
             covers + (gap - apart).max(0.0) / place.size
         });
@@ -823,7 +828,7 @@ mod tests {
                 });
                 assert!(holding.count() < 2, "{seed}: bird {k} stands on two boughs");
                 for other in &posed[..k] {
-                    let gap = one.gap(other, place.size).distance;
+                    let gap = one.gap(other, place.size);
                     assert!(gap > 0.0, "{seed}: {gap}");
                 }
             }
@@ -958,7 +963,7 @@ mod tests {
                 assert!(seat.place.size >= SMALLER * sizes[0], "{name}");
                 let one = Posed::new(all[seat.place.bird], seat.place, 0.0);
                 for other in &posed {
-                    let gap = one.gap(other, seat.place.size).distance / seat.place.size;
+                    let gap = one.gap(other, seat.place.size) / seat.place.size;
                     if gap < 0.0 {
                         touching.push((name, gap));
                     }

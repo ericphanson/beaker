@@ -1,5 +1,7 @@
 //! Distances to the edge of a shape.
 
+use std::ops::Range;
+
 const FAR: f32 = 1e12;
 
 /// For each pixel its distance to the edge of a shape, negative inside, in pixels. `is_in` has one
@@ -16,13 +18,21 @@ pub(crate) fn signed_distances(is_in: &[bool], columns: usize) -> Vec<f32> {
 
 /// For each pixel its distance to the edge of a shape, or 0 inside.
 pub(crate) fn distances(is_in: impl Iterator<Item = bool>, columns: usize) -> Vec<f32> {
-    let mut squares = Vec::from_iter(is_in.map(|is_in| if is_in { 0.0 } else { FAR }));
-    squared_distances(&mut squares, columns);
-    // The edge lies between two pixels, half a pixel from the center of each.
+    if columns == 0 {
+        return Vec::new();
+    }
+    let mut squares = squares_in_columns(is_in, columns);
+    finish_squares(&mut squares, columns);
     for square in &mut squares {
-        *square = (square.sqrt() - 0.5).max(0.0);
+        *square = from_square(*square);
     }
     squares
+}
+
+/// The distance to the edge that belongs to the squared distance to the nearest pixel of the shape. The edge lies between
+/// two pixels, half a pixel from the center of each.
+pub(crate) fn from_square(square: f32) -> f32 {
+    (square.sqrt() - 0.5).max(0.0)
 }
 
 /// The mean over 3 x 3 pixels, which hides that the distances were measured from whole pixels.
@@ -38,39 +48,113 @@ pub(crate) fn smoothed(values: Vec<f32>, columns: usize) -> Vec<f32> {
     mean(&mean(&values, 1), columns)
 }
 
-/// Replaces each value by the least sum of a value and the squared distance to it, in linear time
-/// (Felzenszwalb and Huttenlocher, "Distance Transforms of Sampled Functions").
-fn squared_distances(values: &mut [f32], columns: usize) {
-    if values.is_empty() {
-        return;
-    }
+/// For each pixel the squared distance to the nearest pixel of the shape in the same column.
+pub(crate) fn squares_in_columns(is_in: impl Iterator<Item = bool>, columns: usize) -> Vec<f32> {
+    let mut values = Vec::from_iter(is_in.map(|is_in| if is_in { 0.0 } else { FAR }));
     let rows = values.len() / columns;
-    let mut line = Line::new(columns.max(rows));
-    // Several columns at a time, because walking down a wide picture is slow.
-    const BLOCK: usize = 16;
-    let mut block = vec![0.0; rows * BLOCK];
-    for first in (0..columns).step_by(BLOCK) {
-        let width = BLOCK.min(columns - first);
-        for (y, row) in values.chunks_exact(columns).enumerate() {
-            for (k, value) in row[first..first + width].iter().enumerate() {
-                block[k * rows + y] = *value;
-            }
+    // Whole rows at a time, first from the top to the bottom, and then back.
+    let step = |values: &mut [f32], [from, to]: [usize; 2]| {
+        let (low, high) = values.split_at_mut(from.max(to) * columns);
+        let (before, row) = match from < to {
+            true => (&low[from * columns..], high),
+            false => (&*high, &mut low[to * columns..]),
+        };
+        for (value, before) in row[..columns].iter_mut().zip(before) {
+            *value = lesser(*value, before + 1.0);
         }
-        for column in block.chunks_exact_mut(rows).take(width) {
-            line.transform(column);
+    };
+    (1..rows).for_each(|y| step(&mut values, [y - 1, y]));
+    (1..rows).rev().for_each(|y| step(&mut values, [y, y - 1]));
+    for value in &mut values {
+        *value = lesser(*value * *value, FAR);
+    }
+    values
+}
+
+/// The squared distances that [`finish_squares`] finds, for some of the columns. They are found by comparing each pixel with
+/// those beside it, farther and farther away. This is as fast if no pixel is far from the shape, and it can stop early.
+pub(crate) struct Nearest {
+    /// For each pixel in these columns, row by row. Those up to the square of the distance so far are right, and others are
+    /// at least that large.
+    pub squares: Vec<f32>,
+    wide: usize,
+    /// The distances within each column. On both sides of a row, there is empty space for one pixel more than it has.
+    rows: Vec<f32>,
+    columns: usize,
+    /// Where the first pixel is that matters, in a row with this space.
+    first: usize,
+    /// How far away the next pixels are.
+    apart: usize,
+}
+
+impl Nearest {
+    /// `squares` are those within each column.
+    pub(crate) fn new(squares: &[f32], columns: usize, shown: Range<usize>) -> Self {
+        let (high, space) = (squares.len() / columns, columns + 1);
+        let mut rows = vec![FAR; high * (columns + 2 * space)];
+        let mut nearest = Vec::with_capacity(high * shown.len());
+        let padded = rows.chunks_exact_mut(columns + 2 * space);
+        for (from, to) in squares.chunks_exact(columns).zip(padded) {
+            to[space..space + columns].copy_from_slice(from);
+            nearest.extend_from_slice(&from[shown.clone()]);
         }
-        for (y, row) in values.chunks_exact_mut(columns).enumerate() {
-            for (k, value) in row[first..first + width].iter_mut().enumerate() {
-                *value = block[k * rows + y];
-            }
+        Self {
+            squares: nearest,
+            wide: shown.len(),
+            rows,
+            columns,
+            first: space + shown.start,
+            apart: 1,
         }
     }
-    for row in values.chunks_exact_mut(columns) {
+
+    /// Compares each pixel also with those up to this far away.
+    pub(crate) fn widen(&mut self, farthest: usize) {
+        let (wide, first) = (self.wide, self.first);
+        // Two steps at once, because most of the time goes into reading and writing the result.
+        let steps = (self.apart..=farthest.min(self.columns)).step_by(2);
+        let rows = self.rows.chunks_exact(3 * self.columns + 2);
+        for (row, nearest) in rows.zip(self.squares.chunks_exact_mut(wide)) {
+            for apart in steps.clone() {
+                let [one, two] = [apart, apart + 1].map(|apart| (apart * apart) as f32);
+                // Then those that are left are too far away.
+                if nearest.iter().all(|square| *square <= one) {
+                    break;
+                }
+                let at = |first: usize| &row[first..first + wide];
+                let (before, after) = (at(first - apart), at(first + apart));
+                let (before_it, after_it) = (at(first - apart - 1), at(first + apart + 1));
+                for (k, nearest) in nearest.iter_mut().enumerate() {
+                    let beside = lesser(before[k], after[k]) + one;
+                    let beyond = lesser(before_it[k], after_it[k]) + two;
+                    *nearest = lesser(*nearest, lesser(beside, beyond));
+                }
+            }
+        }
+        self.apart = farthest.max(self.apart) + 1;
+    }
+}
+
+/// Turns squared distances within each column into those to the nearest pixel of the whole shape: each value becomes the
+/// least sum of a value in its row and the squared distance to it, in linear time (Felzenszwalb and Huttenlocher, "Distance
+/// Transforms of Sampled Functions").
+fn finish_squares(squares: &mut [f32], columns: usize) {
+    let mut line = Line::new(columns);
+    for row in squares.chunks_exact_mut(columns) {
         line.transform(row);
     }
 }
 
-/// Memory for the transform of one row or column.
+/// Unlike `f32::min`, this is a single instruction, because it doesn't care about NaN.
+fn lesser(a: f32, b: f32) -> f32 {
+    if b < a {
+        b
+    } else {
+        a
+    }
+}
+
+/// Memory for the transform of one row.
 struct Line {
     before: Vec<f32>,
     /// The parabolas that are lowest somewhere, and from where on each of them is.
@@ -146,6 +230,33 @@ mod tests {
                 (distance - expected).abs() < 1e-3,
                 "{k}: {distance}, {expected}"
             );
+        }
+    }
+
+    #[test]
+    fn looking_farther_and_farther_finds_the_same() {
+        let (columns, rows) = (37, 23);
+        for every in [7, 50, 400, 10_000] {
+            let is_in = (0..columns * rows).map(|k| (k * k + 11) % every == 0);
+            let in_columns = squares_in_columns(is_in, columns);
+            let mut all = in_columns.clone();
+            finish_squares(&mut all, columns);
+            let shown = 5..31;
+            let wanted = all
+                .chunks_exact(columns)
+                .flat_map(|row| &row[shown.clone()]);
+            let wanted = Vec::from_iter(wanted.copied());
+            let mut nearest = Nearest::new(&in_columns, columns, shown);
+            for farthest in [3, 4, 11] {
+                nearest.widen(farthest);
+                let least = (farthest * farthest) as f32;
+                for (found, wanted) in nearest.squares.iter().zip(&wanted) {
+                    let is_far = *found >= least && *wanted >= least;
+                    assert!(found == wanted || is_far, "{found}, {wanted}");
+                }
+            }
+            nearest.widen(columns);
+            assert_eq!(nearest.squares, wanted);
         }
     }
 

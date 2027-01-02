@@ -160,9 +160,11 @@ impl Aiming {
             let turn = effect * self.turn(bird, needed);
             let is_direct = matches!(look, Look::Toward(_));
             let pace = if is_direct || round == 0 { 1.0 } else { PACE };
+            let before = place.turn;
             place.turn = wrap(place.turn + pace * wrap(turn - place.turn));
             miss = effect * wrap(needed - place.turn).abs();
-            if is_direct {
+            // If this round has changed nothing, the others don't either.
+            if is_direct || round > 0 && place.turn.to_bits() == before.to_bits() {
                 break;
             }
         }

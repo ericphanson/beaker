@@ -278,7 +278,7 @@ What is missing:
 
 ## How to judge a change
 
-`cargo run --release -p beaker-collage --example collage -- out.jpg LAYOUT 16` draws made-up birds. Instead of the layout, it also takes the name of a pattern. With your own cutouts it needs a directory with `birds.json`, which the example describes. Look at 1, 2, 3, 16, 40 and 100 birds, some of them in flight, seen from behind, cut off, or with a torn outline. `--example speed` measures all layouts.
+`cargo run --release -p beaker-collage --example collage -- out.jpg LAYOUT 16` draws made-up birds. Instead of the layout, it also takes the name of a pattern. With your own cutouts it needs a directory with `birds.json`, which the example describes. Look at 1, 2, 3, 16, 40 and 100 birds, some of them in flight, seen from behind, cut off, or with a torn outline. `--example speed` measures all layouts, and its hash of all places tells whether a change has moved any bird.
 
 ## Open
 
