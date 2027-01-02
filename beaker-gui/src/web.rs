@@ -17,6 +17,8 @@ use crate::work::web as work;
 
 #[wasm_bindgen(js_namespace = beaker)]
 extern "C" {
+    #[wasm_bindgen(catch, js_name = pickTree)]
+    pub async fn pick_tree() -> Result<JsValue, JsValue>;
     /// Shows a file dialog and returns the paths of what was chosen.
     #[wasm_bindgen(catch)]
     pub async fn pick(folder: bool) -> Result<JsValue, JsValue>;
