@@ -546,8 +546,11 @@ impl View for Collages {
 
     fn missing(&self, cx: &Cx) -> Missing {
         let needs = self.needs();
-        // What is on the screen is saved, and no bird joins it while a sheet is open, also if more were to come.
-        let [birds, bones] = self.parts(self.coming());
+        // What is on the screen is saved. While a sheet is open, no bird joins it, also if more were to come, and beaker decides nothing
+        // about those that are not whole. So only birds that are asked for are missing.
+        let mut seats = self.cast.seats(self.coming(), &self.choice.wanted);
+        (seats.iter_mut()).for_each(|seat| seat.waits = seat.next.is_some());
+        let [birds, bones] = self.cast.parts(&seats);
         let (birds, bones, has_picture) = match (cx.nav.over, cx.nav.steps().last()) {
             _ if self.gives_up() => return needs,
             (Some(Over::Collage), _) => (birds, Part::default(), self.made().is_some()),
@@ -1521,13 +1524,22 @@ impl Collages {
             seats.order_by_key(|seat| place(seat).unwrap_or(usize::MAX));
         }
         let (collection, has_set) = (cx.collection, self.has_set());
-        let mut cuts = self
-            .cast
-            .ask(collection, &seats, &self.choice.wanted, has_set);
+        let ask = |own: &Self, seats: &[u32]| {
+            let wanted = &own.choice.wanted;
+            own.cast.ask(collection, seats, wanted, has_set)
+        };
+        let mut cuts = ask(self, &seats);
         let is_new = self.is_growing || self.cast.coming.is_some();
         if new == Some(New::Complete) && cuts.is_empty() && is_new {
             self.cast.complete(&self.choice.wanted);
             (self.is_growing, self.settles, self.planned) = (false, true, 0);
+        }
+        let is_last = new.is_some_and(|new| new != New::Join) && cuts.is_empty();
+        // The last birds get the places that are kept for them before others leave, so that the picture changes only once.
+        if is_last && !(self.keeps_places() && self.takes_places()) {
+            let seats = self.list().to_vec();
+            self.cast.judge(&seats, &self.choice.wanted);
+            cuts = ask(self, &seats);
         }
         if cuts.is_empty() && !self.is_growing {
             let seats = self.with_joints(self.list());
@@ -1601,6 +1613,12 @@ impl Collages {
         if self.is_growing {
             self.planned = self.planned.max(self.expected);
         }
+    }
+
+    /// Whether the present design keeps places for birds that are still to come.
+    fn keeps_places(&self) -> bool {
+        let (kind, seats) = (self.kind(), self.list());
+        self.choice.places(kind, self.size, self.expected, seats) > 0
     }
 
     /// Whether birds are ready for the free places of the last picture that was ordered. Once they are ordered, too, it doesn't matter
@@ -2894,7 +2912,9 @@ impl Collages {
     pub fn places_now(&self) -> std::collections::BTreeMap<u32, [f32; 2]> {
         let arranged = self.stage.arranged.iter();
         let places = arranged.flat_map(|arranged| {
-            let [width, height] = arranged.size.map(|side| side as f32);
+            // As in `Stage::take`.
+            let times = stage::scale(arranged.size);
+            let [width, height] = arranged.size.map(|side| times * side as f32);
             let is_bird = |place: &&beaker::collage::Place| {
                 let bird = self.cast.birds.get(place.bird);
                 bird.is_some_and(|bird| !bird.is_decoration)

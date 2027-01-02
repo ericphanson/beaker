@@ -470,8 +470,9 @@ The complete tables are in [reports/sealed-4.md](./reports/sealed-4.md), and the
   768 pixels, edges are 8 to 11 pixels wide. There are only 7 such photos in each set.
 - **Not tested:**
   - photos taken at night or with phones, because we found none with outlines;
-  - how the box rule affects `collage` as a whole. Some of the birds that it cuts off are now
-    [left out](../../../evaluation/collage/RESULTS.md#birds-that-go-on-beyond-their-box);
+  - how the box rule affects `collage` as a whole. It assumes that a bird ending in a straight line was cut off by the photo.
+    A rule that finds birds cut off by their box
+    [found too few of them](../../../evaluation/collage/RESULTS.md#birds-that-go-on-beyond-their-box);
   - the 5% margin that `--trim` leaves around the bird, and the 10% opacity from which `collage` crops its birds.
 
 ## Reproducing the results

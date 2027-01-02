@@ -142,7 +142,7 @@ impl Collages {
         are_cut: bool,
     ) -> Option<Vec<(u32, u32)>> {
         let seats = self.in_order(cx);
-        let is_settled = |seat: &Seat| seat.shown.is_some() && !(are_cut && seat.waits);
+        let is_settled = |seat: &Seat| seat.shown.is_some() && !(are_cut && seat.next.is_some());
         let has_all = !self.is_growing && seats.iter().all(is_settled);
         let [is_late, is_too_late] = PATIENCE.map(|most| waited > most);
         let count = if is_late { count.min(FEWER) } else { count };
@@ -163,10 +163,12 @@ impl Collages {
     }
 
     /// The seats with birds, in the order in which beaker looks at them: that of the photos as long as more are analyzed, and then
-    /// those with the best photos first. So the decision doesn't depend on which cutout is there first.
+    /// those with the best photos first. So the decision doesn't depend on which cutout is there first. Nothing depends on a bird that
+    /// is not whole, unless there are no others.
     pub fn in_order(&self, cx: &Cx) -> Vec<Seat> {
         let mut seats = self.seats();
-        seats.retain(|seat| seat.out.is_none());
+        let has_others = seats.iter().any(|seat| !seat.is_flawed);
+        seats.retain(|seat| seat.out.is_none() && !(seat.is_flawed && has_others));
         let item = |seat: &Seat| self.cast.item(seat.id);
         if self.is_growing {
             seats.order_by_key(item);

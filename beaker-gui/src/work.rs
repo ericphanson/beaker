@@ -336,7 +336,7 @@ pub const NO_OUTLINE: &str = "it has no clear outline";
 pub fn cutout_name(cut: &Cut) -> String {
     let model = model_name(Role::Cutout);
     let model = &model[..model.len().min(8)];
-    format!("{}-{}-6-{model}", crate::kept::id(&cut.path), cut.index)
+    format!("{}-{}-5-{model}", crate::kept::id(&cut.path), cut.index)
 }
 
 /// The name under which the joints of a bird are kept.

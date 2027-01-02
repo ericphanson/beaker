@@ -85,8 +85,7 @@ pub struct About {
     pub detail: Option<f32>,
     /// The part of the photo that the picture shows, in widths of the photo. `None` if the picture is all there is.
     pub part: Option<Rect>,
-    /// The sides (left, top, right, bottom) on which the picture ends where the photo ended, or where the box of the bird did
-    /// although the bird goes on.
+    /// The sides (left, top, right, bottom) on which the picture ends where the photo ended.
     pub at_edge: [bool; 4],
     /// `None` if it is uncertain, or if no model has looked.
     #[serde(flatten, with = "saved_pose")]

@@ -1,8 +1,5 @@
 //! Background removal: computing a mask of the birds, and cutting them out.
 
-use std::collections::BTreeSet;
-use std::ops::Range;
-
 use anyhow::{ensure, Context, Result};
 use fast_image_resize::images::TypedImage;
 use fast_image_resize::pixels::F32;
@@ -10,7 +7,7 @@ use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
 use image::imageops::crop_imm;
 use image::{GrayImage, Luma, Rgb, RgbImage, RgbaImage};
 use imageproc::region_labelling::{connected_components, Connectivity};
-use ndarray::{s, Array2, ArrayView2, Axis, Ix4};
+use ndarray::{Array2, ArrayView2, Axis, Ix4};
 use rayon::prelude::*;
 
 use crate::geometry::{BBox, PixelRect};
@@ -32,11 +29,6 @@ const AT_EDGE: f32 = 0.01;
 /// Pieces of a cutout that are smaller than this fraction of its largest piece are removed. They are bits of leaves and
 /// twigs, or claws behind a branch. Larger ones are more often a foot or the end of the tail than background.
 const SPECK: f32 = 0.005;
-
-/// A bird goes on beyond its box if it crosses a side over at least the first fraction of the longer side of the box, and
-/// reaches at least the second one further. Less is the soft edge of the bird or what it stands on.
-const CROSSING: f32 = 0.1;
-const BEYOND: f32 = 0.04;
 
 /// Minimum opacity for a pixel to count as part of the subject.
 pub const HALF: u8 = 128;
@@ -85,7 +77,7 @@ impl Cutter {
 
     /// `mask` for a browser, where running a model does not block.
     pub async fn mask_async(&self, photo: &Photo, boxes: Option<&[BBox]>) -> Result<GrayImage> {
-        let (mut mask, _) = self.mask_of(&photo.pixels, boxes).await?;
+        let mut mask = self.mask_of(&photo.pixels, boxes).await?;
         for (seen, own) in mask
             .iter_mut()
             .zip(photo.alpha.iter().flat_map(|a| a.iter()))
@@ -95,15 +87,14 @@ impl Cutter {
         Ok(mask)
     }
 
-    /// `mask_async` for pixels that are all opaque. Also returns beyond which sides of its box the last bird goes on.
+    /// `mask_async` for pixels that are all opaque.
     pub(crate) async fn mask_of(
         &self,
         pixels: &RgbImage,
         boxes: Option<&[BBox]>,
-    ) -> Result<(GrayImage, [bool; 4])> {
+    ) -> Result<GrayImage> {
         let (width, height) = pixels.dimensions();
         let mut mask = GrayImage::new(width, height);
-        let mut goes_on = [false; 4];
         if boxes.is_none() {
             let whole = PixelRect {
                 x: 0,
@@ -124,13 +115,11 @@ impl Cutter {
                 continue;
             };
             let mut opacity = self.look(pixels, view, region).await?;
-            let region = up_to_the_edge(&region, width, height);
-            goes_on = beyond(&opacity, &region, view);
-            clear_outside(&mut opacity, &region, view);
+            clear_outside(&mut opacity, &up_to_the_edge(&region, width, height), view);
             clear_specks(&mut opacity);
             join(&mut mask, view, opacity.view())?;
         }
-        Ok((mask, goes_on))
+        Ok(mask)
     }
 
     /// Runs the model on `view`, in which the bird fills `region`, and returns the opacity from 0 to 1.
@@ -215,45 +204,6 @@ fn clear_outside(opacity: &mut Array2<f32>, region: &PixelRect, view: PixelRect)
             *value = 0.0;
         }
     }
-}
-
-/// The sides (left, top, right, bottom) of its box beyond which a bird goes on. The detector sometimes misses a part, such as
-/// the head in front of something dark, and `clear_outside` then leaves a straight edge.
-fn beyond(opacity: &Array2<f32>, region: &PixelRect, view: PixelRect) -> [bool; 4] {
-    let (rows, columns) = opacity.dim();
-    let longest = region.width.max(region.height) as f32;
-    let (wide, high) = (
-        view.width as f32 / columns as f32,
-        view.height as f32 / rows as f32,
-    );
-    let column = |x: u32| ((x - view.x) as f32 / wide).round() as usize;
-    let row = |y: u32| ((y - view.y) as f32 / high).round() as usize;
-    let (left, right) = (column(region.x), column(region.x + region.width));
-    let (top, bottom) = (row(region.y), row(region.y + region.height));
-    // Takes what is outside a side, line by line from the box, and which part of a line is beside the box. A value covers so many
-    // pixels away from the box and along it.
-    let goes_on = |outside: ArrayView2<f32>, beside: Range<usize>, away: f32, along: f32| {
-        let is_in = |line: usize, k: usize| outside.get((line, k)).is_some_and(|at| *at >= 0.5);
-        let mut now = BTreeSet::from_iter(beside.filter(|k| is_in(0, *k)));
-        let crosses = now.len() as f32 * along >= CROSSING * longest;
-        let mut reach = 0;
-        while crosses && !now.is_empty() {
-            reach += 1;
-            let next = now.iter().flat_map(|k| k.saturating_sub(1)..k + 2);
-            now = next.filter(|k| is_in(reach, *k)).collect();
-        }
-        reach as f32 * away >= BEYOND * longest
-    };
-    let over = opacity.slice(s![..top;-1, ..]);
-    let under = opacity.slice(s![bottom.., ..]);
-    let before = opacity.slice(s![.., ..left;-1]).reversed_axes();
-    let behind = opacity.slice(s![.., right..]).reversed_axes();
-    [
-        goes_on(before, top..bottom, wide, high),
-        goes_on(over, left..right, high, wide),
-        goes_on(behind, top..bottom, wide, high),
-        goes_on(under, left..right, high, wide),
-    ]
 }
 
 /// Clears pieces that are smaller than `SPECK`, along with their soft edges, and haze that is not connected to any piece.
@@ -595,24 +545,6 @@ pub(crate) mod tests {
             let inside = (5..25).contains(&x) && (10..20).contains(&y);
             assert_eq!(*value, f32::from(u8::from(inside)), "{x}, {y}");
         }
-    }
-
-    /// The box of a bird ends below its head, and at its back. It stands on a thin twig that is longer than the box, and the
-    /// photo ends at its feet.
-    #[test]
-    fn a_bird_goes_on_beyond_a_box_without_its_head() {
-        let view = rect(100, 100, 160, 120);
-        let with_head = |reach: usize| {
-            let opacity = Array2::from_shape_fn((60, 80), |(y, x)| {
-                let body = (20..50).contains(&x) && (20..60).contains(&y);
-                let head = (25..32).contains(&x) && (20 - reach..20).contains(&y);
-                f32::from(u8::from(body || head || (40..42).contains(&y)))
-            });
-            beyond(&opacity, &rect(140, 140, 60, 80), view)
-        };
-        assert_eq!(with_head(6), [false, true, false, false]);
-        assert_eq!(with_head(0), [false; 4]);
-        assert_eq!(with_head(1), [false; 4]);
     }
 
     #[test]

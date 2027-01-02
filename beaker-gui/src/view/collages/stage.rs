@@ -748,7 +748,7 @@ impl Stage {
 }
 
 /// From the pixels of a picture to the canvas on which birds move.
-fn scale([width, height]: [u32; 2]) -> f32 {
+pub(super) fn scale([width, height]: [u32; 2]) -> f32 {
     (AREA / (width as f32 * height as f32).max(1.0)).sqrt()
 }
 
