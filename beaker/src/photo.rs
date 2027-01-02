@@ -126,6 +126,22 @@ pub struct Photo {
     pub place: Option<Place>,
 }
 
+/// Pixels that come from no file.
+impl From<RgbImage> for Photo {
+    fn from(pixels: RgbImage) -> Self {
+        Self {
+            path: PathBuf::new(),
+            pixels,
+            alpha: None,
+            icc_profile: None,
+            exif: None,
+            taken: None,
+            focal_mm: None,
+            place: None,
+        }
+    }
+}
+
 /// The location where a photo was taken, in degrees. South and west are negative.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Place {

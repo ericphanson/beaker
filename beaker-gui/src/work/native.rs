@@ -18,7 +18,6 @@ use beaker::geometry::PixelRect;
 use beaker::joints::Finder;
 use beaker::models::{self, Choice, Role};
 use beaker::outputs::Outputs;
-use beaker::overlay::shrunk;
 use beaker::photo::{self, Found, Photo, Place, Source};
 use beaker::pipeline::{self, workers};
 use beaker::quality::Scorer;
@@ -28,13 +27,12 @@ use beaker::sidecar;
 use beaker::species::Namer;
 use beaker::watch::{Event, Watch};
 use egui::{ColorImage, Rect, TextureHandle, TextureOptions};
-use image::RgbImage;
 
 use super::cuts::{problem, Cuts, Step, Told};
 use super::{
-    check_part, color_image, copy, copy_name, crop, cutout_name, files, joints_file, joints_name,
-    made_by, read_joints, tile, tile_from_copy, Excerpt, Known, News, Options, Post, Program, Want,
-    LEVELS, NO_OUTLINE,
+    check_part, copy, copy_name, crop, cutout_name, files, joints_file, joints_name, made_by,
+    on_screen, read_joints, tile_from_copy, tile_of, Excerpt, Known, News, Options, Post, Program,
+    Want, LEVELS, NO_OUTLINE,
 };
 use crate::collage::cutouts::{Cut, Cutout, MOST};
 use crate::collage::Detail;
@@ -106,7 +104,7 @@ pub struct Full {
     pub size: [u32; 2],
     /// The whole photo, small enough for the graphics card.
     pub screen: TextureHandle,
-    pixels: RgbImage,
+    photo: Photo,
     /// The pixels that were in view last, and which they are.
     close: Mutex<Option<([usize; 4], TextureHandle)>>,
 }
@@ -121,7 +119,7 @@ impl Full {
         let texture = match close.take() {
             Some((known, texture)) if known == place => texture,
             _ => {
-                let image = crop(&self.pixels, place);
+                let image = crop(&self.photo, place);
                 ctx.load_texture("pixels", image, TextureOptions::NEAREST)
             }
         };
@@ -431,7 +429,7 @@ fn analyze_all(
                 best.insert(name.scientific.clone(), merit);
                 drop(best);
                 let part = portrait(photo.pixels.dimensions().into(), bird);
-                keep_copy(&line.id, Some(part), LEVELS[0], kept, &photo.pixels);
+                keep_copy(&line.id, Some(part), LEVELS[0], kept, photo);
             }
         }
         line.record = record.clone();
@@ -453,7 +451,7 @@ fn analyze_all(
                 let mut record = job.line.record.clone();
                 record.check(&photo)?;
                 record.note(&photo);
-                keep_copy(&job.line.id, None, LEVELS[0], kept, &photo.pixels);
+                keep_copy(&job.line.id, None, LEVELS[0], kept, &photo);
                 let seen = Record {
                     birds: None,
                     ..record.clone()
@@ -538,12 +536,12 @@ fn make_tile(want: Want, path: &Path, kept: &Kept) -> Result<ColorImage> {
     let photo = photo::read(path)?;
     check_part(&photo.pixels, want.part)?;
     if let Some(level) = level {
-        keep_copy(&id, want.part, level, kept, &photo.pixels);
+        keep_copy(&id, want.part, level, kept, &photo);
     }
-    Ok(tile(&photo.pixels, want.part, want))
+    Ok(tile_of(&photo, want))
 }
 
-fn keep_copy(id: &str, part: Option<PixelRect>, level: u32, kept: &Kept, photo: &RgbImage) {
+fn keep_copy(id: &str, part: Option<PixelRect>, level: u32, kept: &Kept, photo: &Photo) {
     let name = copy_name(id, part, level);
     if !kept.has_copy(&name) {
         if let Some(jpeg) = copy(photo, part, level) {
@@ -589,9 +587,9 @@ fn shown<T>(post: &Post, advice: &str, dialog: impl FnOnce() -> Option<T>) -> Op
 }
 
 /// Uploads a picture of a whole photo, made smaller if the graphics card needs that.
-fn picture(ctx: &egui::Context, pixels: &RgbImage, longest_side: u32) -> TextureHandle {
+fn picture(ctx: &egui::Context, photo: &Photo, longest_side: u32) -> TextureHandle {
     let most = ctx.input(|input| input.max_texture_side) as u32;
-    let small = color_image(&shrunk(pixels, longest_side.min(most)));
+    let small = on_screen(photo, longest_side.min(most));
     ctx.load_texture("photo", small, TextureOptions::LINEAR)
 }
 
@@ -610,11 +608,11 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
             let side = monitor.map_or(SCREEN, |monitor| {
                 (size * (monitor / size).min_elem()).max_elem().round() as u32
             });
-            let screen = picture(&post.ctx, &photo.pixels, side.min(SCREEN));
+            let screen = picture(&post.ctx, &photo, side.min(SCREEN));
             Arc::new(Full {
                 size: [width, height],
                 screen,
-                pixels: photo.pixels,
+                photo,
                 close: Mutex::default(),
             })
         });
@@ -687,7 +685,7 @@ fn cut_all(
         let known = known.and_then(|file| Cutout::read(&file));
         let round = || {
             let photo = photo::read(&cut.path)?;
-            Cutout::round(&photo.pixels, &cut.bird).context("the bird is too small")
+            Cutout::round(&photo, &cut.bird).context("the bird is too small")
         };
         put(cut, known.map_or_else(round, Ok));
     };
@@ -853,7 +851,7 @@ mod tests {
 
     #[test]
     fn a_picture_is_no_larger_than_the_graphics_card_takes() {
-        let (post, photo) = (post(), RgbImage::new(5000, 10));
+        let (post, photo) = (post(), Photo::from(RgbImage::new(5000, 10)));
         for (most, side) in [(2048, 2048), (16384, SCREEN)] {
             let card = egui::RawInput {
                 max_texture_side: Some(most),
@@ -886,9 +884,50 @@ mod tests {
     #[test]
     fn a_crop_has_the_pixels_of_its_place() {
         let pixels = RgbImage::from_fn(5, 4, |x, y| image::Rgb([x as u8, y as u8, 7]));
-        let image = crop(&pixels, [1, 2, 3, 2]);
+        let image = crop(&Photo::from(pixels), [1, 2, 3, 2]);
         assert_eq!(image.resolution(), [3, 2]);
         assert_eq!(image.pixels()[0], egui::Color32::from_rgb(1, 2, 7));
         assert_eq!(image.pixels()[5], egui::Color32::from_rgb(3, 3, 7));
+    }
+
+    /// Otherwise a bird changes its color when its cutout takes the place of its round piece in a collage.
+    #[test]
+    fn a_photo_of_a_phone_has_its_colors_on_the_screen() {
+        let orange = RgbImage::from_pixel(64, 64, image::Rgb([204, 102, 51]));
+        let phone = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+        let photo = Photo {
+            icc_profile: Some(phone),
+            ..Photo::from(orange)
+        };
+        let want = Want {
+            photo: 0,
+            part: None,
+            width: 32,
+            height: 32,
+        };
+        let copy = copy(&photo, None, LEVELS[0]).unwrap();
+        let mut bird = beaker::detector::Bird::default();
+        bird.body.bbox = beaker::geometry::BBox::new(8.0, 8.0, 56.0, 56.0);
+        let round = Cutout::round(&photo, &bird).unwrap();
+        let middle = round
+            .pixels
+            .get_pixel(round.pixels.width() / 2, round.pixels.height() / 2);
+        let [r, g, b, _] = middle.0;
+        let all = [
+            on_screen(&photo, 32).pixels()[9],
+            crop(&photo, [8, 8, 16, 16]).pixels()[9],
+            tile_of(&photo, want).pixels()[9],
+            tile_from_copy(want, &copy).unwrap().pixels()[9],
+            egui::Color32::from_rgb(r, g, b),
+        ];
+        for found in all {
+            // JPEG moves colors a little.
+            let is_near = |(a, b): (u8, u8)| a.abs_diff(b) <= 2;
+            let [r, g, b, _] = found.to_array();
+            assert!(
+                [r, g, b].into_iter().zip([219, 94, 31]).all(is_near),
+                "{all:?}"
+            );
+        }
     }
 }

@@ -22,13 +22,13 @@
 use anyhow::Result;
 use image::imageops::crop_imm;
 use image::{GrayImage, RgbImage, RgbaImage};
-use moxcms::{CmsError, ColorProfile, Layout as Channels, TransformOptions};
 
 pub use beaker_collage::*;
 
 use beaker_collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
 use beaker_collage::pattern::Choices;
 
+use crate::colors::to_srgb;
 use crate::cutout::{bounds, cut, Cutter};
 use crate::detector::{self, Found};
 use crate::geometry::{BBox, PixelRect};
@@ -157,9 +157,8 @@ async fn cut_group(
         y + bounds.height + 2 >= mask.height(),
     ];
     let mut pixels = crop_imm(&pixels, x, y, bounds.width, bounds.height).to_image();
-    if let Some(profile) = &photo.icc_profile {
-        colors_to_srgb(photo, &mut pixels, Channels::Rgba, profile);
-    }
+    // Photos of different cameras meet in one picture, which can have only one profile.
+    to_srgb(photo, &mut pixels);
     // The edges of a trimmed cutout say nothing about the photo.
     let is_trimmed = photo.alpha.is_some() && at_edge == [true; 4];
     let in_photo = |side: u32| (side as f32 / scale).round() as u32;
@@ -335,21 +334,6 @@ fn surroundings(pixels: &RgbImage, mask: &GrayImage, bounds: &PixelRect) -> Opti
     print::typical(around.map(|(x, y)| pixels.get_pixel(x, y).0))
 }
 
-/// Photos of different cameras meet in one picture, which can have only one profile.
-fn colors_to_srgb(photo: &Photo, pixels: &mut [u8], channels: Channels, profile: &[u8]) {
-    let mut change = || -> Result<(), CmsError> {
-        let profile = ColorProfile::new_from_slice(profile)?;
-        let (srgb, options) = (ColorProfile::new_srgb(), TransformOptions::default());
-        let transform = profile.create_transform_8bit(channels, &srgb, channels, options)?;
-        let before = pixels.to_vec();
-        transform.transform(&before, pixels)
-    };
-    if let Err(error) = change() {
-        let photo = photo.path.display();
-        log::warn!("{photo}: colors may be off, because its color profile is broken: {error}");
-    }
-}
-
 /// Where the head of a bird is in its photo, which has this width in pixels, or where it could be if the eye or the bill
 /// was not found.
 pub fn head_in_photo(bird: &detector::Bird, width: u32) -> Head {
@@ -400,9 +384,7 @@ pub fn part_of(photo: &Photo, area: Rect, density: f32) -> (RgbImage, Rect) {
     let scale = (density / width as f32).min(1.0);
     let [wide, high] = [across.1, down.1].map(|side| ((side as f32 * scale).round() as u32).max(1));
     let mut pixels = resized(&photo.pixels, bounds, wide, high);
-    if let Some(profile) = &photo.icc_profile {
-        colors_to_srgb(photo, &mut pixels, Channels::Rgb, profile);
-    }
+    to_srgb(photo, &mut pixels);
     (pixels, part(&bounds, width))
 }
 

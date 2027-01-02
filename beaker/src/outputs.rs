@@ -954,13 +954,9 @@ mod tests {
     fn photo(path: &Path, icc_profile: Option<Vec<u8>>, exif: Option<Vec<u8>>) -> Photo {
         Photo {
             path: path.into(),
-            pixels: RgbImage::new(1, 1),
-            alpha: None,
             icc_profile,
             exif,
-            taken: None,
-            focal_mm: None,
-            place: None,
+            ..Photo::from(RgbImage::new(1, 1))
         }
     }
 

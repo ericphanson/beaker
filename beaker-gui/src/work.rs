@@ -10,15 +10,16 @@ use std::sync::Arc;
 use anyhow::{ensure, Result};
 use beaker::collage::joints::Joints;
 use beaker::collage::Rect;
+use beaker::colors::to_srgb;
 use beaker::geometry::{BBox, PixelRect};
 use beaker::models::Role;
-use beaker::overlay::resized;
-use beaker::photo::{Found, Glance, Source};
+use beaker::overlay::{resized, shrunk};
+use beaker::photo::{Found, Glance, Photo, Source};
 use beaker::record::Record;
 use beaker::session::Device;
 use beaker::species;
 use beaker::watch::Event;
-use egui::{Color32, ColorImage};
+use egui::ColorImage;
 use image::codecs::jpeg::JpegEncoder;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
@@ -265,12 +266,23 @@ fn color_image(pixels: &RgbImage) -> ColorImage {
     ColorImage::from_rgb(size, pixels.as_raw())
 }
 
-fn crop(pixels: &RgbImage, [x, y, width, height]: [usize; 4]) -> ColorImage {
-    let row = pixels.width() as usize * 3;
-    let rows = pixels.chunks_exact(row).skip(y).take(height);
-    let colors = rows.flat_map(|row| row[x * 3..][..width * 3].as_chunks().0);
-    let colors = colors.map(|&[r, g, b]| Color32::from_rgb(r, g, b));
-    ColorImage::new([width, height], colors.collect())
+/// A photo in the colors of the screen, at most this long.
+fn on_screen(photo: &Photo, longest_side: u32) -> ColorImage {
+    let mut small = shrunk(&photo.pixels, longest_side);
+    to_srgb(photo, &mut small);
+    color_image(&small)
+}
+
+/// A part of a photo in the colors of the screen, with all its pixels.
+fn crop(photo: &Photo, [x, y, width, height]: [usize; 4]) -> ColorImage {
+    let row = photo.pixels.width() as usize * 3;
+    let rows = photo.pixels.chunks_exact(row).skip(y).take(height);
+    let mut pixels = Vec::with_capacity(width * height * 3);
+    rows.for_each(|row| pixels.extend_from_slice(&row[x * 3..][..width * 3]));
+    let part = RgbImage::from_raw(width as u32, height as u32, pixels);
+    let mut part = part.expect("the part is inside the photo");
+    to_srgb(photo, &mut part);
+    color_image(&part)
 }
 
 /// A picture for a tile: a part of a photo, or all of it, in pixels of the screen.
@@ -286,15 +298,16 @@ pub struct Want {
 /// enough pixels.
 const LEVELS: [u32; 4] = [512, 1024, 2048, 4096];
 
+/// The `s` says that the colors are sRGB. Older copies had those of the photo without its profile.
 fn copy_name(id: &str, part: Option<PixelRect>, level: u32) -> String {
     match part {
-        None => format!("{id}-{level}"),
+        None => format!("{id}-{level}s"),
         Some(PixelRect {
             x,
             y,
             width,
             height,
-        }) => format!("{id}-{x}-{y}-{width}-{height}-{level}"),
+        }) => format!("{id}-{x}-{y}-{width}-{height}-{level}s"),
     }
 }
 
@@ -344,9 +357,22 @@ fn whole(photo: &RgbImage) -> PixelRect {
     }
 }
 
-fn tile(photo: &RgbImage, part: Option<PixelRect>, want: Want) -> ColorImage {
-    let part = part.unwrap_or(whole(photo));
-    color_image(&resized(photo, part, want.width.max(1), want.height.max(1)))
+/// A tile from a small picture that is already sRGB.
+fn tile(picture: &RgbImage, part: Option<PixelRect>, want: Want) -> ColorImage {
+    let part = part.unwrap_or(whole(picture));
+    color_image(&resized(
+        picture,
+        part,
+        want.width.max(1),
+        want.height.max(1),
+    ))
+}
+
+fn tile_of(photo: &Photo, want: Want) -> ColorImage {
+    let part = want.part.unwrap_or(whole(&photo.pixels));
+    let mut tile = resized(&photo.pixels, part, want.width.max(1), want.height.max(1));
+    to_srgb(photo, &mut tile);
+    color_image(&tile)
 }
 
 fn check_part(photo: &RgbImage, part: Option<PixelRect>) -> Result<()> {
@@ -358,11 +384,12 @@ fn check_part(photo: &RgbImage, part: Option<PixelRect>) -> Result<()> {
 }
 
 /// A copy of a photo or a part of it as JPEG, whose longest side is at most `level`.
-fn copy(photo: &RgbImage, part: Option<PixelRect>, level: u32) -> Option<Vec<u8>> {
-    let part = part.unwrap_or(whole(photo));
+fn copy(photo: &Photo, part: Option<PixelRect>, level: u32) -> Option<Vec<u8>> {
+    let part = part.unwrap_or(whole(&photo.pixels));
     let scale = (f64::from(level) / f64::from(part.width.max(part.height))).min(1.0);
     let side = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
-    let small = resized(photo, part, side(part.width), side(part.height));
+    let mut small = resized(&photo.pixels, part, side(part.width), side(part.height));
+    to_srgb(photo, &mut small);
     let mut jpeg = Vec::new();
     let encoder = JpegEncoder::new_with_quality(&mut jpeg, 88);
     small.write_with_encoder(encoder).ok()?;

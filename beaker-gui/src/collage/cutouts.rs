@@ -6,12 +6,14 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use beaker::collage::joints::Joints;
 use beaker::collage::{from_cutout, About, Bird, Point};
+use beaker::colors::to_srgb;
 use beaker::detector;
 use beaker::geometry::PixelRect;
 use beaker::overlay::resized;
+use beaker::photo::Photo;
 use beaker::scene::Habitat;
 use image::imageops::thumbnail;
-use image::{RgbImage, Rgba, RgbaImage};
+use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 /// The longest side of a cutout. A poster of twenty birds shows no more of each.
@@ -100,8 +102,8 @@ impl Cutout {
     }
 
     /// The oval of the photo around a bird.
-    pub fn round(photo: &RgbImage, bird: &detector::Bird) -> Option<Self> {
-        let (width, height) = photo.dimensions();
+    pub fn round(photo: &Photo, bird: &detector::Bird) -> Option<Self> {
+        let (width, height) = photo.pixels.dimensions();
         let bbox = bird.body.bbox;
         let (across, down) = (MARGIN * (bbox.x2 - bbox.x1), MARGIN * (bbox.y2 - bbox.y1));
         let side = |at: f32, most: u32| (at.max(0.0) as u32).min(most);
@@ -116,7 +118,8 @@ impl Cutout {
         let scale = (ROUND as f32 / part.width.max(part.height) as f32).min(1.0);
         let [wide, high] =
             [part.width, part.height].map(|side| ((side as f32 * scale).round() as u32).max(4));
-        let piece = resized(photo, part, wide, high);
+        let mut piece = resized(&photo.pixels, part, wide, high);
+        to_srgb(photo, &mut piece);
         let middle = [wide, high].map(|side| side as f32 / 2.0);
         let pixels = RgbaImage::from_fn(wide, high, |x, y| {
             let [r, g, b] = piece.get_pixel(x, y).0;
@@ -208,13 +211,13 @@ mod tests {
     fn a_round_piece_looks_where_the_bird_does() {
         let (file, _, bird) = examples::birds().remove(0);
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
-        let photo = image::open(folder.join(file)).unwrap().into_rgb8();
+        let photo = beaker::photo::read(&folder.join(file)).unwrap();
         let round = Cutout::round(&photo, &bird).unwrap();
         assert!(round.is_round);
         assert_eq!(round.pixels.get_pixel(0, 0).0[3], 0);
         let bytes = std::fs::read(folder.join("cutouts").join(file)).unwrap();
         let (_, bounds, _) = examples::birds().remove(0);
-        let cutout = Cutout::stored(&bytes, bounds, photo.width(), &bird).unwrap();
+        let cutout = Cutout::stored(&bytes, bounds, photo.pixels.width(), &bird).unwrap();
         let [round, cutout] = [round, cutout].map(|cutout| cutout.bird().unwrap());
         assert_eq!(round.gaze, cutout.gaze);
     }

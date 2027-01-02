@@ -63,6 +63,7 @@
 mod agree;
 mod ask;
 pub mod collage;
+pub mod colors;
 pub mod cutout;
 pub mod detector;
 #[cfg(not(target_arch = "wasm32"))]

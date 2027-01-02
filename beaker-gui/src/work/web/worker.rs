@@ -21,7 +21,6 @@ use beaker::detector::{self, Bird, Detector};
 use beaker::geometry::PixelRect;
 use beaker::joints::Finder;
 use beaker::models::Role;
-use beaker::overlay::shrunk;
 use beaker::photo::{self, glance, Photo, Place, Source, GLANCE};
 use beaker::quality::{self, Scorer};
 use beaker::record::Record;
@@ -37,8 +36,8 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::cuts::{problem, Cuts, Step, Told};
 use super::super::{
-    check_part, color_image, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by,
-    read_joints, tile, tile_from_copy, Excerpt, Options, Want, LEVELS, NO_OUTLINE,
+    check_part, copy, copy_name, crop, cutout_name, joints_file, joints_name, made_by, on_screen,
+    read_joints, tile, tile_from_copy, tile_of, Excerpt, Options, Want, LEVELS, NO_OUTLINE,
 };
 use super::{log, session_options, Answer, Order, BLOCK};
 use crate::collage::cutouts::{Cut, Cutout, MOST};
@@ -522,7 +521,7 @@ async fn make_picture(collection: u32, order: Order) {
         }
         Order::Full(photo, path, side) => {
             let full = photo_at(&path).await.map(|photo| {
-                let screen = color_image(&shrunk(&photo.pixels, side));
+                let screen = on_screen(&photo, side);
                 (photo.pixels.dimensions().into(), screen)
             });
             let (full, error) = split(full);
@@ -546,7 +545,7 @@ async fn make_picture(collection: u32, order: Order) {
                 return;
             }
             let part = [x, y, BLOCK.min(width - x), BLOCK.min(height - y)];
-            let block = crop(&full.pixels, part.map(|side| side as usize));
+            let block = crop(&full, part.map(|side| side as usize));
             answer(
                 collection,
                 &Answer::Block(photo, at, block.resolution()),
@@ -601,7 +600,7 @@ async fn make_tile(want: Want, path: &Path) -> Result<ColorImage> {
     if let Some(level) = levels.next() {
         keep_copy(path, &id, want, level, &photo).await;
     }
-    Ok(tile(&photo.pixels, want.part, want))
+    Ok(tile_of(&photo, want))
 }
 
 async fn tile_from_any_copy(want: Want, path: &Path, id: &str) -> Option<ColorImage> {
@@ -668,7 +667,7 @@ async fn kept_copy(name: &str) -> Option<Vec<u8>> {
 
 async fn keep_copy(path: &Path, id: &str, want: Want, level: u32, photo: &Photo) {
     let name = copy_name(id, want.part, level);
-    let Some(jpeg) = copy(&photo.pixels, want.part, level) else {
+    let Some(jpeg) = copy(photo, want.part, level) else {
         return;
     };
     let is_stored = is_own(&path.to_string_lossy())
@@ -1497,7 +1496,7 @@ async fn known(cut: &Cut, options: &Options) -> Result<Cutout> {
         }
     }
     let photo = photo_at(&cut.path).await?;
-    Cutout::round(&photo.pixels, &cut.bird).context("the bird is too small")
+    Cutout::round(&photo, &cut.bird).context("the bird is too small")
 }
 
 /// The joints of a bird, if they are there without a model.

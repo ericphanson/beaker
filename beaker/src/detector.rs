@@ -1505,16 +1505,7 @@ mod tests {
                 *pixel = *inside.get_pixel(x, y);
             }
         }
-        let photo = Photo {
-            path: "a.jpg".into(),
-            pixels,
-            alpha: None,
-            icc_profile: None,
-            exif: None,
-            taken: None,
-            place: None,
-            focal_mm: None,
-        };
+        let photo = Photo::from(pixels);
         let bird = Bird {
             body: found(20.0, 20.0, 380.0, 380.0, 0.9),
             head: head.map(|side| {
