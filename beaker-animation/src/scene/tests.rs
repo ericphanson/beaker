@@ -2721,6 +2721,31 @@ fn the_wind_moves_grass_clouds_and_water_and_nothing_else() {
     }
 }
 
+/// If more of it moved, it would look as if the sand below the grass moved, too.
+#[test]
+fn only_single_tufts_move_on_the_dunes() {
+    let map = wind_map(Scenery::Dunes);
+    let sways = |x: u32, y: u32| {
+        let [right, down, how] = map.get_pixel(x, y).0;
+        how == 0 && right.abs_diff(128).max(down.abs_diff(128)) > 8
+    };
+    let (mut lowest, mut tufts) = (0, 0);
+    for y in 0..map.height() {
+        let row = Vec::from_iter((0..map.width()).map(|x| sways(x, y)));
+        let runs = row.chunk_by(|a, b| a == b).filter(|run| run[0]);
+        let widths = Vec::from_iter(runs.map(<[bool]>::len));
+        // The widest tuft takes a ninth of the picture.
+        assert!(widths.iter().all(|width| *width < 18), "{y}: {widths:?}");
+        tufts = tufts.max(widths.len());
+        if !widths.is_empty() {
+            lowest = y;
+        }
+    }
+    assert!(tufts >= 6, "{tufts}");
+    // The sand in front begins at 0.78 of the height.
+    assert!(lowest * 100 < map.height() * 78, "{lowest}");
+}
+
 #[test]
 fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
     let sizes = [[840, 560], [560, 840], [300, 1200], [1200, 300]];
@@ -2810,7 +2835,9 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
                 }
                 last = now;
             }
-            assert!((0.002..0.05).contains(&most), "{case}: {most}");
+            // The same canvas can also show only the edge of something that moves.
+            let least = if size == [1200, 300] { 0.0 } else { 0.002 };
+            assert!((least..0.05).contains(&most), "{case}: {most}");
         }
     }
 }

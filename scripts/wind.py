@@ -55,21 +55,37 @@ def grasses(picture, x, y):
     return far, 0.35 * far, SWAYS
 
 
+# Each tuft on the dunes that stands out: its left and right edge, its tips and its base, as parts of the picture, and how far it goes.
+TUFTS = [
+    # Against the sky
+    (0.00, 0.10, 0.635, 0.690, 0.40),
+    (0.17, 0.24, 0.650, 0.685, 0.40),
+    (0.25, 0.33, 0.645, 0.700, 0.40),
+    (0.36, 0.46, 0.638, 0.675, 0.40),
+    (0.46, 0.55, 0.650, 0.685, 0.40),
+    (0.55, 0.66, 0.640, 0.680, 0.40),
+    (0.75, 0.80, 0.632, 0.665, 0.40),
+    (0.80, 0.84, 0.645, 0.668, 0.25),
+    (0.88, 0.96, 0.632, 0.680, 0.40),
+    (0.96, 1.03, 0.628, 0.675, 0.40),
+    # In front of other grass
+    (0.13, 0.22, 0.710, 0.775, 0.25),
+    (0.22, 0.31, 0.700, 0.765, 0.25),
+    (0.45, 0.55, 0.700, 0.750, 0.25),
+    (0.72, 0.79, 0.715, 0.775, 0.25),
+    (0.92, 1.02, 0.695, 0.760, 0.25),
+]
+
+
 def dunes(picture, x, y):
-    """The grass on the dunes, whose tips go farthest, in front of clouds. The sand and the sun stay still."""
-    color = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)[..., 1] / 255.0
-    warm = picture[..., 0].astype(np.float32) - picture[..., 2]
-    dark = ramp(-picture.mean(axis=2), -95, -60)
-    grass = np.maximum(ramp(blurred(color, 0.004), 0.3, 0.45) * ramp(warm, 20, 45), dark) * ramp(y, 0.6, 0.62)
-    # How much grass is below each place: the tufts are about a tenth of the picture high.
-    tuft = 0.09 * len(y)
-    below = np.zeros_like(x)
-    for row in reversed(range(len(y) - 1)):
-        below[row] = grass[row + 1] * (below[row + 1] + 1)
-    far = ramp(below, 0, tuft) * ramp(blurred(grass, 0.006), 0.2, 0.6)
-    # Single stalks are higher than the rest, and the sky beside them goes with them.
-    stalks = np.ones((round(0.025 * len(y)), 1), np.uint8)
-    far = 0.6 * blurred(cv2.dilate(far, stalks, anchor=(0, 0)), 0.008)
+    """Clouds, and the tips of single tufts. The ridge below them stays still, because it would look as if the sand moved with it."""
+    far = np.zeros_like(x)
+    for left, right, tip, base, most in TUFTS:
+        # A stalk bends more and more toward its tip.
+        up = ramp(base - y, 0, base - tip) ** 1.3 * ramp(y, tip - 0.025, tip - 0.005)
+        aside = np.abs(2 * (x - left) / (right - left) - 1)
+        far = np.maximum(far, most * up * (1 - ramp(aside, 0.5, 1)))
+    far = blurred(far, 0.003)
     sun = np.hypot((x - 0.54) * picture.shape[1] / len(y), y - 0.55)
     sky, _, _ = clouds(picture, x, y, end=0.6, fast=1)
     sky *= ramp(sun, 0.05, 0.25)
