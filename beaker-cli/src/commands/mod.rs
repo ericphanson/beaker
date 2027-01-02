@@ -121,6 +121,9 @@ pub struct Job<'a> {
     pub has_lines: bool,
     /// Whether the detector is needed, as far as this is known before the first photo.
     needs_detector: bool,
+    /// Whether some birds have no names or no joints yet. If all have them, their models don't have to be loaded.
+    pub lacks_names: bool,
+    pub lacks_joints: bool,
     outputs: Outputs,
     /// Whether the command saves files. If so, it keeps running even after its stdout has been closed.
     pub saves: bool,
@@ -287,6 +290,13 @@ impl<'a> Job<'a> {
         }
         let is_searched = |item: &Item| item.opens && item.record.birds.is_none();
         let needs_detector = items.iter().any(is_searched);
+        let lacks = |is_missing: fn(&detector::Bird) -> bool| {
+            needs_detector
+                || (items.iter().filter(|item| item.opens))
+                    .any(|item| item.record.birds().iter().any(is_missing))
+        };
+        let lacks_names = lacks(|bird| bird.species.is_none());
+        let lacks_joints = lacks(|bird| bird.joints.is_none());
         let all = Some(items.len());
         let items = Box::new(items.into_iter());
         let job = Self::begin(items, all, photos, general, output, outputs)?;
@@ -294,6 +304,8 @@ impl<'a> Job<'a> {
             input: found.input,
             has_lines,
             needs_detector,
+            lacks_names,
+            lacks_joints,
             ..job
         })
     }
@@ -315,6 +327,8 @@ impl<'a> Job<'a> {
             input: None,
             has_lines: false,
             needs_detector: false,
+            lacks_names: true,
+            lacks_joints: true,
             outputs,
             saves: false,
             saved: AtomicUsize::new(0),

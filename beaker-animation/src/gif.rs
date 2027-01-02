@@ -1,6 +1,7 @@
 //! Animated GIFs. All frames share one palette, and each only has the pixels that changed, so that what is still does not
 //! flicker and the file stays small.
 
+use std::array;
 use std::collections::BTreeMap;
 use std::io::Write;
 
@@ -85,6 +86,39 @@ fn some_of(birds: Vec<Vec<[u8; 3]>>, pixels: usize) -> RgbaImage {
     })
 }
 
+/// For each color of the table, the position of the nearest color in the palette, which is the first one of several. It looks at
+/// 67 million pairs, so the differences of each channel are only computed once.
+fn nearest(palette: &[u8]) -> Vec<u8> {
+    const SIDE: usize = 1 << BITS;
+    const COLORS: usize = SAME as usize;
+    let differences = [0, 1, 2].map(|channel| {
+        let of_value = |k: usize| {
+            let middle = ((k as f32 + 0.5) * 256.0 / SIDE as f32) as i32;
+            array::from_fn(|at| {
+                let difference = i32::from(palette[3 * at + channel]) - middle;
+                WEIGHTS[channel] * difference * difference
+            })
+        };
+        Vec::<[i32; COLORS]>::from_iter((0..SIDE).map(of_value))
+    });
+    let [red, green, blue] = &differences;
+    let mut nearest = Vec::with_capacity(SIDE * SIDE * SIDE);
+    for (red, green) in red
+        .iter()
+        .flat_map(|red| green.iter().map(move |g| (red, g)))
+    {
+        let both: [i32; COLORS] = array::from_fn(|at| red[at] + green[at]);
+        for blue in blue {
+            let away: [i32; COLORS] =
+                array::from_fn(|at| (both[at] + blue[at]) / WEIGHTS.iter().sum::<i32>());
+            let least = away.iter().fold(i32::MAX, |least, &away| least.min(away));
+            let first = away.iter().position(|&away| away == least);
+            nearest.push(first.unwrap_or(0) as u8);
+        }
+    }
+    nearest
+}
+
 impl Colors {
     /// The palette for a few frames, and for the opaque pixels of each bird in them. The birds are small, so most colors would go
     /// to the background if only the frames counted. This way, the birds count as much as the frames.
@@ -121,15 +155,8 @@ impl Colors {
         palette.extend(plain.iter().flat_map(|(_, color)| color));
         palette.resize(3 * 256, 0);
         let plain = plain.into_iter().zip(others as u8..);
-        let side = 1_usize << BITS;
-        let middle = |k: usize| ((k as f32 + 0.5) * 256.0 / side as f32) as u8;
-        let nearest = (0..side * side * side).map(|k| {
-            let color = [k / side / side, k / side % side, k % side].map(middle);
-            let away = |at: &usize| away(&palette[3 * at..], &color);
-            (0..SAME as usize).min_by_key(away).unwrap_or(0) as u8
-        });
         Self {
-            nearest: nearest.collect(),
+            nearest: nearest(&palette),
             plain: plain.map(|((_, color), at)| (color, at)).collect(),
             palette,
         }
@@ -249,5 +276,24 @@ impl<W: Write> Film<W> {
             self.encoder.write_frame(&waiting)?;
         }
         Ok(self.encoder.into_inner()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_table_has_the_nearest_color_of_the_palette() {
+        let palette = Vec::from_iter((0..3 * 256_usize).map(|k| (k * k * 37 + k * 11) as u8));
+        let nearest = nearest(&palette);
+        let side = 1 << BITS;
+        for cell in (0..nearest.len()).step_by(101) {
+            let middle = |k: usize| (k * 256 / side + 128 / side) as u8;
+            let color = [cell / side / side, cell / side % side, cell % side].map(middle);
+            let away = |at: usize| away(&palette[3 * at..], &color);
+            let least = (0..usize::from(SAME)).map(away).min();
+            assert_eq!(Some(away(nearest[cell].into())), least, "{color:?}");
+        }
     }
 }

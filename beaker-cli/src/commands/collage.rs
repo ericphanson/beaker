@@ -84,8 +84,11 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
     // In an SVG, each bird is an object with the name of its species.
     let has_objects = args.output.is_svg() && args.print.is_none() && of_photo.is_none();
     let identifies = has_names || (has_page || has_objects) && !args.no_names;
-    let mut scissors = Scissors::new(&job, &args.search, general, cuts, identifies)?;
-    if has_page || is_scene {
+    // The birds in the background are not in the input.
+    let has_own = own.is_some();
+    let names = identifies && (has_own || job.lacks_names);
+    let mut scissors = Scissors::new(&job, &args.search, general, cuts, names)?;
+    if (has_page || is_scene) && (has_own || job.lacks_joints) {
         scissors.find_joints(general)?;
     }
 

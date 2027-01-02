@@ -75,8 +75,13 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
         true
     })?;
     job.saves = true;
-    let mut scissors = Scissors::new(&job, &args.search, general, true, !args.no_names)?;
-    scissors.find_joints(general)?;
+    // The birds in the background are not in the input.
+    let has_own = own.is_some();
+    let names = !args.no_names && (has_own || job.lacks_names);
+    let mut scissors = Scissors::new(&job, &args.search, general, true, names)?;
+    if has_own || job.lacks_joints {
+        scissors.find_joints(general)?;
+    }
     // A bird is never larger than the canvas.
     let sharp = args.layout.as_ref().map_or(scene::SHARP, |_| args.size);
     let most = sharp.into_iter().max();
