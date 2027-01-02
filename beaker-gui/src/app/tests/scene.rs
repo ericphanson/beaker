@@ -61,10 +61,14 @@ fn places(gui: &Gui) -> Vec<(usize, [f32; 2])> {
     places.collect()
 }
 
+/// The button that opens the page with all backgrounds.
+fn all_backgrounds() -> String {
+    format!("All {}", Stage::sceneries().count())
+}
+
 /// Opens the page with all backgrounds.
 pub(super) fn open_backgrounds(gui: &mut Gui) {
-    let all = format!("All {}", Stage::sceneries().count());
-    gui.get_by_label(&all).click_accesskit();
+    gui.get_by_label(&all_backgrounds()).click_accesskit();
     wait(gui);
     assert_eq!(gui.state().nav.steps(), [Step::Library(Shelf::Scenes)]);
 }
@@ -84,7 +88,7 @@ fn birds_move_through_a_scene_until_they_are_paused() {
         let mut gui = at_scene(30.0, size);
         assert_sees(&gui, &["Pause", "Shuffle", "On the move"]);
         assert!(can_save(&gui));
-        assert_sees(&gui, &["Scene: ", "Auto", "All 26"]);
+        assert_sees(&gui, &["Scene: ", "Auto", &all_backgrounds()]);
         let first = places(&gui);
         assert!(!first.is_empty());
         gui.run_steps(30);
