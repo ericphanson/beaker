@@ -387,3 +387,18 @@ impl World {
         text
     }
 }
+
+impl World {
+    /// Count the landings from which this bird could reach a meal now.
+    /// Use the same clearances, diets and nest tests as the bird's map.
+    pub(crate) fn comfort(&self, j: usize, cast: &[Trait]) -> (usize, Option<&'static str>, bool) {
+        let map = self.prospects(j, cast);
+        let mut meals = map
+            .iter()
+            .filter(|p| p.flags & SEAT != 0)
+            .filter_map(|p| p.feeds);
+        let meal = meals.next();
+        let routes = usize::from(meal.is_some()) + meals.count();
+        (routes, meal, map.iter().any(|p| p.flags & NEST != 0))
+    }
+}
