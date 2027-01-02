@@ -205,7 +205,11 @@ struct Spot {
 
 /// What a scene keeps, so that [`fill`] can go on from there.
 #[derive(Debug, Clone)]
-pub(super) struct Plan(Planner);
+pub(super) struct Plan {
+    now: Planner,
+    /// Changing sizes starts from the same places each time, even if a larger bird had to move.
+    original: Option<std::sync::Arc<Planner>>,
+}
 
 /// What has been decided about a scene.
 #[derive(Debug, Clone)]
@@ -330,7 +334,7 @@ pub(super) fn plan(
     left_out: &[(usize, Reason)],
 ) -> Scene {
     let mut scene = on_plants(birds, skins, choice, stage, left_out);
-    if let Some(Plan(planner)) = &mut scene.plan {
+    if let Some(Plan { now: planner, .. }) = &mut scene.plan {
         planner.asked = Asked::all(birds, skins, choice, &planner.keys);
         // Without the stage that beaker has chosen
         planner.choice = choice.clone();
@@ -522,7 +526,10 @@ impl Planner {
         suiting: Vec<Scenery>,
         mut left_out: Vec<(usize, Reason)>,
     ) -> Scene {
-        let plan = Plan(self.clone());
+        let plan = Plan {
+            now: self.clone(),
+            original: None,
+        };
         left_out.sort_unstable_by_key(|(bird, _)| *bird);
         // What is drawn from here on is on the canvas.
         let camera = Camera::new(1.0 / self.pixel);
@@ -1412,6 +1419,7 @@ impl Planner {
             verb: why.verb,
             flaw: player.flaw.as_ref().map(|why| why.known.clone()),
             reasons,
+            why_size: player.why_size.clone(),
             body: Body {
                 size: player.size,
                 view: player.view,

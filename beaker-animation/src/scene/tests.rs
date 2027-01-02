@@ -1984,6 +1984,48 @@ fn birds_in_a_place_have_their_true_size() {
 }
 
 #[test]
+fn changing_sizes_in_a_scene_keeps_the_birds_and_their_routes() {
+    let (birds, skins) = groups_of(&[(CRANE, &[OnGround; 2]), (SPARROW, &[OnGround; 2])]);
+    let mut choice = Choice {
+        sizes: Sizes::Equal,
+        ..choice(3, Plot::Rest)
+    };
+    let first = Scene::new(&birds, &skins, &choice);
+    let sizes = |scene: &Scene| {
+        BTreeMap::from_iter(scene.actors.iter().map(|one| (one.bird, one.body.size)))
+    };
+    let mut scene = first.clone();
+    for mode in Sizes::ALL {
+        choice.sizes = mode;
+        scene = scene.fill(&birds, &skins, &choice);
+        assert_eq!(
+            sizes(&scene),
+            sizes(&Scene::new(&birds, &skins, &choice)),
+            "{mode:?}"
+        );
+    }
+    choice.sizes = Sizes::Equal;
+    let back = scene.fill(&birds, &skins, &choice);
+    let picture = |scene: &Scene| format!("{:?}", scene.at(0.0, &skins));
+    assert_eq!(picture(&first), picture(&back));
+}
+
+#[test]
+fn changing_sizes_leaves_individually_sized_birds_alone() {
+    let (birds, skins) = groups_of(&[(CRANE, &[OnGround; 2]), (SPARROW, &[OnGround; 2])]);
+    let mut choice = choice(3, Plot::Rest);
+    choice.places.entry(0).or_default().scale = Some(0.8);
+    choice.places.entry(2).or_default().height = Some(0.1);
+    let first = Scene::new(&birds, &skins, &choice);
+    choice.sizes = Sizes::True;
+    let after = first.fill(&birds, &skins, &choice);
+    for bird in choice.places.keys() {
+        let size = first.largest(*bird).unwrap();
+        assert_eq!(after.largest(*bird), Some(size));
+    }
+}
+
+#[test]
 fn species_are_equally_large_or_differ_as_in_nature() {
     let (birds, skins) = groups_of(&[(CRANE, &[OnGround; 2]), (SPARROW, &[OnGround; 2])]);
     let nature = CRANE.size(false) / SPARROW.size(false);

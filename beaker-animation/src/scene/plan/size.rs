@@ -1,8 +1,8 @@
 //! The third step: how large birds are, compared with each other and with the picture.
 
-use beaker_collage::geometry::{median, Point};
+use beaker_collage::geometry::{median, Point, Rect};
 use beaker_collage::reason::{Reason, Source};
-use beaker_collage::Sizes;
+use beaker_collage::{Bird, Sizes};
 
 use super::real::Larger;
 use super::{
@@ -10,6 +10,9 @@ use super::{
     SPECK, WIDEST,
 };
 use crate::scene::habit::Role;
+use crate::scene::route::Route;
+use crate::scene::Choice;
+use crate::Skin;
 
 /// What the sizes of all birds depend on. Those that come later are measured in the same way.
 #[derive(Debug, Clone, Default)]
@@ -258,5 +261,126 @@ impl Player<'_> {
     fn root(&self) -> Option<f32> {
         let size = self.habit.size(self.role == Role::Fly);
         size.map(f32::sqrt)
+    }
+}
+
+impl Planner {
+    /// Measures the birds already in the scene together, without choosing another cast or new routes.
+    pub fn resize(&mut self, birds: &[Bird], skins: &[Skin], choice: &Choice) {
+        self.choice.sizes = choice.sizes;
+        let mut actors = std::mem::take(&mut self.actors);
+        let tracks = std::mem::take(&mut self.tracks);
+        let mut players = Vec::from_iter(actors.iter().map(|actor| {
+            let k = actor.bird;
+            let mut player = Player::new(
+                k,
+                &birds[k],
+                &skins[k],
+                actor.key,
+                choice,
+                Some(&self.stage),
+            );
+            self.fix(&mut player);
+            player.role = actor.role;
+            player
+        }));
+        players.sort_by_key(|player| player.key);
+
+        // At the start of a scene the perches in the picture are still empty and there are no wires.
+        let places = self.in_picture().to_vec();
+        let perches = std::mem::take(&mut self.perches);
+        let unused = std::mem::replace(&mut self.places, places);
+        let (times, mut why) = self.measure(&mut players);
+        why.extend(self.share(&mut players, times));
+        // The first reason explains the choice of stage.
+        self.reasons.truncate(1);
+        self.reasons.extend(why);
+        let sit = players
+            .iter()
+            .filter(|one| one.role == Role::Perch && !one.is_placed());
+        let sit = Vec::from_iter(sit);
+        self.smaller = 1.0;
+        self.perch(&sit, sit.len() < players.len());
+        let sitting = std::mem::take(&mut self.actors);
+        self.perches = perches;
+        self.places = unused;
+        self.tracks.clear();
+
+        let mut grew = Vec::new();
+        for (k, actor) in actors.iter_mut().enumerate() {
+            let player = players.iter().find(|one| one.bird == actor.bird).unwrap();
+            let chosen = player
+                .place
+                .is_some_and(|place| place.height.is_some() || place.scale.is_some());
+            if !chosen {
+                let on_perch = sitting.iter().find(|one| one.bird == actor.bird);
+                let size = on_perch.map_or(player.size, |one| one.body.size);
+                if size > actor.body.size && !player.is_placed() {
+                    grew.push((k, player));
+                }
+                actor.body.size = size;
+                actor.script.size = size;
+                if let Some((old, new)) = actor.why_size.as_mut().zip(player.why_size.as_ref()) {
+                    if let Some(reason) = actor.reasons.iter_mut().find(|why| *why == old) {
+                        reason.clone_from(new);
+                    }
+                    old.clone_from(new);
+                }
+            }
+            self.tracks.push(self.track(actor, player));
+        }
+        self.actors = actors;
+        for (k, player) in grew {
+            self.make_space(k, player, &tracks[k]);
+        }
+    }
+
+    /// Keep a larger bird inside the picture. On a shared perch, look for the closest gap.
+    fn make_space(&mut self, k: usize, player: &Player, before: &super::Track) {
+        let bounds = |track: &super::Track| {
+            Rect::around(track.iter().flatten().flat_map(|spot| spot.area.corners()))
+        };
+        let area = bounds(&self.tracks[k]);
+        let by = area.back_into(self.canvas, &bounds(before));
+        let actor = &self.actors[k];
+        let mut route = actor.script.route.clone();
+        match &mut route {
+            Route::Sit(sit) if actor.perch.is_some() => {
+                let perch = &self.perches[actor.perch.unwrap()];
+                let others = self
+                    .actors
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, other)| *i != k && other.perch == actor.perch);
+                let neighbors = others.map(|(i, _)| bounds(&self.tracks[i]));
+                let neighbors =
+                    neighbors.filter(|other| other.top < area.bottom && area.top < other.bottom);
+                let gaps = Vec::from_iter(
+                    neighbors.map(|other| (other.left - area.right, other.right - area.left)),
+                );
+                let fits = |dx: f32| gaps.iter().all(|(left, right)| dx <= *left || dx >= *right);
+                if by == Point::default() && fits(0.0) {
+                    return;
+                }
+                let near = perch.nearest(sit.at);
+                let offset = sit.at - perch.at(near);
+                let moves = gaps.iter().flat_map(|(left, right)| [*left, *right]);
+                let moves = [by.x].into_iter().chain(moves).filter(|dx| {
+                    fits(*dx) && area.left + dx >= 0.0 && area.right + dx <= self.canvas.x
+                });
+                let dx = moves
+                    .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+                    .unwrap_or(by.x);
+                let along = perch.nearest(sit.at + Point::new(dx, by.y) - offset);
+                sit.at = perch.at(along) + offset;
+            }
+            Route::Ground(ground) => ground.from.x += by.x,
+            Route::Float(float) => float.at.x += by.x,
+            Route::Circle(circle) => circle.center += by,
+            Route::Hover(hover) => hover.at += by,
+            _ => return,
+        }
+        self.actors[k].script.route = route;
+        self.tracks[k] = self.track(&self.actors[k], player);
     }
 }

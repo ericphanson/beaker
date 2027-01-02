@@ -116,6 +116,28 @@ pub(in crate::scene) fn fill(
     let was_wanted = old.wanted();
     let keys = distinct(&choice.keys, birds.len());
     let asked = Asked::all(birds, skins, choice, &keys);
+    let sizes = std::mem::replace(&mut old.choice.sizes, choice.sizes);
+    if old.choice == *choice && old.asked == asked && old.keys == keys {
+        let mut original = before.plan.as_ref().and_then(|plan| plan.original.clone());
+        if sizes != choice.sizes {
+            old.choice.sizes = sizes;
+            let first = original.get_or_insert_with(|| old.clone().into());
+            old = (**first).clone();
+            if old.choice.sizes != choice.sizes {
+                old.resize(birds, skins, choice);
+            }
+        }
+        let mut scene = old.scene(
+            before.wind.clone(),
+            before.suiting.clone(),
+            before.left_out.clone(),
+        );
+        if let Some(plan) = &mut scene.plan {
+            plan.original = original;
+        }
+        return scene;
+    }
+    old.choice.sizes = sizes;
     let moves_otherwise = old.recall(&asked);
     let takes_as_long = choice.lively == old.choice.lively && choice.seconds == old.choice.seconds;
     if !takes_as_long {
@@ -275,6 +297,9 @@ pub(in crate::scene) fn fill(
         true => before.wind.clone().with(choice.wind),
         false => planner.wind(),
     };
+    if choice.sizes != old.choice.sizes {
+        planner.resize(birds, skins, choice);
+    }
     planner.scene(wind, suiting, left_out.into_iter().collect())
 }
 
@@ -306,7 +331,7 @@ pub(in crate::scene) fn rearrange(
         ..choice.clone()
     };
     let mut scene = super::plan(birds, skins, &most, stage, &left_out);
-    if let Some(Plan(planner)) = &mut scene.plan {
+    if let Some(Plan { now: planner, .. }) = &mut scene.plan {
         planner.choice = choice.clone();
     }
     scene
@@ -319,14 +344,14 @@ impl Scene {
     }
 
     fn plan_for(&self, choice: &Choice) -> Option<&Planner> {
-        let Plan(planner) = self.plan.as_ref()?;
+        let planner = &self.plan.as_ref()?.now;
         (planner.has_begun() && planner.suits(choice)).then_some(planner)
     }
 
     /// The stage of this scene if nobody asks for another one. So birds that have come later don't bring another one when somebody
     /// turns a phone.
     fn stage_for(&self, choice: &Choice) -> Option<&Stage> {
-        let Plan(planner) = self.plan.as_ref()?;
+        let planner = &self.plan.as_ref()?.now;
         let what = |choice: &Choice| (choice.stage.clone(), choice.seed, choice.plants.clone());
         let is_same = what(choice) == what(&planner.choice);
         (planner.has_begun() && is_same).then_some(&self.stage)
@@ -335,11 +360,11 @@ impl Scene {
     /// Whether it is the same place, where most birds that are in both scenes have the same places.
     pub fn has_places_of(&self, other: &Self) -> bool {
         let start = |scene: &Self, key: u32| {
-            let Plan(Planner { keys, actors, .. }) = scene.plan.as_ref()?;
+            let Planner { keys, actors, .. } = &scene.plan.as_ref()?.now;
             let actor = actors.iter().find(|actor| keys[actor.bird] == key)?;
             Some(actor.script.route.start())
         };
-        let both = self.plan.iter().flat_map(|Plan(planner)| &planner.keys);
+        let both = self.plan.iter().flat_map(|plan| &plan.now.keys);
         let both = both.filter_map(|key| Some((start(self, *key)?, start(other, *key)?)));
         let (same, others): (Vec<_>, Vec<_>) =
             both.partition(|(one, other)| (*one - *other).length() < 1e-3);

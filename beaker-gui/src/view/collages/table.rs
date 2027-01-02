@@ -266,7 +266,6 @@ mod tests {
 
     use super::*;
     use crate::collage::animation::Pace;
-    use crate::collage::Choice;
 
     /// Every design, still, in motion and printed, with and without what a place can have.
     fn pieces() -> Vec<(Kind, Recipe, bool)> {
@@ -300,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn every_knob_is_in_one_tab_and_changes_the_pieces_that_have_it() {
+    fn every_knob_is_in_one_tab_and_has_a_piece() {
         let pieces = pieces();
         let mut seen = BTreeSet::new();
         for setting in SETTINGS {
@@ -308,32 +307,8 @@ mod tests {
                 continue;
             };
             assert!(seen.insert(knob), "{knob:?} is there twice");
-            let has_it = |one: &&(Kind, Recipe, bool)| setting.has_effect(&piece(one));
-            let mut all = pieces.iter().filter(has_it).peekable();
-            assert!(all.peek().is_some(), "{knob:?} is for no piece");
-            for (kind, recipe, _) in all {
-                // The piece belongs to one photo, and not to the recipe.
-                if matches!(knob, Knob::Piece | Knob::Angle) {
-                    continue;
-                }
-                let made = |value: f32| {
-                    let mut choice = Choice {
-                        recipe: recipe.clone(),
-                        ..Choice::default()
-                    };
-                    choice.recipe.turn(knob, *kind, Some(value));
-                    let seats = [0, 1, 2, 3].map(|bird| (bird, bird));
-                    let plan = choice.plan(*kind, &seats, [3000, 2000]);
-                    (
-                        plan,
-                        choice.recipe.motion(*kind),
-                        choice.recipe.sizes(*kind),
-                    )
-                };
-                let [least, most, _] = knob.range(*kind);
-                let differ = made(least) != made(most);
-                assert!(differ, "{knob:?} changes nothing in {kind:?}");
-            }
+            let has_it = |one: &(Kind, Recipe, bool)| setting.has_effect(&piece(one));
+            assert!(pieces.iter().any(has_it), "{knob:?} is for no piece");
         }
         // The others are chosen from pictures.
         let pictures = Kind::ALL.iter().filter_map(|kind| kind.sorts());

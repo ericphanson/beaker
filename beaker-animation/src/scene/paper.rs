@@ -156,6 +156,7 @@ impl Scene {
                 verb: "Stays",
                 flaw: None,
                 reasons,
+                why_size: None,
                 script: Script {
                     long,
                     size,

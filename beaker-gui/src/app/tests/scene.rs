@@ -92,6 +92,38 @@ fn birds_move_through_a_scene_until_they_are_paused() {
 }
 
 #[test]
+fn knobs_change_the_scene_already_on_the_phone() {
+    use crate::collage::{Knob, Recipe};
+    use crate::view::collages::knobs;
+
+    let mut gui = at_scene(10.0, PHONE);
+    click(&mut gui, "Pause");
+    let recipe = Recipe::default();
+    let kind = Kind::Scene;
+    for knob in knobs().filter(|knob| recipe.turns(*knob, kind)) {
+        let place = match knob {
+            Knob::Light => Stage::sceneries()
+                .find(|one| Stage::of(*one).light.is_some_and(|light| !light.is_none())),
+            _ => Some(Scenery::Grasses),
+        };
+        let [least, most, _] = knob.range(kind);
+        let mut show = |value| {
+            gui.state_mut().views.collages.set(|recipe| {
+                recipe.motion.scenery = place;
+                recipe.turn(knob, kind, Some(value));
+            });
+            settle(&mut gui);
+            // The light changes the textures of the birds, everything else changes the mesh.
+            (
+                beaker_animation::scene::frame::write(&layers(&gui)),
+                (knob == Knob::Light).then(|| painted(&gui)),
+            )
+        };
+        assert!(show(least) != show(most), "{knob:?} changes nothing");
+    }
+}
+
+#[test]
 fn grasses_move_in_the_wind() {
     let mut gui = at_scene(30.0, [1280.0, 800.0]);
     let stage = |gui: &Gui| {

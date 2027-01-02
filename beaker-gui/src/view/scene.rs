@@ -1333,18 +1333,42 @@ impl Collages {
                 false => set.layers.clear(),
             }
         }
+        // The same mesh can grow around the feet instead of fading into a second copy.
+        let share = self.scenes.share;
+        let share = share * share * (3.0 - 2.0 * share);
+        let mut grows = false;
+        if let Some((before, shown)) = self.scenes.before.as_ref().zip(self.scenes.shown.as_mut()) {
+            if let Some((old, new)) = before.of.scene().zip(shown.of.scene()) {
+                grows = self.scenes.keeps_places
+                    && old.sizes != new.sizes
+                    && old.birds == new.birds
+                    && old.fixes == new.fixes
+                    && before.layers.len() == shown.layers.len()
+                    && before
+                        .layers
+                        .iter()
+                        .zip(&shown.layers)
+                        .all(|(a, b)| a.look == b.look);
+                if grows {
+                    shown.layers = beaker_animation::scene::frame::between(
+                        &before.layers,
+                        &shown.layers,
+                        share,
+                    );
+                }
+            }
+        }
         let painter = ui
             .painter()
             .with_clip_rect(canvas.intersect(ui.clip_rect()));
         let Scenes {
             before,
-            share,
             keeps_places,
             ..
         } = &self.scenes;
         let photo = self.choice.background;
         let shown = self.scenes.before(photo);
-        let before = before.as_ref().filter(|set| set.is_before(photo));
+        let before = before.as_ref().filter(|set| !grows && set.is_before(photo));
         if self.keeps_collage() {
             let scenes = &self.scenes;
             let bend = |bird, texture, area: [f32; 4], on_screen: &dyn Fn(Point) -> Pos2| {
@@ -1352,11 +1376,11 @@ impl Collages {
             };
             let birds = &self.cast.birds;
             self.stage.paint_last(ui, canvas, birds, &bend);
-        } else if *share < 1.0 || shown.is_none_or(|set| set.behind.is_none()) {
+        } else if share < 1.0 || shown.is_none_or(|set| set.behind.is_none()) {
             painter.rect_filled(canvas, 0.0, paper());
             self.paint_background(ui, cx, canvas);
         }
-        let share = share * share * (3.0 - 2.0 * share);
+        let share = if grows { 1.0 } else { share };
         let blends = before.is_some() && *keeps_places;
         let (goes, comes) = match blends {
             true => (Part::Goes(1.0 - share), Part::Comes(share)),

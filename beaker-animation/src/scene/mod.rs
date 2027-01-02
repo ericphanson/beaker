@@ -89,6 +89,7 @@ pub struct Actor {
     pub flaw: Option<String>,
     /// Why it does that, and why it is where it is, the most important reason first. The first one is that of the role.
     pub reasons: Vec<Reason>,
+    why_size: Option<Reason>,
     /// What it does when, and what it looks like then.
     script: Script,
     body: Body,
@@ -256,7 +257,7 @@ pub enum Plot {
 }
 
 /// What can be chosen about a scene.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Choice {
     /// `None` is the picture of beaker that suits the birds best.
     pub stage: Option<Stage>,
