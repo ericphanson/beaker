@@ -11,7 +11,7 @@ use beaker_collage::traits::Traits;
 use beaker_collage::{Bird, Perch, Scenery};
 use serde::{Deserialize, Serialize};
 
-use super::Light;
+use super::{Light, Tones};
 use crate::reason::{capitalized, number, Reason, Source};
 
 /// A picture in which birds can move. Heights are fractions of the height of the upright picture from the top, and widths are
@@ -62,6 +62,10 @@ pub struct Stage {
     /// Something behind which birds can stand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<Cover>,
+    /// The lightness of each part of somebody's own photo. Without it, birds can be in places where they are hard to see. Empty for our
+    /// own backgrounds, because [`Tones`] has a table for them.
+    #[serde(default, skip_serializing_if = "Tones::is_empty")]
+    pub tones: Tones,
 }
 
 /// Something in a picture that hides the feet of birds behind it.
@@ -215,6 +219,7 @@ impl Stage {
             habitats: Vec::new(),
             birds: Vec::new(),
             traits: Vec::new(),
+            tones: Tones::default(),
             ..self.clone()
         }
     }

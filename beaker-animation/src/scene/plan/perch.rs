@@ -285,13 +285,16 @@ impl Planner {
                 turns,
                 near: 1.0,
             });
-            self.add(&[&own], true, why.of(&own), |_, _| vec![route.clone()]);
+            self.add_there(&own, why.of(&own), &route);
             self.smaller = self.smaller.min(less);
         }
     }
 
-    /// Gives birds that sit their places. If others sit there already, they keep theirs.
+    /// Gives birds that sit their places. If others sit there already, they keep theirs. Otherwise, it is the best of some random
+    /// arrangements, in which the birds are easy to see and don't cover those that are in the picture.
     pub fn perch(&mut self, players: &[&Player], has_others: bool) {
+        /// So many arrangements are compared, unless one of them is perfect.
+        const TRIES: usize = 40;
         if players.is_empty() {
             return;
         }
@@ -301,6 +304,35 @@ impl Planner {
             }
             return;
         }
+        let sit = |players: &[&Player]| -> (f32, Self) {
+            let mut planner = self.clone();
+            planner.sit(players, has_others);
+            let new = &planner.tracks[self.tracks.len()..];
+            let cost = new.iter().map(|track| self.cost(track, true)).sum();
+            (cost, planner)
+        };
+        let (mut least, mut best) = sit(players);
+        let (count, size) = (best.tracks.len(), 0.999 * best.smaller);
+        for k in 1..TRIES {
+            if least == 0.0 {
+                break;
+            }
+            let others = players.iter().map(|player| Player {
+                own: player.own.again(k),
+                ..(*player).clone()
+            });
+            let others = Vec::from_iter(others);
+            let (cost, planner) = sit(&Vec::from_iter(&others));
+            // Nobody is left out or drawn smaller for a better place.
+            if cost < least && planner.tracks.len() >= count && planner.smaller >= size {
+                (least, best) = (cost, planner);
+            }
+        }
+        *self = best;
+    }
+
+    /// One random arrangement of the birds that sit.
+    fn sit(&mut self, players: &[&Player], has_others: bool) {
         if self.plants.is_empty() {
             let rows = self.rows(players, has_others);
             self.places.clear();
@@ -729,7 +761,7 @@ impl Planner {
             let aside = if is_empty { 8.0 } else { 1.0 };
             for k in 0..ROWS {
                 let along = self.row(groups, gaps, perch, [less, aside], k);
-                let wrong = self.wrong(groups, perch, &along);
+                let wrong = self.wrong(groups, perch, &along, less);
                 if best.as_ref().is_none_or(|(least, _)| wrong < *least) {
                     best = Some((wrong, along));
                 }
@@ -772,9 +804,7 @@ impl Planner {
                 };
                 let turns = turns.next().unwrap_or_default();
                 let (own, route) = self.sits(&own, perch, place, turns);
-                self.add(&[&own], true, why.clone().of(&own), |_, _| {
-                    vec![route.clone()]
-                });
+                self.add_there(&own, why.clone().of(&own), &route);
             }
         }
     }
@@ -943,7 +973,7 @@ impl Planner {
     }
 
     /// How many birds are on the wrong side, or in front of or behind a bird that is in the picture already.
-    fn wrong(&self, groups: &[Vec<Seat>], perch: &Perch, along: &[f32]) -> usize {
+    fn wrong(&self, groups: &[Vec<Seat>], perch: &Perch, along: &[f32], less: f32) -> usize {
         let seats = groups.iter().flatten().zip(along);
         let ruler = self.ruler(perch);
         let wrong = seats.map(|(seat, along)| {
@@ -955,8 +985,12 @@ impl Planner {
             let near = seat.player.near_or(ruler.near(along));
             let [left, right] = seat.reach.map(|reach| reach * near);
             let [left, right] = [at.x - left, at.x + right];
+            let size = near * less * seat.player.size;
+            let (base, bounds) = (seat.player.base().y, seat.player.bounds);
+            let top = at.y - size * (base - bounds.top);
+            let bottom = at.y + size * (bounds.bottom - base);
             let meets = self.own.iter().any(|own| {
-                own.left < right && left < own.right && own.top < at.y && at.y < own.bottom + 2.0
+                own.left < right && left < own.right && own.top < bottom && top < own.bottom
             });
             usize::from(is_wrong) + usize::from(meets)
         });

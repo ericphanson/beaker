@@ -25,6 +25,7 @@ mod stage;
 mod still;
 mod surfaces;
 mod text;
+mod tones;
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -46,6 +47,7 @@ pub use reel::{Made, Reel};
 pub use stage::{Needs, Stage};
 pub use still::canvas;
 pub use surfaces::CELLS;
+pub use tones::Tones;
 
 use crate::draw::FINER;
 use crate::gif::step;

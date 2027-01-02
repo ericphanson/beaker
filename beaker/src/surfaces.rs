@@ -3,9 +3,10 @@
 //! an add-on for the detector's file (`tools/add_on.py`).
 
 use anyhow::{ensure, Context, Result};
+use beaker_animation::scene::Tones;
 
 use crate::detector::{MEAN, SD};
-use crate::input::image_input;
+use crate::input::{shrunk, values};
 use crate::photo::Photo;
 use crate::session::Model;
 
@@ -43,6 +44,7 @@ impl Finder {
     }
 
     /// The chances of sky, water, ground and something else, each for 40 rows of 40 cells from the top left corner of the photo.
+    /// They are followed by the [`Tones::values`] of the photo, as [`Stage::of_photo`](beaker_animation::scene::Stage::of_photo) expects.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn find(&self, photo: &Photo) -> Result<Vec<f32>> {
         crate::ask::now(self.find_async(photo))
@@ -50,7 +52,9 @@ impl Finder {
 
     /// `find` for a browser, where running a model does not block.
     pub async fn find_async(&self, photo: &Photo) -> Result<Vec<f32>> {
-        let input = image_input(&photo.pixels, None, self.size, MEAN, SD)?;
+        let (height, width) = self.size;
+        let small = shrunk(&photo.pixels, width as u32, height as u32)?;
+        let input = values(&small, MEAN, SD);
         let outputs = self.model.ask(input, None).await?;
         let surfaces = &outputs[0];
         ensure!(
@@ -58,6 +62,8 @@ impl Finder {
             "the model finds other surfaces: {:?}",
             surfaces.shape()
         );
-        Ok(surfaces.iter().copied().collect())
+        let tones = Tones::of(&small);
+        let tones = tones.values().map(f32::from);
+        Ok(surfaces.iter().copied().chain(tones).collect())
     }
 }

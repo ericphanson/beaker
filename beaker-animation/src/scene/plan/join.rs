@@ -119,7 +119,7 @@ impl Planner {
             sit.at = at;
         }
         let why = self.why_sits(&self.perches, place.perch).of(&own);
-        self.add(&[&own], true, why, |_, _| vec![route.clone()]);
+        self.add_there(&own, why, &route);
     }
 
     /// Places on all perches where this bird covers nobody, or is as far inside as it has to be if it `covers` somebody.

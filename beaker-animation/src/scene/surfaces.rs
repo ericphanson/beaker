@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use super::Stage;
+use super::{Stage, Tones};
 
 /// The model looks at so many cells from the left to the right, and from the top to the bottom.
 pub const CELLS: usize = 40;
@@ -166,14 +166,16 @@ impl Stage {
             traits: Vec::new(),
             cover: None,
             perches: Vec::new(),
+            tones: Tones::default(),
         }
     }
 
     /// The stage in a photo. The model gives the chances of sky, water, ground and something else, each for [`CELLS`] rows of as
-    /// many cells. The birds are those in the photo, as in [`Stage::birds`]. What is unsure is neither water nor ground, so a
-    /// good photo can have none of them, and people have to be able to add them.
+    /// many cells. They can be followed by the [`Tones::values`] of the photo. The birds are those in the photo, as in
+    /// [`Stage::birds`]. What is unsure is neither water nor ground, so a good photo can have none of them, and people have to be able
+    /// to add them.
     pub fn of_photo(chances: &[f32], ratio: f32, birds: Vec<[f32; 4]>) -> Self {
-        assert_eq!(chances.len(), KINDS.len() * CELLS * CELLS);
+        let (chances, tones) = chances.split_at(KINDS.len() * CELLS * CELLS);
         let mut map = Map::new(chances, &birds);
         let horizon = map.horizon();
         // Ground above the horizon is the slope of a hill, on which nothing would seem to stand.
@@ -228,6 +230,7 @@ impl Stage {
             traits: Vec::new(),
             cover: None,
             perches: Vec::new(),
+            tones: Tones::from_values(tones.iter().map(|value| *value as u8)),
         }
     }
 }

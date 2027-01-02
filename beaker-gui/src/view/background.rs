@@ -192,11 +192,15 @@ impl Collages {
     pub(super) fn stage_behind(&self, collection: &Collection) -> Option<Stage> {
         let survey = self.survey(collection)?;
         let by_hand = |bands: Bands| bands.stage(survey.ratio, survey.birds.clone());
+        let found = answer(&self.backgrounds.found, &survey);
         if let Some(bands) = self.choice.bands.get(&self.choice.background?) {
-            return Some(by_hand(*bands));
+            let mut stage = by_hand(*bands);
+            if let Some(Ok(found)) = found {
+                stage.tones = found.tones.clone();
+            }
+            return Some(stage);
         }
-        let found = answer(&self.backgrounds.found, &survey)?;
-        Some(found.clone().unwrap_or_else(|_| by_hand(Bands::default())))
+        Some(found?.clone().unwrap_or_else(|_| by_hand(Bands::default())))
     }
 
     /// The bands of this stage.

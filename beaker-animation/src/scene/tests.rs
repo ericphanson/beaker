@@ -2166,6 +2166,47 @@ fn birds_on_a_wire_are_as_large_as_those_on_the_ground() {
     }
 }
 
+/// One half of the picture is as dark as the birds, and the other half is light.
+#[test]
+fn birds_are_where_one_can_see_them() {
+    const DARK: u8 = 40;
+    for (number, pose) in (0..).zip([InVegetation, OnGround, InWater]) {
+        let (mut birds, skins) = birds(&[pose]);
+        birds[0].color = [f32::from(DARK); 3];
+        for (seed, is_left) in (0..8).map(|k| (10 * number + k / 2, k % 2 == 0)) {
+            let value = |k: usize| match k % 2 {
+                0 if (k / 2 % 20 < 10) == is_left => DARK,
+                0 => 200,
+                _ => 10,
+            };
+            let choice = Choice {
+                stage: Some(Stage {
+                    tones: Tones::from_values((0..800).map(value)),
+                    ..Stage::by_hand(Some(0.5), Some([0.6, 0.9]), Some([0.6, 0.9]), 1.5, vec![])
+                }),
+                ..choice(seed, Plot::Rest)
+            };
+            let empty = Choice {
+                coming: vec![0],
+                ..choice.clone()
+            };
+            let comes_later = Scene::new(&birds, &skins, &empty).fill(&birds, &skins, &choice);
+            for scene in [Scene::new(&birds, &skins, &choice), comes_later] {
+                let (middle, area) = (420.0, areas(&scene, &birds, &skins, 0.0)[0]);
+                let light = if is_left {
+                    area.right - middle
+                } else {
+                    middle - area.left
+                };
+                assert!(
+                    light > 0.0,
+                    "{pose:?} is in front of the dark half: {area:?}"
+                );
+            }
+        }
+    }
+}
+
 /// The middle of the way of a bird that flies, on the canvas.
 fn middle_of(scene: &Scene, actor: &Actor) -> Point {
     let middle = actor.script.route.middle();

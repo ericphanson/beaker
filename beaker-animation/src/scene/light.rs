@@ -39,6 +39,15 @@ impl Light {
         }
     }
 
+    /// How this color looks in the light.
+    pub(super) fn on(self, color: [f32; 3]) -> [f32; 3] {
+        let haze = self.haze.clamp(0.0, 1.0);
+        std::array::from_fn(|k| {
+            let value = (color[k] * self.gain.max(0.0)).min(255.0);
+            value * (1.0 - haze) + f32::from(self.air[k]) * haze
+        })
+    }
+
     /// Whether birds look as in their photos.
     pub fn is_none(self) -> bool {
         self.gain == 1.0 && self.haze == 0.0
@@ -49,17 +58,11 @@ impl Light {
         if self.is_none() {
             return;
         }
-        let haze = self.haze.clamp(0.0, 1.0);
-        let seen = |value: usize, air: u8| {
-            let value = (value as f32 * self.gain.max(0.0)).min(255.0);
-            (value * (1.0 - haze) + f32::from(air) * haze).round() as u8
-        };
-        let tables = self
-            .air
-            .map(|air| -> [u8; 256] { std::array::from_fn(|value| seen(value, air)) });
+        let table: [[u8; 3]; 256] =
+            std::array::from_fn(|value| self.on([value as f32; 3]).map(|seen| seen.round() as u8));
         for pixel in picture.pixels_mut() {
-            for (value, table) in pixel.0.iter_mut().zip(&tables) {
-                *value = table[usize::from(*value)];
+            for (k, value) in pixel.0[..3].iter_mut().enumerate() {
+                *value = table[usize::from(*value)][k];
             }
         }
     }

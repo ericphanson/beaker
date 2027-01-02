@@ -29,6 +29,7 @@ use super::route::{
 };
 use super::script::{Script, Trip};
 use super::stage::{name_of, Cover, Needs, Stage};
+use super::tones::{lightness, Tones};
 use super::{Actor, Choice, Deed, Does, Plant, Plot, Scene, Where, Zones, IN_FRONT};
 use crate::dice::{distinct, For, Own};
 use crate::idle::{deal, Can, Idle, Member, Notices, Stand};
@@ -192,6 +193,8 @@ struct Spot {
     depth: f32,
     /// The bird goes its own way.
     is_free: bool,
+    /// See [`Planner::faint`].
+    faint: f32,
 }
 
 /// What a scene keeps, so that [`fill`] can go on from there.
@@ -208,6 +211,7 @@ struct Planner {
     /// Why this is the stage, and what is true of all birds.
     reasons: Vec<Reason>,
     stage: Stage,
+    tones: Tones,
     /// The part of its picture that is on the canvas.
     part: Rect,
     /// The lower right corner of the canvas.
@@ -1756,8 +1760,10 @@ impl Planner {
                 let (at, reach) = (shown.to_canvas(head.middle), head.radius * shown.size);
                 Rect::around([at]).grown(reach)
             });
+            let area = shown.bounds(half, middle);
             Some(Spot {
-                area: shown.bounds(half, middle),
+                faint: self.faint(player, &area),
+                area,
                 head,
                 depth: if is_in_front { IN_FRONT } else { shown.depth },
                 is_free: actor.way == Way::Wander,
@@ -1789,6 +1795,34 @@ impl Planner {
         self.long * best.0 as f32 / MOMENTS as f32
     }
 
+    /// How hard it is to see a bird in this place, from 0 to 1. Small birds need more contrast than large ones, and so do birds in front
+    /// of a cluttered background, such as leaves and twigs.
+    fn faint(&self, player: &Player, area: &Rect) -> f32 {
+        /// The contrast is the difference in lightness, divided by the standard deviation around the bird plus this much.
+        const PLAIN: f32 = 15.0;
+        /// A bird is easy to see if its contrast, times its size as a fraction of the shorter side of the canvas, is at least this.
+        const EASY: f32 = 0.1;
+        let size = area.size();
+        let around = area.grown(0.25 * size.y);
+        let part = &self.part;
+        let x = |x: f32| part.left + x / self.canvas.x * part.size().x;
+        let y = |y: f32| part.top + y / self.canvas.y * part.size().y;
+        let around = Rect {
+            left: x(around.left),
+            top: y(around.top),
+            right: x(around.right),
+            bottom: y(around.bottom),
+        };
+        let Some([behind, spread]) = self.tones.around(&around) else {
+            return 0.0;
+        };
+        let light = self.stage.light.unwrap_or_default().part(self.choice.light);
+        let own = lightness(light.on(player.photo.color));
+        let size = (size.x * size.y).sqrt() / self.canvas.x.min(self.canvas.y);
+        let seen = size * (own - behind).abs() / (PLAIN + spread);
+        (1.0 - seen / EASY).max(0.0)
+    }
+
     /// How much birds cover each other or crowd together, and how far they are outside if they shouldn't be.
     fn cost(&self, track: &Track, stays: bool) -> f32 {
         let overlap = |a: &Rect, b: &Rect| {
@@ -1804,6 +1838,8 @@ impl Planner {
         const CROWD: f32 = 0.3;
         /// What it costs if a bird is in front of the head of another one.
         const HEAD: f32 = 10.0;
+        /// What it costs if a bird has no contrast at all with the background.
+        const FAINT: f32 = 3.0;
         /// Of two birds that overlap, one is in front of the other if its feet are so much lower, in heights of the smaller one.
         /// Otherwise they go through each other, and what that costs.
         const LOWER: f32 = 0.1;
@@ -1821,6 +1857,7 @@ impl Planner {
                 continue;
             };
             let now = &spot.area;
+            cost += FAINT * spot.faint;
             let mut is_hidden = false;
             for theirs in self.tracks.iter().filter_map(|other| other[k].as_ref()) {
                 let (behind, before) = match spot.depth < theirs.depth {
@@ -1850,7 +1887,7 @@ impl Planner {
             for own in &self.own {
                 let covered = overlap(now, own);
                 cost += 0.4 * covered;
-                is_hidden |= covered > HIDDEN && own.bottom > now.bottom;
+                is_hidden |= covered > HIDDEN;
             }
             hidden += usize::from(is_hidden);
             if stays {
@@ -1865,10 +1902,26 @@ impl Planner {
         cost + 2.0 * (hidden as f32 - shortly).max(0.0)
     }
 
+    /// Adds a bird on this route, which has been chosen already.
+    fn add_there(&mut self, player: &Player, why: Why, route: &Route) {
+        self.add_best(1, &[player], true, why, |_, _| vec![route.clone()]);
+    }
+
     /// Adds birds that belong together, on the best of some random routes. `routes` gives one for each of them, and `why` is the
     /// reason for this kind of route.
     fn add(
         &mut self,
+        players: &[&Player],
+        stays: bool,
+        why: Why,
+        routes: impl FnMut(&Self, &mut Dice) -> Vec<Route>,
+    ) {
+        self.add_best(TRIES, players, stays, why, routes);
+    }
+
+    fn add_best(
+        &mut self,
+        tries: usize,
         players: &[&Player],
         stays: bool,
         mut why: Why,
@@ -1883,7 +1936,7 @@ impl Planner {
         };
         let before = (players.len() == 1).then(|| first.flight_before(why.way));
         let before = before.flatten();
-        for k in 0..TRIES {
+        for k in 0..tries {
             let mut dice = first.own.again(k).dice(For::Route);
             let routes = match &before {
                 Some(route) => vec![route.clone()],

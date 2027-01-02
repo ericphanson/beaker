@@ -13,6 +13,7 @@ use crate::dice::{Own, PICTURE};
 use crate::pace::Moments;
 use crate::scene::brief::{At, Does, To};
 use crate::scene::stage::{Needs, Stage};
+use crate::scene::tones::Tones;
 use crate::scene::{Choice, Plant};
 
 impl Planner {
@@ -116,6 +117,7 @@ impl Planner {
         });
         let planner = Self {
             stage: stage.clone(),
+            tones: Tones::behind(stage),
             part,
             choice: choice.clone(),
             keys: keys.to_vec(),

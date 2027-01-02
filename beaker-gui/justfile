@@ -53,10 +53,11 @@ decorations folder:
     uv run scripts/decorations.py {{ quote(folder) }}
     just small
 
-# Make what follows from the finished backgrounds and decorations: small pictures, and the maps that say what the wind moves
+# Make what follows from the finished backgrounds and decorations: small pictures, and maps of what the wind moves and of how light they are
 small:
     uv run scripts/small.py
     uv run scripts/wind.py
+    cargo run --profile fast -p beaker-animation --example tones
 
 # Make the icons of the GUI and the website from one of the example photos
 icon:
