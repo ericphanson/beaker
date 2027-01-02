@@ -400,6 +400,9 @@ impl World {
                 .all(|s| (s.x - self.sites[i].x).abs() > 740)
     }
     pub fn check(&self, input: Input) -> Result<i32, String> {
+        if self.dead() {
+            return Err("The tree died. Undo a cut or restore a save.".into());
+        }
         let cost = self.price(input)?;
         if cost > self.sap {
             return Err(format!(
@@ -683,6 +686,18 @@ impl World {
             }
         }
         self.fields();
+        if tool == Grow {
+            self.bare_since = None;
+        } else if tool == Cut
+            && i >= BANK
+            && p.kind != Snag
+            && self.record.len() > self.health_from
+            && self.sites[BANK..]
+                .iter()
+                .all(|s| s.trunk || matches!(s.kind, Snag | Empty))
+        {
+            self.bare_since.get_or_insert(self.frame);
+        }
         true
     }
 }

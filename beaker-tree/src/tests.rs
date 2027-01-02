@@ -544,3 +544,56 @@ fn a_busy_landing_points_to_food_this_bird_can_reach() {
     assert_eq!(Some(i), w.feeding_spot(2, &cast, shore));
     assert_ne!(i, shore);
 }
+
+#[test]
+fn the_last_cut_allows_six_days_to_regrow_and_a_save_can_be_reused() {
+    let cast = cast();
+    let mut w = World::new(4, &cast);
+    w.advance(121, &cast);
+    for site in BANK + 1..w.sites.len() {
+        w.apply(edit(Tool::Cut, site), &cast);
+    }
+    assert!(w.health().unwrap().contains("6 days"));
+    let save = w.save();
+    w.advance(6 * DAY - 1, &cast);
+    assert!(!w.dead());
+    assert!(w.health().unwrap().contains("Last day"));
+    let shoot = Input {
+        x: -180,
+        y: w.sites[BANK].y + 100,
+        ..edit(Tool::Grow, BANK)
+    };
+    let mut rescued = w.clone();
+    assert!(rescued.apply(shoot, &cast));
+    rescued.advance(YEAR, &cast);
+    assert!(rescued.health().is_none());
+    w.advance(YEAR, &cast);
+    assert!(w.dead());
+    assert_eq!(w.frame, 121 + 6 * DAY);
+    assert!(!w.apply(shoot, &cast));
+    assert_eq!(w.save().replay(&cast).unwrap(), w);
+    let mut too_late = w.save();
+    too_late.frame += 1;
+    assert!(too_late.replay(&cast).is_none());
+    for _ in 0..2 {
+        let mut restored = save.replay(&cast).unwrap();
+        assert!(!restored.dead());
+        assert!(restored.apply(shoot, &cast));
+        assert!(restored.health().is_none());
+    }
+    assert!(!w.rewind(&cast, w.record.len() - 1, 121).unwrap().dead());
+    let mut old = save;
+    old.version = 4;
+    old.frame += YEAR;
+    let past = old.replay(&cast).unwrap();
+    assert!(past.health().is_none());
+    assert_eq!(past.save().replay(&cast).unwrap(), past);
+}
+
+#[test]
+fn weather_alone_never_kills_a_tree() {
+    let mut w = World::new(2, &[]);
+    w.advance(100 * YEAR, &[]);
+    assert_eq!(w.frame, 100 * YEAR);
+    assert!(w.health().is_none());
+}
