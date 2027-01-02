@@ -73,7 +73,7 @@ test('a phone that returns no memory cuts out all birds', async context => {
       }
       postMessage(message, ...others) {
         const order = Array.isArray(message) && message.find(part => typeof part === 'string' && part.includes('{"Cut":'));
-        const cuts = order ? JSON.parse(order)[1].Cut.cuts : [];
+        const cuts = order ? JSON.parse(order)[1].Cut.wants.cuts : [];
         wanted = [...new Set([...wanted, ...cuts.filter(cut => !cut.has_cutout).map(cut => cut.number)])];
         super.postMessage(message, ...others);
       }

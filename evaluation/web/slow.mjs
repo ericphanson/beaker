@@ -45,7 +45,7 @@ export const watchCuts = () => {
     }
     postMessage(message, ...others) {
       const order = Array.isArray(message) && message[0] === 'order' && JSON.parse(message[1])[1];
-      if (order?.Cut) birds = new Set(order.Cut.cuts.map(({ number }) => number));
+      if (order?.Cut) birds = new Set((order.Cut.wants ?? order.Cut).cuts.map(({ number }) => number));
       super.postMessage(message, ...others);
     }
   };
