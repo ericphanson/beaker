@@ -2550,6 +2550,7 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
                 "--much=in/sub/two.jpg=0.5",
                 "--way=in/sub/two.jpg=stay",
                 "--side=in/sub/two.jpg=left",
+                "--credits=scene.pdf",
             ],
         ]
         .concat(),
