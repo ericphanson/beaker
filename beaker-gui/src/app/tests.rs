@@ -4567,3 +4567,23 @@ fn great_tree_works_without_photos_and_returns_to_the_start_page() {
     click(&mut gui, "Back");
     assert_eq!(gui.state().nav.address(), start);
 }
+
+#[test]
+fn great_tree_can_switch_from_a_players_cutouts_to_the_included_birds_and_back() {
+    // Use the fixture pictures as a local collection after their cutouts arrive.
+    let mut gui = collages(PHONE);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().has_examples = false;
+    gui.state_mut().paths = vec!["/birds/marsh".into()];
+    gui.state_mut().apply(Action::Show(Over::Tree), &ctx);
+    gui.run_steps(4);
+    click(&mut gui, "Pause");
+    click(&mut gui, "?");
+    click(&mut gui, "Use included birds");
+    assert!(gui.state().has_motion());
+    click(&mut gui, "?");
+    click(&mut gui, "Use my birds");
+    assert!(!gui.state().has_motion());
+    click(&mut gui, "Play");
+    assert!(gui.state().has_motion());
+}

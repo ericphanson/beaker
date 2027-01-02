@@ -52,6 +52,7 @@ fn words(ui: &Ui, area: Rect, label: &str, font: FontId, color: Color32) {
 
 impl Game {
     pub(super) fn draw(&mut self, ui: &mut Ui) -> bool {
+        self.check_file(ui.ctx());
         let area = ui.ctx().content_rect();
         let narrow = area.width() < 650.;
         let small = area.height() < 485.;
@@ -137,14 +138,20 @@ impl Game {
         if button(
             ui,
             rect(pos2(end - 44., row), 44., 40.),
-            &format!("{}×", self.speed),
+            &if self.at_half_speed() {
+                "½×".into()
+            } else {
+                format!("{}×", self.speed)
+            },
             false,
         ) {
             self.speed = match self.speed {
+                _ if self.at_half_speed() => 1,
                 1 => 3,
                 3 => 8,
                 _ => 1,
             };
+            self.manual_speed = true;
         }
         let start = if two {
             left
@@ -369,14 +376,20 @@ impl Game {
                     }
                 }
                 Pending::Undo => "Undo".into(),
+                Pending::Checkpoint => "Save".into(),
+                Pending::Opening(_) => "Cancel".into(),
+                Pending::Import(_) => "Open".into(),
                 Pending::Restart => "Start".into(),
             };
         } else if !message.is_empty() {
             button_text = "OK".into();
         } else if self.dead {
             message = "This tree has died. Undo the last change or start a new tree.".into();
-            action = "restart";
-            button_text = "New tree".into();
+            action = "help";
+            button_text = "Saves".into();
+        } else if let Some(warning) = summary["health"].as_str() {
+            message = warning.into();
+            action = "Grow";
         } else if !text(&lesson["text"]).is_empty() {
             message = text(&lesson["text"]).to_owned();
             action = text(&lesson["action"]);
@@ -416,7 +429,7 @@ impl Game {
                     self.action(action)
                 }
             }
-            if pending {
+            if pending && !matches!(self.player.pending, Some(Pending::Opening(_))) {
                 let cancel = rect(at - vec2(68., 0.), 64., h);
                 line.max.x = cancel.left() - 5.;
                 if button(ui, cancel, "Cancel", true) {
@@ -473,6 +486,10 @@ impl Game {
                 "title":"The Great Tree",
                 "detail":"Grow a tree where birds can eat and raise young. Watch for landings, then tap a bird to learn what it needs. Each day lasts 72 seconds at normal speed.",
                 "rows":[
+                    {"title":"Save here","key":"checkpoint","detail":"Keep this moment separate from autosave."},
+                    {"title":"Return to save","key":"restore","detail":"Replay that moment as often as you like."},
+                    {"title":"Open a tree file","key":"import","detail":"Check a saved tree before replacing this one."},
+                    {"title":"Save to file","key":"export","detail":"Keep a copy or take it to another device."},
                     {"title":"First spring","key":"guide","detail":if self.guide {"Hide the hints."} else {"Show the hints."}},
                     {"title":"Grow a branch","key":"Grow","detail":"Drag from living wood into the sky. Check the price before spending sap. Sunlit leaves make more."},
                     {"title":"Shape the shore","key":"Dig","detail":"Dig twice to make a fishing pool. Raise the bank to dry it out."},
@@ -516,7 +533,7 @@ impl Game {
                 false,
             )
         {
-            self.player.camera = Some(self.camera(field, &key));
+            self.player.camera = Some(self.camera(field, &key.replace("mood/", "bird/")));
             next = Some(String::new());
         }
         let body = inside
@@ -569,6 +586,51 @@ impl Game {
                         .font(sans(17.))
                         .color(MOSS),
                 );
+                if key == "help" {
+                    ui.add_space(6.);
+                    ui.horizontal_wrapped(|ui| {
+                        for (name, enabled) in
+                            [("Bird calls", &mut self.calls), ("Music", &mut self.music)]
+                        {
+                            let state = if *enabled { "On" } else { "Off" };
+                            let b = egui::Button::new(
+                                RichText::new(format!("{name} · {state}"))
+                                    .font(medium(17.))
+                                    .color(INK),
+                            )
+                            .fill(if *enabled { GOLD } else { LEAF })
+                            .min_size(vec2(115., 40.));
+                            if ui.add(b).clicked() {
+                                *enabled = !*enabled;
+                            }
+                        }
+                    });
+                    if self.has_photos {
+                        let label = if self.cast.included {
+                            "Use my birds"
+                        } else {
+                            "Use included birds"
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(label).font(medium(17.)).color(INK),
+                                )
+                                .fill(LEAF)
+                                .min_size(vec2(160., 40.)),
+                            )
+                            .clicked()
+                        {
+                            self.switch_birds = true;
+                            next = Some(String::new());
+                        }
+                        ui.label(
+                            RichText::new("Each set of birds keeps its own tree.")
+                                .font(sans(16.))
+                                .color(MOSS),
+                        );
+                    }
+                }
                 if key == "book" {
                     ui.horizontal_wrapped(|ui| {
                         for (label, k) in [
@@ -639,8 +701,17 @@ impl Game {
             MOSS,
         );
         if let Some(k) = next {
-            if k == "guide" {
+            if k == "import" {
+                self.import_file(ui.ctx());
+            } else if k == "export" {
+                self.export_file();
+            } else if k == "guide" {
                 self.guide = !self.guide;
+                if self.guide {
+                    self.learned = 0;
+                    self.speed = 1;
+                    self.manual_speed = false;
+                }
                 self.clear();
                 self.save();
             } else if let Some(j) = k.strip_prefix("feed/") {

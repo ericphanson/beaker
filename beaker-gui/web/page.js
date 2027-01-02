@@ -623,6 +623,21 @@ const say = () => ({ version: import.meta.url.split('/').at(-2), ...JSON.parse((
 
 export const beaker = {
   add, pick, own, tile, askForLetters, removeOwn, startAnew, address, via, push, replace, stayAwake, treeAudio, stored, store,
+  pickTree() {
+    return new Promise((resolve, reject) => {
+      const field = document.createElement('input');
+      field.type = 'file';
+      field.accept = '.json,application/json';
+      field.oncancel = () => resolve(null);
+      field.onchange = () => {
+        const file = field.files[0];
+        if (!file) resolve(null);
+        else if (file.size > 8388608) reject(new Error('Tree file too large'));
+        else resolve(file.text());
+      };
+      field.click();
+    });
+  },
   cutout: name => file(`${EXAMPLES}cutouts/${name}`),
   background: name => file(background(name)),
   font: name => file(font(name)),

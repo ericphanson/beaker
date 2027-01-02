@@ -3,6 +3,7 @@
 //! the player is reading belong to this view.
 mod cast;
 mod controls;
+mod files;
 mod paint;
 mod sound;
 
@@ -22,6 +23,7 @@ use paint::{Camera, Plates, View};
 
 pub struct Tree {
     game: Option<Game>,
+    other: Option<Game>,
     directory: Option<PathBuf>,
 }
 
@@ -29,6 +31,7 @@ impl Tree {
     pub fn new(directory: Option<PathBuf>) -> Self {
         Self {
             game: None,
+            other: None,
             directory,
         }
     }
@@ -63,7 +66,28 @@ impl Tree {
         if game.draw(ui) {
             cx.act(Action::Close);
         }
-        if game.running() {
+        if game.switch_birds {
+            game.switch_birds = false;
+            game.save();
+            game.sound = sound::Sound::default();
+            let other = self
+                .other
+                .get_or_insert_with(|| Game::open(Cast::new(Vec::new()), self.directory.clone()));
+            other.has_photos = true;
+            other.music = game.music;
+            other.calls = game.calls;
+            std::mem::swap(game, other);
+        }
+        let visible = !ui.input(|i| i.viewport().minimized.unwrap_or(false));
+        let running = game.running() && visible;
+        game.sound.update(
+            &game.world,
+            &game.cast.traits,
+            running,
+            game.calls,
+            game.music,
+        );
+        if running {
             ui.ctx().request_repaint();
         }
     }
@@ -89,6 +113,7 @@ impl Tree {
     }
 
     pub fn close(&mut self) {
+        self.other = None;
         if let Some(mut game) = self.game.take() {
             game.save();
         }
@@ -121,6 +146,14 @@ impl Storage {
             directory,
         }
     }
+    fn checkpoint(&self) -> Self {
+        Self {
+            key: format!("checkpoint-{}", self.key),
+            #[cfg(not(target_arch = "wasm32"))]
+            directory: self.directory.clone(),
+        }
+    }
+
     fn read(&self) -> Option<Saved> {
         #[cfg(not(target_arch = "wasm32"))]
         let bytes = std::fs::read(self.directory.as_ref()?.join(&self.key)).ok()?;
@@ -146,6 +179,9 @@ enum Pending {
     Edit(Input, i32),
     Undo,
     Restart,
+    Checkpoint,
+    Opening(Box<(Saved, World)>),
+    Import(Box<(Saved, World)>),
 }
 
 #[derive(Default)]
@@ -164,6 +200,13 @@ struct Player {
 }
 
 struct Game {
+    sound: sound::Sound,
+    calls: bool,
+    music: bool,
+    has_photos: bool,
+    switch_birds: bool,
+    #[cfg(target_arch = "wasm32")]
+    reader: Option<std::sync::mpsc::Receiver<Result<Option<String>, ()>>>,
     world: World,
     cast: Cast,
     plates: Plates,
@@ -172,6 +215,7 @@ struct Game {
     player: Player,
     fraction: f32,
     speed: u32,
+    manual_speed: bool,
     paused: bool,
     dead: bool,
     learned: u32,
@@ -193,27 +237,38 @@ impl Game {
             world,
             learned,
             guide,
+            sound: sound::Sound::default(),
+            calls: false,
+            music: false,
+            has_photos: !cast.included,
+            switch_birds: false,
             cast,
             storage,
             plates: Plates::default(),
             player: Player::default(),
             speed: 1,
+            manual_speed: false,
             fraction: 0.,
             paused: crate::is_calm(),
             dead,
             failed: false,
+            #[cfg(target_arch = "wasm32")]
+            reader: None,
         }
     }
 
+    fn snapshot(&self) -> Saved {
+        Saved {
+            record: self.world.save(),
+            learned: self.learned,
+            guide: self.guide,
+        }
+    }
     fn save(&mut self) {
-        self.failed = self
-            .storage
-            .write(Saved {
-                record: self.world.save(),
-                learned: self.learned,
-                guide: self.guide,
-            })
-            .is_err();
+        self.failed = self.storage.write(self.snapshot()).is_err();
+    }
+    fn at_half_speed(&self) -> bool {
+        self.guide && !self.manual_speed
     }
 
     fn running(&self) -> bool {
@@ -229,7 +284,12 @@ impl Game {
             return;
         }
         let before = self.world.frame;
-        self.fraction += dt.min(0.25) * (SECOND * self.speed) as f32;
+        let pace = if self.at_half_speed() {
+            0.5
+        } else {
+            self.speed as f32
+        };
+        self.fraction += dt.min(0.25) * SECOND as f32 * pace;
         self.world.advance(self.fraction as u32, &self.cast.traits);
         self.fraction = self.fraction.fract();
         let interval = SECOND * 20;
@@ -290,11 +350,27 @@ impl Game {
         self.clear();
         match pending {
             Pending::Edit(input, cost) => {
+                let scores = |w: &World| {
+                    (0..self.cast.traits.len())
+                        .map(|j| w.happiness(j, &self.cast.traits).map(|h| h.score))
+                        .collect::<Vec<_>>()
+                };
+                let before = scores(&self.world);
                 if self.world.check(input) != Ok(cost)
                     || !self.world.apply(input, &self.cast.traits)
                 {
                     self.player.message = "The price changed. Choose a spot again.".into();
                     return;
+                }
+                let changes = before
+                    .into_iter()
+                    .zip(scores(&self.world))
+                    .enumerate()
+                    .filter_map(|(j, (a, b))| Some((j, b? - a?)))
+                    .filter(|(_, d)| *d != 0);
+                if let Some((j, delta)) = changes.max_by_key(|(_, d)| d.abs()) {
+                    self.player.message =
+                        format!("{} · {delta:+} happiness", self.cast.traits[j].name);
                 }
                 crate::buzz(10);
             }
@@ -309,15 +385,34 @@ impl Game {
                     }
                 }
             }
+            Pending::Checkpoint => {
+                let slot = self.storage.checkpoint();
+                let saved = self.snapshot();
+                let message = if slot.write(saved).is_ok()
+                    && slot.read().is_some_and(|s| {
+                        s.record.replay(&self.cast.traits).as_ref() == Some(&self.world)
+                    }) {
+                    "Saved here. Return to this moment as often as you like."
+                } else {
+                    "Could not save this moment."
+                };
+                self.player.message = message.into();
+            }
+            Pending::Opening(_) => return,
+            Pending::Import(pair) => {
+                let (saved, world) = *pair;
+                self.accept_file(saved, world);
+            }
             Pending::Restart => {
                 self.world = World::new(self.world.seed.wrapping_add(1), &self.cast.traits);
                 self.player = Player::default();
                 self.fraction = 0.;
                 self.learned = 0;
                 self.speed = 1;
+                self.manual_speed = false;
             }
         }
-        self.dead = false;
+        self.dead = self.world.summary(&self.cast.traits)["dead"] == true;
         self.save();
     }
 
@@ -330,6 +425,33 @@ impl Game {
             "Plant" => self.choose(Some(Tool::Plant)),
             "Raise" => self.choose(Some(Tool::Raise)),
             "set/Clear" => self.choose(None),
+            "checkpoint" if !self.dead => {
+                self.player.pending = Some(Pending::Checkpoint);
+                if self.storage.checkpoint().read().is_some() {
+                    self.player.message = "Replace your saved moment?".into();
+                } else {
+                    self.confirm()
+                }
+            }
+            "checkpoint" => self.player.message = "Restore a save or undo the last cut.".into(),
+            "restore" => {
+                let saved = self.storage.checkpoint().read();
+                if let Some((world, s)) =
+                    saved.and_then(|s| Some((s.record.replay(&self.cast.traits)?, s)))
+                {
+                    self.world = world;
+                    self.learned = s.learned;
+                    self.guide = s.guide;
+                    self.fraction = 0.;
+                    self.player = Player::default();
+                    self.dead = self.world.dead();
+                    self.paused = true;
+                    self.player.message = "Back at your save. Press Play when ready.".into();
+                    self.save();
+                } else {
+                    self.player.message = "No saved moment for these birds yet.".into()
+                }
+            }
             "restart" => {
                 self.player.pending = Some(Pending::Restart);
                 self.player.message = "Start a new tree and replace this one?".into();
@@ -418,6 +540,9 @@ impl Game {
             &self.cast.art,
         );
         self.learned = lesson["learned"].as_u64().unwrap_or_default() as u32;
+        if lesson["done"] == true {
+            self.guide = false;
+        }
         if self.guide {
             lesson
         } else {
@@ -466,6 +591,7 @@ mod tests {
         let tip = game.world.sites[beaker_tree::BANK].wood(1000);
         let start = view.point(tip.into());
         let next = view.point([tip.0 + 220, tip.1 + 65]);
+        game.action("checkpoint");
         game.choose(Some(Tool::Grow));
         game.gesture(view, start, next);
         let Some(Pending::Edit(input, cost)) = game.player.pending else {
@@ -482,6 +608,12 @@ mod tests {
         reloaded.ask_undo();
         assert_eq!(reloaded.world, before);
         assert_eq!(open().world, before);
+        for _ in 0..2 {
+            game.world.advance(120, &game.cast.traits);
+            game.action("restore");
+            assert_eq!(game.world, before);
+            assert!(game.paused);
+        }
     }
 
     #[test]

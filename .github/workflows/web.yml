@@ -13,6 +13,7 @@ on:
       - 'beaker-animation/**'
       - 'beaker-collage/**'
       - 'beaker-world/**'
+      - 'beaker-tree/**'
       - 'beaker-engine/**'
       - 'beaker-gui/**'
       - 'Cargo.toml'
