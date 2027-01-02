@@ -714,6 +714,7 @@ dependencies = [
  "image",
  "js-sys",
  "libc",
+ "maudio",
  "moxcms",
  "rfd",
  "serde",
@@ -2458,6 +2459,24 @@ checksum = "a06de3016e9fae57a36fd14dba131fccf49f74b40b7fbdb472f96e361ec71a08"
 dependencies = [
  "autocfg",
  "rawpointer",
+]
+
+[[package]]
+name = "maudio"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4891623bbd5f2eb701961d6760b7abd634b5d68e5dbb2cda44df679872341428"
+dependencies = [
+ "maudio-sys",
+]
+
+[[package]]
+name = "maudio-sys"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2030fedc90b53e3eeeb8e62ee51a4f4105ced3c43f7be011df17919776e2b713"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

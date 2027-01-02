@@ -10,6 +10,7 @@ on:
       - 'beaker-collage/**'
       - 'beaker-cli/**'
       - 'beaker-world/**'
+      - 'beaker-tree/**'
       - 'beaker-engine/**'
       - 'beaker-web/**'
       - 'beaker-gui/web/**'

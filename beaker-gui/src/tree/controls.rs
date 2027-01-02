@@ -429,7 +429,7 @@ impl Game {
                     self.action(action)
                 }
             }
-            if pending {
+            if pending && !matches!(self.player.pending, Some(Pending::Opening(_))) {
                 let cancel = rect(at - vec2(68., 0.), 64., h);
                 line.max.x = cancel.left() - 5.;
                 if button(ui, cancel, "Cancel", true) {
@@ -586,6 +586,51 @@ impl Game {
                         .font(sans(17.))
                         .color(MOSS),
                 );
+                if key == "help" {
+                    ui.add_space(6.);
+                    ui.horizontal_wrapped(|ui| {
+                        for (name, enabled) in
+                            [("Bird calls", &mut self.calls), ("Music", &mut self.music)]
+                        {
+                            let state = if *enabled { "On" } else { "Off" };
+                            let b = egui::Button::new(
+                                RichText::new(format!("{name} · {state}"))
+                                    .font(medium(17.))
+                                    .color(INK),
+                            )
+                            .fill(if *enabled { GOLD } else { LEAF })
+                            .min_size(vec2(115., 40.));
+                            if ui.add(b).clicked() {
+                                *enabled = !*enabled;
+                            }
+                        }
+                    });
+                    if self.has_photos {
+                        let label = if self.cast.included {
+                            "Use my birds"
+                        } else {
+                            "Use included birds"
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(label).font(medium(17.)).color(INK),
+                                )
+                                .fill(LEAF)
+                                .min_size(vec2(160., 40.)),
+                            )
+                            .clicked()
+                        {
+                            self.switch_birds = true;
+                            next = Some(String::new());
+                        }
+                        ui.label(
+                            RichText::new("Each set of birds keeps its own tree.")
+                                .font(sans(16.))
+                                .color(MOSS),
+                        );
+                    }
+                }
                 if key == "book" {
                     ui.horizontal_wrapped(|ui| {
                         for (label, k) in [

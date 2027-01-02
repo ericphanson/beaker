@@ -5,6 +5,7 @@ mod cast;
 mod controls;
 mod files;
 mod paint;
+mod sound;
 
 use std::path::PathBuf;
 
@@ -22,6 +23,7 @@ use paint::{Camera, Plates, View};
 
 pub struct Tree {
     game: Option<Game>,
+    other: Option<Game>,
     directory: Option<PathBuf>,
 }
 
@@ -29,6 +31,7 @@ impl Tree {
     pub fn new(directory: Option<PathBuf>) -> Self {
         Self {
             game: None,
+            other: None,
             directory,
         }
     }
@@ -63,7 +66,28 @@ impl Tree {
         if game.draw(ui) {
             cx.act(Action::Close);
         }
-        if game.running() {
+        if game.switch_birds {
+            game.switch_birds = false;
+            game.save();
+            game.sound = sound::Sound::default();
+            let other = self
+                .other
+                .get_or_insert_with(|| Game::open(Cast::new(Vec::new()), self.directory.clone()));
+            other.has_photos = true;
+            other.music = game.music;
+            other.calls = game.calls;
+            std::mem::swap(game, other);
+        }
+        let visible = !ui.input(|i| i.viewport().minimized.unwrap_or(false));
+        let running = game.running() && visible;
+        game.sound.update(
+            &game.world,
+            &game.cast.traits,
+            running.then_some(delta.min(0.25)),
+            game.calls,
+            game.music,
+        );
+        if running {
             ui.ctx().request_repaint();
         }
     }
@@ -89,6 +113,7 @@ impl Tree {
     }
 
     pub fn close(&mut self) {
+        self.other = None;
         if let Some(mut game) = self.game.take() {
             game.save();
         }
@@ -175,6 +200,11 @@ struct Player {
 }
 
 struct Game {
+    sound: sound::Sound,
+    calls: bool,
+    music: bool,
+    has_photos: bool,
+    switch_birds: bool,
     #[cfg(target_arch = "wasm32")]
     reader: Option<std::sync::mpsc::Receiver<Result<Option<String>, ()>>>,
     world: World,
@@ -207,6 +237,11 @@ impl Game {
             world,
             learned,
             guide,
+            sound: sound::Sound::default(),
+            calls: false,
+            music: false,
+            has_photos: !cast.included,
+            switch_birds: false,
             cast,
             storage,
             plates: Plates::default(),
