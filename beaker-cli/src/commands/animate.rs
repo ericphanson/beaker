@@ -15,7 +15,7 @@ use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
 use beaker::animation::scene::{self, Actor, Brief, Choice, Does, Reel, Stage};
 use beaker::animation::{
-    Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
+    Act, Boughs, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
 use beaker::collage::geometry::{median, Point};
 use beaker::collage::{
@@ -120,6 +120,11 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     if told.is_err() || cast.photos.is_empty() {
         return job.finish(told, None);
     }
+    if args.layout == Some(Layout::Branch) {
+        // As in the collage: a piece of its perch beside a bird would hang in the air.
+        let birds = std::mem::take(&mut cast.birds).into_iter();
+        cast.birds = birds.map(Bird::without_loose_pieces).collect();
+    }
     let (cast, named, flying) = plan::cast(cast, brief)?;
 
     let watch = progress::watch();
@@ -188,6 +193,11 @@ fn check(args: &Animate) -> Result<()> {
     check_usage(args.text.is_none() || is_text, "--text needs --layout text")?;
     collage::check_text("--text", args.text.as_deref())?;
     collage::check_page(&args.page)?;
+    let has_wind = matches!(args.layout, None | Some(Layout::Branch));
+    check_usage(
+        args.wind.is_none() || has_wind,
+        "--wind needs a scene or --layout branch, where it moves the plants",
+    )?;
     let scenes = Vec::from_iter(Stage::sceneries().map(|scenery| scenery.name())).join(", ");
     let only_for_collages = format!(
         "this --background is only for collages: use a --layout with it, or one of {scenes}"
@@ -551,7 +561,7 @@ struct Still {
     birds: BTreeSet<usize>,
     /// As in the options.
     background: Background,
-    /// On which birds sit in a scene.
+    /// On which birds sit.
     plants: Vec<Decoration>,
 }
 
@@ -725,12 +735,8 @@ fn in_scene(
         let map = scene.stage.scenery.map(|one| one.origin().wind);
         let map = map.map(image::load_from_memory).transpose()?;
         let air = map.and_then(|map| Air::new(&scene, &map.into_rgb8()));
-        let plants = scene.plants.iter().map(|plant| {
-            let plant = plant.planted.decoration;
-            let picture = image::load_from_memory(plant.file())?;
-            Ok(plant.cutout(picture.into_rgba8()))
-        });
-        let plants = plants.collect::<Result<Vec<_>>>()?;
+        let plants = scene.plants.iter().map(|plant| plant.planted.decoration);
+        let plants = cutouts(plants)?;
         let reel = |skins, picture, air| {
             let scene = Arc::clone(&scene);
             Reel::new(scene, birds, skins, picture, &own, air, FRAMES).with_plants(&plants)
@@ -814,12 +820,25 @@ fn in_scene(
     })
 }
 
+fn cutouts(plants: impl Iterator<Item = Decoration>) -> Result<Vec<Bird>> {
+    let cutout = |plant: Decoration| {
+        let picture = image::load_from_memory(plant.file())?;
+        Ok(plant.cutout(picture.into_rgba8()))
+    };
+    plants.map(cutout).collect()
+}
+
 /// The birds of a collage move in their places.
 fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Result<Film> {
     let birds = &cast.birds;
     let mut like = like_collage(args);
-    if like.background == Background::Picture {
-        let scenery = backdrop::best(&Vec::from_iter(birds), args.seed);
+    let is_branch = *layout == Layout::Branch;
+    if like.background == Background::Picture || is_branch && like.background == Background::Auto {
+        let choose = match is_branch {
+            true => backdrop::behind_boughs,
+            false => backdrop::best,
+        };
+        let scenery = choose(&Vec::from_iter(birds), args.seed);
         like.background = Background::Scenery(scenery);
     }
     let backdrop = collage::picture_of(&like.background)?;
@@ -876,6 +895,13 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         label(&mut above, birds, &Vec::from_iter(cast));
     }
     let mut clip = Clip::new(below, Some(above), args.seconds, FRAMES);
+    let boughs = &arrangement.setting.boughs;
+    let plants = Vec::from_iter(boughs.iter().map(|planted| planted.decoration));
+    if !boughs.is_empty() {
+        let strength = args.wind.unwrap_or(1.0);
+        let in_wind = Boughs::new(boughs, width as f32, strength, args.seconds, args.seed);
+        clip = clip.with_boughs(in_wind, boughs, &cutouts(plants.iter().copied())?);
+    }
     let named = puppets.iter().map(|puppet| {
         let names = birds[puppet.place.bird].about.names.as_ref()?;
         Some(names.english.as_deref().unwrap_or(&names.scientific))
@@ -888,12 +914,12 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         picture: clip.frame(0),
         birds: places.iter().map(|place| place.bird).collect(),
         background: like.background.clone(),
-        plants: Vec::new(),
+        plants: plants.clone(),
     });
     let frames = clip.frames();
     let gif = match args.output.live() {
         Some(kind) => {
-            let about = About::birds(&named, collage::credits_of(&like, &[]));
+            let about = About::birds(&named, collage::credits_of(&like, &plants));
             let mut live = Live::new(Box::new(clip), about, kind);
             drawn(|| live.step(), 100, watch)?
         }
@@ -928,7 +954,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         InAnimation {
             file: String::new(),
             background: background.clone(),
-            credits: collage::credits_of(&like, &[]),
+            credits: collage::credits_of(&like, &plants),
             credits_files: Vec::new(),
             stage: None,
             birds: moving,

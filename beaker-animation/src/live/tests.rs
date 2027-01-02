@@ -3,16 +3,19 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use beaker_collage::bough::{self, Planted};
+use beaker_collage::draw::Finish;
 use beaker_collage::image::{Rgba, RgbaImage};
 use beaker_collage::pose::Pose::{Flying, InVegetation, InWater, OnGround};
-use beaker_collage::{bough, made_up, Decoration, Scenery};
+use beaker_collage::{arrange, made_up, Decoration, Layout, Scenery, Style};
 
 use super::curves::between;
 use super::*;
+use crate::draw::Puppet;
 use crate::scene::air::Air;
 use crate::scene::paint::skin;
 use crate::scene::{Choice, Plant, Plot, Scene, Stage};
-use crate::{Lively, Skin};
+use crate::{Act, Boughs, Clip, Lively, Moves, Part, Rig, Skin, Wish};
 
 struct Reader<'a> {
     bytes: &'a [u8],
@@ -446,6 +449,59 @@ fn a_scene_moves_as_in_a_gif() {
         assert!(stage.starts_with("data:image/webp;base64,"));
         assert!(stage.len() > scenery.file().len() * 4 / 3);
     }
+}
+
+/// Drawn birds on a branch.
+fn on_branch() -> Clip {
+    let birds = made_up::birds(4);
+    let style = Style::of(Layout::Branch);
+    let arrangement = arrange(&birds, [600, 400], &style, &|_| true).unwrap();
+    let planted = &arrangement.setting.boughs;
+    let cutout = |planted: &Planted| {
+        let plant = planted.decoration;
+        plant.cutout(image::load_from_memory(plant.file()).unwrap().into_rgba8())
+    };
+    let cutouts = Vec::from_iter(planted.iter().map(cutout));
+    let below = RgbaImage::from_pixel(600, 400, Rgba([200, 210, 220, 255]));
+    let boughs = Boughs::new(planted, 600.0, 1.0, 12.0, 1);
+    let mut clip = Clip::new(below, None, 12.0, 25.0).with_boughs(boughs, planted, &cutouts);
+    let puppets = arrangement.places.iter().map(|place| {
+        let bird = &birds[place.bird];
+        Puppet::new(bird, Rig::of(bird), *place, place.size, &Finish::PLAIN)
+    });
+    let puppets = Vec::from_iter(puppets);
+    let parts = Vec::from_iter((0u32..).zip(&puppets).map(|(key, puppet)| Part {
+        key,
+        skin: &puppet.skin,
+        place: puppet.place,
+        wish: Wish::default(),
+    }));
+    let acts = Act::all(&parts, Moves::default(), Lively::default(), 12.0, 1);
+    for (puppet, act) in puppets.into_iter().zip(acts) {
+        clip.add(puppet, act);
+    }
+    clip
+}
+
+#[test]
+fn a_collage_on_a_branch_moves_as_in_a_gif() {
+    let clip = on_branch();
+    let looks = Vec::from_iter(clip.layers(0.0).into_iter().map(|(_, layer)| layer.look));
+    let plants = looks.iter().filter(|look| matches!(look, Look::Plant(_)));
+    let plants = plants.count();
+    assert!(
+        plants > 0 && matches!(looks[plants], Look::Plant(_)),
+        "{looks:?}"
+    );
+    assert_eq!(looks.len(), 1 + plants + 4);
+    let film = read(&made(Live::new(
+        Box::new(on_branch()),
+        about(),
+        Kind::Script,
+    )))
+    .1;
+    let (most, mean) = off(&clip, &film);
+    assert!(most < 1.0 && mean < 0.1, "{most}, {mean}");
 }
 
 #[test]

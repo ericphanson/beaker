@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use beaker_collage::bough::Planted;
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
@@ -12,8 +13,11 @@ use rayon::prelude::*;
 
 use super::air::Air;
 use super::{Light, Role, Scene, Shown, IN_FRONT};
+use crate::draw::unmultiplied;
+use crate::live::Mesh;
 use crate::rig::{Fix, Rig};
 use crate::skin::{smooth, Skin};
+use crate::sway::Swaying;
 
 const TAU: f32 = std::f32::consts::TAU;
 
@@ -406,8 +410,7 @@ pub struct Stickers {
     pictures: Vec<Option<Picture>>,
     /// Those that are in the picture of the stage, as large as on the canvas, and where they are.
     own: Vec<Option<(RgbaImage, [i64; 2])>>,
-    /// The plants with their triangles.
-    plants: Vec<(Picture, Vec<[u32; 3]>)>,
+    plants: Vec<Waving>,
 }
 
 /// The mesh of a bird for a scene, in which birds have no border and no shadow around them.
@@ -447,8 +450,19 @@ pub fn picture(bird: &Bird, skin: &Skin, size: f32) -> (RgbaImage, Vec<Point>) {
 /// `scale` is how many pixels one of the canvas becomes. It should be a [little more](BENDS) than what is shown.
 /// [`Scene::light`] still has to shine on it.
 pub fn plant(scene: &Scene, plant: usize, cutout: &Bird, scale: f32) -> (RgbaImage, Layer) {
-    let swaying = &scene.swaying[plant];
-    let place = scene.plants[plant].planted.place(0, cutout);
+    let planted = &scene.plants[plant].planted;
+    let (picture, mesh) = bending(&scene.swaying[plant], planted, cutout, scale);
+    let layer = Layer {
+        points: mesh.places,
+        triangles: mesh.triangles,
+        ..Layer::new(Look::Plant(plant))
+    };
+    (picture, layer)
+}
+
+/// The same for a plant that isn't in a scene.
+fn bending(swaying: &Swaying, planted: &Planted, cutout: &Bird, scale: f32) -> (RgbaImage, Mesh) {
+    let place = planted.place(0, cutout);
     let size = (place.size * scale).min(1.5 * cutout.unit);
     let sticker = Sticker::new(
         cutout,
@@ -479,17 +493,56 @@ pub fn plant(scene: &Scene, plant: usize, cutout: &Bird, scale: f32) -> (RgbaIma
             columns.any(|x| picture.get_pixel(x, y).0[3] > 0)
         })
     };
-    let mesh = Layer {
-        triangles: swaying
-            .triangles
-            .iter()
-            .filter(is_covered)
-            .copied()
-            .collect(),
-        points: uv,
-        ..Layer::new(Look::Plant(plant))
+    let triangles = swaying.triangles.iter().filter(is_covered);
+    let mesh = Mesh {
+        triangles: triangles.copied().collect(),
+        places: uv,
     };
     (picture, mesh)
+}
+
+/// A plant that is painted for a file.
+pub(crate) struct Waving {
+    picture: Picture,
+    triangles: Vec<[u32; 3]>,
+}
+
+impl Waving {
+    /// `scale` is as for [`plant`].
+    pub fn new(
+        swaying: &Swaying,
+        planted: &Planted,
+        cutout: &Bird,
+        scale: f32,
+        light: Light,
+    ) -> Self {
+        let (picture, mesh) = bending(swaying, planted, cutout, scale);
+        Self {
+            picture: Picture::of(picture, mesh.places, light),
+            triangles: mesh.triangles,
+        }
+    }
+
+    /// `points` are those of the mesh on the canvas.
+    pub fn paint(&self, canvas: &mut RgbaImage, points: &[Point]) {
+        let uv = &self.picture.uv;
+        let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
+            let uv = uv[k[0]] * a + uv[k[1]] * b + uv[k[2]] * c;
+            (self.picture.sample(uv), 1.0)
+        };
+        fill(canvas, points, &self.triangles, paint);
+    }
+
+    pub fn mesh(&self) -> Mesh {
+        Mesh {
+            places: self.picture.uv.clone(),
+            triangles: self.triangles.clone(),
+        }
+    }
+
+    pub fn picture(&self) -> RgbaImage {
+        unmultiplied(&self.picture.pixels, self.picture.size)
+    }
 }
 
 impl Picture {
@@ -616,12 +669,11 @@ impl Stickers {
 
     /// Adds the cutouts of [`Scene::plants`], in the same order.
     pub fn with_plants(mut self, scene: &Scene, cutouts: &[Bird]) -> Self {
-        let drawn = |(k, cutout): (usize, &Bird)| {
-            let (picture, mesh) = plant(scene, k, cutout, BENDS);
-            let picture = Picture::of(picture, mesh.points, scene.light);
-            (picture, mesh.triangles)
-        };
-        self.plants = cutouts.iter().enumerate().map(drawn).collect();
+        let plants = scene.plants.iter().zip(&scene.swaying).zip(cutouts);
+        let plants = plants.map(|((plant, swaying), cutout)| {
+            Waving::new(swaying, &plant.planted, cutout, BENDS, scene.light)
+        });
+        self.plants = plants.collect();
         self
     }
 
@@ -649,12 +701,8 @@ impl Stickers {
                     continue;
                 }
                 Look::Plant(number) => {
-                    if let Some((plant, triangles)) = self.plants.get(number) {
-                        let paint = |k: [usize; 3], [a, b, c]: [f32; 3]| {
-                            let uv = plant.uv[k[0]] * a + plant.uv[k[1]] * b + plant.uv[k[2]] * c;
-                            (plant.sample(uv), 1.0)
-                        };
-                        fill(canvas, &layer.points, triangles, paint);
+                    if let Some(plant) = self.plants.get(number) {
+                        plant.paint(canvas, &layer.points);
                     }
                     continue;
                 }

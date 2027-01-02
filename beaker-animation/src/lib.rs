@@ -6,6 +6,7 @@
 
 pub mod act;
 mod bones;
+pub mod boughs;
 pub mod clip;
 mod dice;
 pub mod draw;
@@ -31,6 +32,7 @@ mod wings;
 
 pub use act::{Act, Moves, Part};
 pub use bones::{Bone, End, Limb};
+pub use boughs::Boughs;
 pub use clip::Clip;
 pub use dice::{distinct, key};
 pub use pace::{Lively, Side, Way, Wish, SECONDS};

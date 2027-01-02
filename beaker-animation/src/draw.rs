@@ -3,7 +3,7 @@
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
-use beaker_collage::{Bird, Place};
+use beaker_collage::{foot, Bird, Place};
 
 use crate::bones::Bone;
 use crate::live::Mesh;
@@ -18,6 +18,8 @@ pub(crate) const FINER: f32 = 1.5;
 pub struct Puppet {
     pub skin: Skin,
     pub place: Place,
+    /// Where it holds on to a wire or a bough, in units. `None` for decorations.
+    pub(crate) foot: Option<Point>,
     /// Where each vertex is in the picture, as fractions of its size.
     uv: Vec<Point>,
     /// The bird, with its border and its shadow if it has them. Colors are multiplied by the opacity.
@@ -25,6 +27,16 @@ pub struct Puppet {
     size: [usize; 2],
     /// How wide the lines of its bones are, in pixels, if they are shown.
     pub bones: Option<f32>,
+}
+
+/// A picture whose colors were multiplied by the opacity, as others have it.
+pub(crate) fn unmultiplied(pixels: &[[f32; 4]], size: [usize; 2]) -> RgbaImage {
+    let [width, height] = size.map(|side| side as u32);
+    RgbaImage::from_fn(width, height, |x, y| {
+        let [r, g, b, alpha] = pixels[y as usize * size[0] + x as usize];
+        let [r, g, b] = [r, g, b].map(|value| (value * 255.0 / alpha.max(1.0)).round() as u8);
+        Rgba([r, g, b, alpha.round() as u8])
+    })
 }
 
 impl Puppet {
@@ -57,15 +69,16 @@ impl Puppet {
             uv: uv.collect(),
             skin,
             place,
+            foot: (!bird.is_decoration).then(|| foot(bird)),
             picture: picture.pixels().map(premultiplied).collect(),
             size: [width as usize, height as usize],
             bones: None,
         }
     }
 
-    /// Where its vertices are on the canvas.
-    pub(crate) fn points(&self, pose: &Pose) -> Vec<Point> {
-        let frame = self.place.frame();
+    /// Where its vertices are on the canvas if it is at this point.
+    pub(crate) fn points(&self, at: Point, pose: &Pose) -> Vec<Point> {
+        let frame = Place { at, ..self.place }.frame();
         let bent = self.skin.bent(pose);
         bent.iter().map(|p| frame.to_canvas(*p)).collect()
     }
@@ -78,16 +91,16 @@ impl Puppet {
     }
 
     pub(crate) fn picture(&self) -> RgbaImage {
-        let [width, height] = self.size.map(|side| side as u32);
-        RgbaImage::from_fn(width, height, |x, y| {
-            let [r, g, b, alpha] = self.picture[y as usize * self.size[0] + x as usize];
-            let [r, g, b] = [r, g, b].map(|value| (value * 255.0 / alpha.max(1.0)).round() as u8);
-            Rgba([r, g, b, alpha.round() as u8])
-        })
+        unmultiplied(&self.picture, self.size)
     }
 
     pub fn draw(&self, canvas: &mut RgbaImage, pose: &Pose) {
-        let frame = self.place.frame();
+        self.draw_at(self.place.at, canvas, pose);
+    }
+
+    /// The same if it is at this point of the canvas.
+    pub(crate) fn draw_at(&self, at: Point, canvas: &mut RgbaImage, pose: &Pose) {
+        let frame = Place { at, ..self.place }.frame();
         let bent = self.skin.bent(pose);
         let points = Vec::from_iter(bent.iter().map(|p| frame.to_canvas(*p)));
         let mut rest = &self.skin.triangles[..];

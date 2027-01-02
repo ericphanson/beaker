@@ -1,11 +1,19 @@
 //! A GIF of a collage whose birds move, made in small steps, so that a program can show how far it is, and stop.
 
 use anyhow::Result;
+use beaker_collage::bough::Planted;
+use beaker_collage::geometry::Point;
 use beaker_collage::image::{imageops, RgbaImage};
+use beaker_collage::Bird;
 
 use crate::act::Act;
-use crate::draw::Puppet;
-use crate::gif::{Colors, Film};
+use crate::boughs::Boughs;
+use crate::draw::{Puppet, FINER};
+use crate::gif::{self, Colors, Film};
+use crate::scene::paint::Waving;
+use crate::scene::Light;
+use crate::skin::Pose;
+use crate::sway::{Held, Moved};
 
 /// The palette is chosen from so many frames.
 const SAMPLES: usize = 4;
@@ -18,10 +26,29 @@ pub enum Made {
     All(Vec<u8>),
 }
 
+pub(crate) struct Player {
+    pub puppet: Puppet,
+    act: Act,
+    /// The plant on which it sits, and where it holds on.
+    holds_on: Option<(usize, Held)>,
+}
+
+impl Player {
+    /// Where it is on the canvas, and its pose. `bent` says how the plants are bent then.
+    pub fn at(&self, time: f32, bent: &[Vec<Moved>]) -> (Point, Pose) {
+        let held = self.holds_on.as_ref();
+        let off = held.map(|(plant, held)| held.off(&bent[*plant]));
+        let at = self.puppet.place.at + off.unwrap_or_default();
+        (at, self.act.pose(time))
+    }
+}
+
 pub struct Clip {
     pub(crate) below: RgbaImage,
     pub(crate) above: Option<RgbaImage>,
-    pub(crate) cast: Vec<(Puppet, Act)>,
+    pub(crate) cast: Vec<Player>,
+    /// Plants behind the birds, which the wind moves.
+    pub(crate) boughs: Option<(Boughs, Vec<Waving>)>,
     pub(crate) seconds: f32,
     /// How fast the birds are, where 1 is natural.
     pub(crate) speed: f32,
@@ -42,6 +69,7 @@ impl Clip {
             below,
             above,
             cast: Vec::new(),
+            boughs: None,
             seconds,
             speed: 1.0,
             delay,
@@ -68,16 +96,46 @@ impl Clip {
         self.frames
     }
 
+    /// The plants of a collage on a branch, with their cutouts. They have to come before the birds.
+    pub fn with_boughs(mut self, boughs: Boughs, planted: &[Planted], cutouts: &[Bird]) -> Self {
+        let plants = boughs.plants.iter().zip(planted).zip(cutouts);
+        let plants = plants.map(|((swaying, planted), cutout)| {
+            Waving::new(swaying, planted, cutout, FINER, Light::default())
+        });
+        let plants = plants.collect();
+        self.boughs = Some((boughs, plants));
+        self
+    }
+
     /// Another bird, in front of the others.
     pub fn add(&mut self, puppet: Puppet, act: Act) {
-        self.cast.push((puppet, act.in_steps()));
+        let boughs = self.boughs.as_ref().zip(puppet.foot);
+        let holds_on = boughs.and_then(|((boughs, _), foot)| boughs.hold(foot, &puppet.place));
+        self.cast.push(Player {
+            puppet,
+            act: act.in_steps(),
+            holds_on,
+        });
+    }
+
+    /// How the plants are bent at a moment.
+    pub(crate) fn bent(&self, time: f32) -> Vec<Vec<Moved>> {
+        let boughs = self.boughs.as_ref();
+        boughs.map_or_else(Vec::new, |(boughs, _)| boughs.at(time))
     }
 
     pub fn frame(&self, number: usize) -> RgbaImage {
         let time = self.speed * self.seconds * number as f32 / self.frames as f32;
         let mut canvas = self.below.clone();
-        for (puppet, act) in &self.cast {
-            puppet.draw(&mut canvas, &act.pose(time));
+        let bent = self.bent(gif::step(time));
+        if let Some((boughs, plants)) = &self.boughs {
+            for ((swaying, plant), moved) in boughs.plants.iter().zip(plants).zip(&bent) {
+                plant.paint(&mut canvas, &swaying.points(moved));
+            }
+        }
+        for player in &self.cast {
+            let (at, pose) = player.at(time, &bent);
+            player.puppet.draw_at(at, &mut canvas, &pose);
         }
         if let Some(above) = &self.above {
             imageops::overlay(&mut canvas, above, 0, 0);
