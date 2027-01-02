@@ -1,62 +1,60 @@
 > Vigorous writing is concise. A sentence should contain no unnecessary words, a paragraph no unnecessary sentences, for the same reason that a drawing should have no unnecessary lines and a machine no unnecessary parts. This requires not that the writer make all his sentences short, or that he avoid all detail and treat his subjects only in outline, but that he make every word tell.
 
-— "Elementary Principles of Composition", _The Elements of Style_
+— "Elementary Principles of Composition", _The Elements of Style_
 
-# Agent Development Guide
+# Working on beaker
 
-How we plan, decide and write code in this repository. The setup, all commands and the structure of the directories are in [copilot-instructions.md](.github/copilot-instructions.md), and [docs/retrospectives](docs/retrospectives/README.md) explains why some of these rules are here.
+[docs/architecture.md](docs/architecture.md) describes the structure of the code and its design principles. Read [docs/writing.md](docs/writing.md) before you write documentation, help texts, messages, reports or comments. [docs/retrospectives](docs/retrospectives/README.md) explains why some of the rules on this page exist.
 
-## Focus Areas
+## What beaker should be
 
-- **Rust (`beaker/`, `beaker-cli/`, `beaker-gui/`)**: `beaker/` is the library, `beaker-cli/` the command-line tool, and `beaker-gui/` the desktop app. Check the `beaker-ci.yml` and `beaker-gui-ci.yml` workflows.
-- **Python/Training**: Separate top-level environments. New models test against CLI requiring both directories.
+- **One library, several programs.** The library does the work. The command-line tool, the desktop app and the website use it, and the last two share nearly all of their code.
+- **A good Unix tool.** Commands can be combined with each other and with other programs, and both scripts and agents can use them.
+- **Fast on old computers and slow networks.** The results must not depend on how fast a computer is, so don't shrink photos or use another model on a slow one. Small numerical differences between a CPU and a GPU are fine.
+- **Fun.** Beaker should feel like ordinary software that does surprising things with your bird photos, and not like a way to run models.
+- **Defaults, not limits.** Rules about what looks good only apply to what beaker chooses by itself. What somebody chooses or places by hand is always followed, and changing one bird doesn't change the others.
 
-## Proposal Planning & Technical Decision Making
+## Setup
 
-When developing proposals, technical plans, or architectural changes, align with these core principles:
+You need Rust 1.93 or newer (`rustup update`), `just` and `cargo-nextest`. Both tools are available as prebuilt binaries:
 
-### Evidence-Based Development
-- **Back all performance claims with real benchmarks** - no made-up numbers
-- **Measure before optimizing** - implement timing infrastructure and collect actual data
-- **Script reproducible benchmarks** - provide scripts for others to validate claims
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
+curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin   # latest/mac on macOS
+just models   # download the models for the end-to-end tests, about 40 MB
+```
 
-### Simplicity and Incrementalism
-- **Look for the cause behind a bug** - if similar bugs keep coming back, don't patch the next one. Describe the system, its states and what must always be true, and find a design that guarantees it. The code should get simpler
-- **Start simple** - especially when evidence doesn't point to large benefits from complexity
-- **Eliminate redundancy** - consolidate similar functions and remove code duplication aggressively
-- **Use generic solutions** - prefer reusable implementations over model-specific code
-- **Accept breaking changes** - don't prioritize backwards compatibility during development
+`just --list` shows all recipes. The most important ones are:
 
-### Ergonomics Over Performance
-- **Prioritize user experience** - when performance gains are modest (< 5%), choose user ergonomics
-- **Separate concerns cleanly** - APIs should make sense without requiring codebase-wide context
-- **Use configuration-based coordination** - expand existing config mechanisms for cross-API communication
+| Command | Description |
+|---|---|
+| `just fmt`, `just lint` | Format the code, and run clippy, where every warning is an error |
+| `just ci-dev` | Run clippy and the unit tests |
+| `just ci` | Run everything that GitHub runs for the library and the command-line tool |
+| `just gui-ci` | Run the checks and tests of the GUI |
+| `just web` | Build the website and serve it on this computer |
 
-### Parallel Development Planning
-- **Structure work into orthogonal issues** - independent, well-scoped GitHub issues for concurrent execution
-- **Document dependencies explicitly** - ensure each maintains working test state
-- **Phase conservatively** - move complex optimizations to later phases
+`beaker-gui/`, `beaker-web/` and `beaker-engine/` are workspaces of their own, so run cargo in those directories to build them. The `fast` profile, which is optimized but links within seconds, only exists in the main workspace:
 
-### Technical Debt Reduction
-- **Unify tooling** - consolidate multiple scripts with similar purposes
-- **Apply consistent patterns** - use same architectural patterns across similar components
-- **Design maintainable interfaces** - APIs that automatically benefit from future enhancements
+```bash
+cargo run --profile fast --bin beaker -- boxes example.jpg
+```
 
-## API Tool Usage Guidelines
+## Directories
 
-**Always prioritize GitHub API tools over browser automation** when available:
+| Path | Contents |
+|---|---|
+| `beaker/` | The library |
+| `beaker-collage/`, `beaker-animation/` | Arranging, drawing and moving cutouts of birds, without any models |
+| `beaker-cli/` | The command-line tool, with one file per command in `src/commands/` |
+| `beaker-gui/` | The GUI for the desktop and the website |
+| `beaker-engine/`, `beaker-web/` | Running the models in browsers |
+| `detector_model/`, `species_model/`, `cutout_model/`, `quality_model/` | Data preparation, training, evaluation and export of the models |
+| `evaluation/` | Evaluation of the hand-written rules, and measurements of speed |
+| `scripts/`, `tools/` | Scripts that make the files we ship, and scripts for GPUs, datasets and releases of models |
+| `archive/` | Code of the models that beaker no longer uses, and old experiments |
 
-**Use GitHub API tools for:**
-- GitHub Actions workflows and logs
-- Pull requests, issues, and comments
-- Repository contents, commits, and security alerts
-
-**Only use browser tools when:**
-- Required information unavailable via GitHub API
-- Testing actual user interface functionality
-- Working with non-GitHub websites
-
-## Development Workflow
+## Workflow
 
 1. Make a small change, and run the tests that are new or cover it until they pass:
    `cargo nextest run --cargo-profile fast -p beaker species` runs the tests of `beaker/` with "species" in their name.
@@ -66,39 +64,32 @@ When developing proposals, technical plans, or architectural changes, align with
 
 **If `main` is broken, repair it before you add anything.** A test that only fails sometimes, or only on slow computers, also counts as broken. Find the cause before you repeat or skip the test: it usually shows that something in the program depends on the order or the speed of events.
 
-## Writing
+## Decisions
 
-Read [docs/writing.md](docs/writing.md) before you write documentation, help texts, messages, reports or comments.
+- **Measure.** Every claim about speed or quality needs a measurement that others can repeat with a script in the repository. Hand-written rules are evaluated like models: choose them on one set of photos, and report the result on another one that you haven't looked at before.
+- **Look for the cause behind a bug.** If similar bugs keep coming back, don't patch the next one. Describe the system, its states and what must always be true, and find a design that guarantees it. The code should get simpler.
+- **Start simple.** Only build what is needed now, and prefer one general solution to several special ones. Remove what is no longer used.
+- **Break things if it helps.** We don't keep old commands, options, file formats or addresses for compatibility yet.
 
-## Coding Standards
+## Code
 
-### DRY (Don't Repeat Yourself)
-- Extract common functionality into reusable functions/modules
-- Avoid duplicating code across files
-- Use configuration files for repeated values
-- **Implement functions ergonomically**: When possible, implement path-based functions via byte-based versions (e.g., `calculate_md5(path)` via `calculate_md5_bytes()`)
+- Put code that several programs need into the library, and don't copy it. Where possible, a function that takes a path calls one that takes bytes, because there are no files in a browser.
+- Error messages say what failed and what to do about it. No emojis, and colors only through `env_logger` styles, which respect `NO_COLOR`, `--no-color` and pipes.
+- Keep each change small, and limit it to one topic.
 
-### YAGNI (You Aren't Gonna Need It)
-- Implement only what's currently needed
-- Avoid over-engineering solutions
-- Keep interfaces simple and focused
-- **Inline trivial wrappers**: Replace 1-line wrapper functions with direct calls to avoid unnecessary indirection
+## Tests
 
-### Code Style Standards for Rust code
-- **Output**: No emojis. Use color only through `env_logger` styles, which respect `NO_COLOR`, `--no-color` and pipes
-- **Consistent formatting**: Use `cargo fmt` for automatic code formatting
-- **Clear error messages**: Include context and suggestions in error messages
+- Unit tests are in the module that they test. They don't use the network or any models.
+- The tests in `beaker-cli/tests/cli.rs` run the actual binary with the actual models in a temporary directory. They set environment variables only for that process, because other tests run at the same time.
+- Other tests that need a downloaded model are marked with `#[ignore]`. `just test` and `just gui-test` run them anyway.
+- One test compares the fields listed in `docs/json.md` with the JSON output of all commands, so update that file if you change a field.
 
-### Good PR Characteristics
-- **Small diff**: Minimize the number of changed lines
-- **Simple and targeted**: Address one specific issue per PR
-- **Breaking changes are acceptable**: Don't prioritize backwards compatibility at this development stage
-- **Preserve example files**: Do not delete `example-no-bg.png`, `example_cutout.png` and the `example*.jpg` files, which the README and the tests use
-- **No test artifacts**: Do not commit test output files (crops, cutouts, JSON Lines), temporary files, or build artifacts
+## Files that should not be committed
 
-### Test Environment Variable Isolation
-Environment variable functionality is tested using integration tests with subprocess execution, which avoids race conditions by setting environment variables only on subprocesses rather than modifying the global process environment.
+Don't commit output files (`*_cutout.png`, `*_crop-*.jpg`, `*_boxes.jpg`), models, credentials, or photos without a free license. The example images in the root directory are used by the README and the tests, so don't delete them.
 
 ## Troubleshooting
 
-See [copilot-instructions.md](.github/copilot-instructions.md#troubleshooting). If the build fails in `ort-sys`, it probably couldn't download ONNX Runtime from `cdn.pyke.io`.
+- **A model can't be downloaded.** `beaker models` shows which models are missing and where they are stored. If your network blocks `github.com` or `release-assets.githubusercontent.com`, copy the file to that directory, or pass it with `--model-path`.
+- **The build fails in `ort-sys`.** It probably couldn't download ONNX Runtime from `cdn.pyke.io`.
+- **A commit is rejected.** The pre-commit hooks may have fixed some files. Check the changes with `git diff`, stage them, and commit again.

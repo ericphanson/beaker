@@ -519,6 +519,6 @@ just ci          # all checks and tests, as in CI
 | [`evaluation/`](./evaluation/) | Tests of the hand-written rules |
 | [`archive/`](./archive/) | Code of the models that beaker no longer uses, and old experiments |
 
-See [`.github/copilot-instructions.md`](./.github/copilot-instructions.md) for more on the development workflow.
+See [`AGENTS.md`](./AGENTS.md) for more on the development workflow.
 
 The code in this repository was largely written by Claude.
