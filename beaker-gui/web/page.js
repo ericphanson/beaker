@@ -17,13 +17,15 @@ const frames = new URLSearchParams(location.search).has('frames') ? await import
 // The sizes of the owner's photos, by the paths that beaker knows them by. The worker has the files.
 const known = new Map();
 
+let removing = 0; // How many times the worker still has to delete all photos
+
 let adding = 0; // How many times somebody has chosen files that beaker does not know yet
 
 // Returns the paths of the files that somebody has chosen.
 async function add(chosen) {
   adding++;
   try {
-    await own(); // Another tab may have added photos
+    if (!removing) await own(); // Another tab may have added photos. But the removed ones would come back from the list
     return keep(chosen);
   } finally {
     adding--;
@@ -124,7 +126,7 @@ document.addEventListener('visibilitychange', noteLarge);
 function startWorker() {
   worker?.terminate();
   worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'beaker photos' });
-  sent = 0;
+  [sent, removing] = [0, 0];
   send('start', { models: MODELS.href, runtime: RUNTIME, examples: EXAMPLES, density: devicePixelRatio, avoid, lines });
   if (given.length) send('files', given);
   if (module) send('program', module);
@@ -139,6 +141,7 @@ function hear(data) {
   if (data.made) made = data.made;
   if (data.text) app.hear(data.text, data.pixels);
   if (data.own) app.hear_own(data.own);
+  if (data.hasRemoved) removing--;
   if (data.lines) {
     const [name, more] = data.lines;
     lines[name] = `${lines[name] ?? ''}${more}\n`;
@@ -307,6 +310,7 @@ function removeOwn(kept) {
   avoid.length = 0;
   lines = {};
   store(AVOID, '[]');
+  removing++;
   send('removeOwn');
   if (given.length) send('files', given);
 }

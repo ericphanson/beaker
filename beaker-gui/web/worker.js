@@ -326,7 +326,7 @@ const answers = {
         sizes.clear();
       }
       tellOwn();
-    });
+    }).then(() => postMessage({ hasRemoved: true }));
   },
 };
 

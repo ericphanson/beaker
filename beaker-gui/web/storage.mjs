@@ -128,13 +128,22 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
     test('a photo with the name of a removed one is another photo', async () => {
       const page = await empty(context, server.address);
       const colors = [];
-      for (const [k, color] of ['red', 'blue'].entries()) {
-        const [path] = await add(page, ['image.jpg'], color, k);
+      const photos = await page.evaluateHandle(() => Promise.all(['red', 'blue'].map((color, k) => photo('image.jpg', color, { more: k }))));
+      for (const k of [0, 1]) {
+        // The second photo comes while the worker still has the first one
+        const [path] = await photos.evaluate(async (photos, k) => {
+          const late = [];
+          worker.postMessage = message => late.push(message);
+          beaker.removeOwn([]);
+          const paths = await beaker.add([photos[k]]);
+          delete worker.postMessage;
+          late.forEach(message => worker.postMessage(message));
+          return paths;
+        }, k);
         await open(page, k, [path]);
         await order(page, k, 'Full', [0, path, 300]);
         const [, [red, , blue]] = await answer(page, k, 'Full');
         colors.push([path, red > blue ? 'red' : 'blue']);
-        await page.evaluate(() => beaker.removeOwn([]));
       }
       assert.deepEqual(colors, [['image.jpg', 'red'], ['image.jpg', 'blue']]);
     });
