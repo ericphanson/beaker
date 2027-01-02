@@ -254,6 +254,19 @@ fn a_photo_of_ones_own_can_be_behind_the_birds() {
         let offer = file(&mut gui);
         assert!(offer.command.contains("--background "), "{}", offer.command);
         assert!(offer.command.contains(&name), "{}", offer.command);
+        let app = gui.state();
+        let piece = &app.views.collages;
+        let Paper::Photo(number) = piece.shown_paper().unwrap() else {
+            unreachable!()
+        };
+        let photo = &app.collection.photos[piece.item(number).photo];
+        let example = crate::examples::at(&photo.source.path).unwrap();
+        let file = piece.leaf().file.unwrap();
+        assert!(
+            String::from_utf8_lossy(&file).contains(&example.source),
+            "{}",
+            example.title
+        );
         press(&mut gui, Key::Escape);
         // The settings are for other collages, too.
         assert!(!matches!(

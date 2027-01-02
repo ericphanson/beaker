@@ -1,18 +1,18 @@
-//! The page with the credits of a collage. It is made while its sheet is open, which is `sheets::credits`.
+//! Prepare the credits while the save sheet is open.
 
 use std::sync::Arc;
 
-use beaker::collage::credit::{Credit, Role};
+use beaker::collage::credit::{Credit, Kind, Role};
 use beaker::collage::page::Words;
 use beaker::species::Name;
 use egui::{ColorImage, Context, TextureHandle, TextureOptions, Ui};
 
-use super::{Collages, PAUSE};
+use super::{is_saving, Collages, PAUSE};
+use crate::collage::animation::FileKind;
 use crate::collage::studio;
-use crate::collage::studio::page::{Contents, Order, Ready, Sitting};
-use crate::collage::Leaf;
+use crate::collage::studio::page::{Contents, Order, Ready, Sitting, Source};
+use crate::collage::{Leaf, Paper};
 use crate::examples;
-use crate::nav::Over;
 use crate::sheets::credits::WIDEST;
 use crate::view::Cx;
 
@@ -142,21 +142,54 @@ impl Collages {
 
     /// Orders the page if its sheet is open and something has changed.
     pub(super) fn make_page(&mut self, ui: &Ui, cx: &Cx) {
-        if cx.nav.over != Some(Over::Credits) {
+        if !is_saving(cx) {
             return;
         }
-        let (Some(live), Some((.., asked))) = (&self.live, &self.ordered) else {
-            return;
+        self.credits.is_old = true;
+        let Some(live) = &self.live else { return };
+        let scene = self.scenes.planned_scene();
+        let (source, birds, paper) = if self.kind().has_ground() {
+            let Some(plan) = scene else { return };
+            let source = Source::Scene {
+                number: plan.number,
+                size: self.size,
+            };
+            let paper = self
+                .choice
+                .background
+                .map(Paper::Photo)
+                .or_else(|| plan.scenery.map(Paper::Picture))
+                .unwrap_or_default();
+            (
+                source,
+                plan.birds.iter().map(|(bird, _)| *bird).collect(),
+                paper,
+            )
+        } else {
+            let Some((.., asked)) = &self.ordered else {
+                return;
+            };
+            let plan = &asked.plan;
+            let waits = self
+                .cast
+                .without_joints(&self.in_place(), &self.choice.wanted);
+            if !self.original.has_all(plan, plan.size)
+                || self.waits_for_files(plan)
+                || !waits.is_empty()
+            {
+                return;
+            }
+            let source = Source::Collage {
+                plan: Box::new(plan.clone()),
+                version: [
+                    asked.cut as u32,
+                    asked.fits,
+                    self.cast.joints,
+                    asked.planted,
+                ],
+            };
+            (source, plan.birds.clone(), plan.paper)
         };
-        let plan = &asked.plan;
-        let has_all = self.original.has_all(plan, plan.size) && !self.waits_for_files(plan);
-        // Without their joints, the birds would stand on the lowest point of their outlines. `ask` asks for the same ones.
-        let in_place = self.in_place();
-        let waits = self.cast.without_joints(&in_place, &self.choice.wanted);
-        if !has_all || !waits.is_empty() {
-            self.credits.is_old = true;
-            return;
-        }
         let settings = &cx.settings.credits;
         let [title, note] = &self.credits.words;
         let typed = [title, note, &settings.name].map(Clone::clone);
@@ -166,29 +199,36 @@ impl Collages {
         let (typed, since) = known.unwrap_or((typed, time));
         let [title, note, name] = typed.clone().map(Some);
         self.credits.typed = Some((typed, since));
+        let credit = |number| {
+            let photo = &cx.collection.photos[self.cast.item(number).photo];
+            let example = examples::at(&photo.source.path).filter(|_| cx.has_examples);
+            example.map_or_else(|| Credit::of(Role::Photo, ""), examples::Example::credit)
+        };
         let sitting = |bird: &u32| {
             let item = self.cast.item(*bird);
-            let photo = &cx.collection.photos[item.photo];
-            let example = examples::at(&photo.source.path).filter(|_| cx.has_examples);
             Sitting {
+                number: *bird,
                 photo: item.photo,
                 name: cx.collection.name(item).1.map(|name| Name {
                     probability: 1.0,
                     ..name.clone()
                 }),
-                credit: example.map_or(Credit::of(Role::Photo, ""), examples::Example::credit),
+                credit: credit(*bird),
             }
         };
         let order = Order {
             of: Box::new(Contents {
-                sitters: plan.birds.iter().map(sitting).collect(),
-                plan: plan.clone(),
-                version: [
-                    asked.cut as u32,
-                    asked.fits,
-                    self.cast.joints,
-                    asked.planted,
-                ],
+                source,
+                sitters: birds.iter().map(sitting).collect(),
+                background: match paper {
+                    Paper::Photo(number) => Some(Credit {
+                        role: Role::Background,
+                        kind: Some(Kind::Photo),
+                        ..credit(number)
+                    }),
+                    _ => None,
+                },
+                moves: self.output() != FileKind::Picture,
             }),
             words: Words {
                 title,
@@ -210,8 +250,18 @@ impl Collages {
             return ui.ctx().request_repaint_after(rest);
         }
         #[cfg(target_arch = "wasm32")]
-        if !self.credits.files.bring(live, &self.needed(), plan.paper) {
-            return;
+        {
+            let plants = match scene.filter(|_| self.kind().has_ground()) {
+                Some(scene) => scene.plants.clone(),
+                None => self.needed(),
+            };
+            if !self.credits.files.bring(live, &plants, paper) {
+                return;
+            }
+        }
+        if last.is_none_or(|(_, last)| last.of != order.of) {
+            self.credits.page = None;
+            self.credits.problem = None;
         }
         let number = last.map_or(0, |(number, _)| *number) + 1;
         live.order(studio::Order::Page(number, order.clone().into()));

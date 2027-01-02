@@ -355,7 +355,7 @@ impl Bands {
 /// The kind of file that a scene or an animation is saved as.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FileKind {
-    /// The best moment of a scene.
+    /// A collage or the best moment of a scene.
     Picture,
     #[default]
     Gif,
@@ -366,7 +366,7 @@ pub enum FileKind {
 }
 
 impl FileKind {
-    /// Only a scene can be a picture here, and only birds that move can be something else.
+    /// A still piece only offers the first choice.
     pub const ALL: [Self; 4] = [Self::Picture, Self::Gif, Self::Script, Self::Page];
 
     pub fn title(self) -> &'static str {

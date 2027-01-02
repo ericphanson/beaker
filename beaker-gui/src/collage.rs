@@ -1233,7 +1233,9 @@ pub enum Make {
     Star,
     /// Puts a decoration in front of the birds or behind them.
     InFront(bool),
-    /// The kind of file to save.
+    /// Picture, film or website.
+    Output(animation::FileKind),
+    /// The file format of a picture.
     File(studio::Kind),
     /// The title of the page with the credits, and the sentence below it.
     Words([String; 2]),

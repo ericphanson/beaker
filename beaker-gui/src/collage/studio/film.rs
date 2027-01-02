@@ -57,7 +57,7 @@ pub struct Film {
 type Step = Box<dyn FnMut() -> Result<Made> + Send>;
 
 /// Everything that can be seen in a file.
-struct Set {
+pub(super) struct Set {
     scene: Arc<Scene>,
     birds: Vec<Bird>,
     skins: Arc<[Skin]>,
@@ -83,13 +83,17 @@ impl Film {
 
 impl Set {
     /// The best moment.
-    fn picture(self, size: [u32; 2]) -> Result<Vec<u8>> {
+    pub(super) fn picture(self, size: [u32; 2]) -> (RgbaImage, f32) {
         let Self { scene, birds, .. } = self;
         let moment = scene.best(&birds, &self.skins);
         let size = scene.fitted(moment, &birds, &self.skins, size);
         let painter = Painter::new(scene, &birds, self.skins, self.picture, &[], self.air, size);
         let picture = painter.with_plants(&self.plants).picture(moment);
-        let picture = DynamicImage::from(picture).into_rgb8();
+        (picture, moment)
+    }
+
+    fn jpeg(self, size: [u32; 2]) -> Result<Vec<u8>> {
+        let picture = DynamicImage::from(self.picture(size).0).into_rgb8();
         let mut file = Vec::new();
         JpegEncoder::new_with_quality(&mut file, QUALITY).encode_image(&picture)?;
         Ok(file)
@@ -100,7 +104,7 @@ impl Set {
             let mut set = Some(self);
             return Ok(Box::new(move || {
                 let set = set.take().context("it is made already")?;
-                Ok(Made::All(set.picture(size)?))
+                Ok(Made::All(set.jpeg(size)?))
             }));
         }
         let Self { scene, birds, .. } = self;
@@ -223,11 +227,11 @@ impl Studio {
         })
     }
 
-    fn of_scene(&self, set: &Planned, is_explained: bool) -> Result<Set> {
+    pub(super) fn of_scene(&self, set: &Planned, is_explained: bool) -> Result<Set> {
         let picture = self.whole_stage(set);
         let scene = set.scene.clone();
-        let plants = scene.plants.iter().map(|plant| plant.planted.decoration);
-        let cutouts = plants.clone().map(|plant| {
+        let plants = scene.decorations();
+        let cutouts = scene.decorations().map(|plant| {
             let plant = self.birds.get(&(PLANTS + plant as u32));
             plant.map(|plant| plant.bird.clone())
         });

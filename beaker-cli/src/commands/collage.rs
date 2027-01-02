@@ -634,21 +634,7 @@ fn draw(ready: &Ready, birds: &[Bird], of_photos: &[Credit], args: &Collage) -> 
     let (scene, skins) = (&ready.scene, &ready.skins);
     let time = scene.best(birds, skins);
     let size = scene.fitted(time, birds, skins, args.size);
-    let times = scene.times(size);
-    let places = scene.at(time, skins).into_iter().map(|shown| {
-        let seat = shown.seat();
-        Place {
-            at: Point::new(seat.at.x * times.x, seat.at.y * times.y),
-            size: seat.size * times.x,
-            ..seat
-        }
-    });
-    let [width, height] = size.map(|side| side as f32);
-    let is_seen = |place: &Place| {
-        let bounds = place.bounds(&birds[place.bird]);
-        bounds.right > 0.0 && bounds.left < width && bounds.bottom > 0.0 && bounds.top < height
-    };
-    let places = Vec::from_iter(places.filter(is_seen));
+    let places = scene.places_at(time, birds, skins, size);
     let is_there = |bird: usize| places.iter().any(|place| place.bird == bird);
     let away = scene.actors.iter().filter(|actor| !is_there(actor.bird));
     let elsewhere = Reason::new("Flies past at another moment", Source::Chance, LEFT_OUT);
@@ -663,7 +649,7 @@ fn draw(ready: &Ready, birds: &[Bird], of_photos: &[Credit], args: &Collage) -> 
         size,
         flaws: flaws.collect(),
         reasons: reasons.collect(),
-        plants: scene::decorations(scene).collect(),
+        plants: scene.decorations().collect(),
         left_out: others.chain(away).collect(),
         places,
     };

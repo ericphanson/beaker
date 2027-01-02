@@ -675,17 +675,11 @@ fn in_scene(
     let scene = played(scene, &skins, args)?;
     let ready = Ready::new(scene, skins, set)?;
     let (scene, from, from_where) = (ready.scene.clone(), ready.from.clone(), ready.credits());
-    let still = args.page.credits.is_some().then(|| {
-        let birds_of = |actor: &Actor| {
-            let flying = actor.in_flight().map(|(flying, _)| flying);
-            [Some(actor.bird), flying].into_iter().flatten()
-        };
-        Still {
-            picture: ready.picture(birds, scene.best(birds, &ready.skins), args.size),
-            birds: scene.actors.iter().flat_map(birds_of).collect(),
-            background,
-            plants: scene::decorations(&scene).collect(),
-        }
+    let still = args.page.credits.is_some().then(|| Still {
+        picture: ready.picture(birds, scene.best(birds, &ready.skins), args.size),
+        birds: scene.cast().collect(),
+        background,
+        plants: scene.decorations().collect(),
     });
     let gif = ready
         .has_birds()
@@ -802,7 +796,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         homes[actor.bird].place.bird
     });
     unmet.iter().for_each(|text| log::warn!("{text}"));
-    let plants = Vec::from_iter(scene::decorations(&scene));
+    let plants = Vec::from_iter(scene.decorations());
     let ready = Ready {
         scene: Arc::clone(&scene),
         skins: skins.into(),

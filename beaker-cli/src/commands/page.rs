@@ -130,18 +130,9 @@ impl Finished<'_> {
             .iter()
             .map(|k| sitter(*k))
             .collect::<Result<_>>()?;
-        let mut sheets = Vec::new();
-        for (k, decoration) in self.decorations.iter().enumerate() {
-            let credit = decoration.credit();
-            if sheets.iter().any(|sheet: &Sheet| sheet.credit == credit) {
-                continue;
-            }
-            sheets.push(Sheet {
-                credit,
-                picture: image::load_from_memory(decoration.plate())?.into_rgba8(),
-                holds_birds: k < self.boughs,
-            });
-        }
+        let mut sheets = Sheet::plates(self.decorations, self.boughs, |_, decoration| {
+            Ok(image::load_from_memory(decoration.plate())?.into_rgba8())
+        })?;
         let title = args.title.title();
         let plate = match &args.background {
             Background::Scenery(scenery) => Some(scenery.plate()),

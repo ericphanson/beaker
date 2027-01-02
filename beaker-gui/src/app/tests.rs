@@ -2133,7 +2133,6 @@ fn every_view_fits_every_size() {
             Over::Rules,
             Over::Save,
             Over::Collage,
-            Over::Animation,
             Over::Credits,
             Over::Settings,
             Over::How,
@@ -3278,7 +3277,9 @@ fn a_page_with_the_credits_follows_the_collage_and_what_is_typed() {
         assert!(file.starts_with(b"%PDF") && leaf.picture.is_some());
         (file, leaf.title)
     };
-    click(&mut gui, "Credits");
+    click(&mut gui, "Save");
+    settle(&mut gui);
+    click(&mut gui, "A page with the credits");
     let (first, title) = page(&mut gui, "");
     assert!(!title.is_empty());
     // The collage stays as it is meanwhile, but the birds on the page stand on their feet.
@@ -3307,7 +3308,9 @@ fn a_page_with_the_credits_follows_the_collage_and_what_is_typed() {
     let ctx = gui.ctx.clone();
     gui.state_mut().apply(Action::Make(Make::Of(birds)), &ctx);
     settle(&mut gui);
-    click(&mut gui, "Credits");
+    click(&mut gui, "Save");
+    settle(&mut gui);
+    click(&mut gui, "A page with the credits");
     assert_ne!(page(&mut gui, "").1, title);
 }
 

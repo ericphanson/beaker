@@ -338,7 +338,7 @@ impl Scenes {
             }
         }
         // The button for saving the animation is never active for a moment only.
-        let has_film = collages.film_to_save().0.is_some();
+        let has_film = collages.can_be_saved();
         let is_lost = self.had_film && !has_film;
         let has_news = told != self.told;
         assert!(has_news || !is_lost, "nothing is finished any more");
@@ -521,8 +521,7 @@ impl Visit {
             Act::Save => {
                 let app = self.gui.state_mut();
                 if app.nav.place == Place::Collages && app.views.collages.can_be_saved() {
-                    let over = app.views.collages.saving();
-                    app.apply(Action::Show(over), &ctx);
+                    app.apply(Action::Show(crate::nav::Over::Collage), &ctx);
                 }
             }
             Act::Break => self.gui.state_mut().views.collages.break_down(),
@@ -822,6 +821,28 @@ fn birds_are_cut_out_while_somebody_reads_the_credits() {
     let app = visit.gui.state();
     assert!(app.nav.over.is_some() && app.wait.missing.is_empty());
     assert_eq!(app.views.collages.needs().birds.left(), 0);
+}
+
+/// Vary the screen and the pace as we go through the designs. The preview opens even while the worker is busy.
+#[test]
+fn every_save_sheet_offers_credits() {
+    let sizes = [PHONE, [1280.0, 800.0], [844.0, 390.0]];
+    let mut paces = Pace::ALL.into_iter().cycle();
+    for (design, size) in Kind::ALL.into_iter().zip(sizes.into_iter().cycle()) {
+        let pace = if design.can_move() {
+            paces.next().unwrap()
+        } else {
+            Pace::Still
+        };
+        let mut visit = Visit::of(1, 4, Orders::default(), design, pace);
+        let gui = &mut visit.gui;
+        gui.set_size(size.into());
+        settle(gui);
+        gui.bench.hold("picture");
+        click(gui, "Save");
+        click(gui, "A page with the credits");
+        assert_eq!(gui.state().nav.over, Some(Over::Credits), "{design:?}");
+    }
 }
 
 /// A browser can tap the button as soon as the page reports that it is ready, even while the birds move.

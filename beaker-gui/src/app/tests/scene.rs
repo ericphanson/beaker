@@ -237,6 +237,73 @@ fn the_few_backgrounds_stay_while_birds_come() {
     assert_eq!(first.len(), 7);
 }
 
+/// Compare the links in the PDF with the photographs and artwork in the scene on the screen.
+#[test]
+fn the_credits_of_a_scene_link_only_to_what_was_used() {
+    let mut gui = at_scene(10.0, PHONE);
+    gui.state_mut()
+        .views
+        .collages
+        .choose_format(crate::collage::Format::Screen);
+    click(&mut gui, "Plants that suit");
+    settle(&mut gui);
+    click(&mut gui, "Save");
+    settle(&mut gui);
+    let app = gui.state();
+    let piece = &app.views.collages;
+    let plan = piece.plan_of_scene();
+    assert!(!plan.plants.is_empty());
+    let birds = plan.actors.iter().flat_map(|actor| &actor.birds);
+    let photos = BTreeSet::from_iter(birds.map(|bird| piece.item(*bird).photo));
+    let leaf = piece.leaf();
+    let file = leaf.file.unwrap();
+    let pdf = String::from_utf8_lossy(&file);
+    for (number, photo) in app.collection.photos.iter().enumerate() {
+        let example = crate::examples::at(&photo.source.path).unwrap();
+        assert_eq!(
+            pdf.contains(&example.source),
+            photos.contains(&number),
+            "{}",
+            example.title
+        );
+    }
+    let plants = plan.plants.iter().map(|one| one.credit());
+    let sources = plants.chain(plan.scenery.map(Scenery::credit));
+    let used = BTreeSet::from_iter(sources.filter_map(|credit| credit.source));
+    let all = Decoration::ALL.iter().map(|one| one.credit());
+    let all = all.chain(Scenery::ALL.iter().map(|one| one.credit()));
+    for source in all.filter_map(|credit| credit.source) {
+        assert_eq!(
+            pdf.contains(source.as_ref()),
+            used.contains(&source),
+            "{source}"
+        );
+    }
+    click(&mut gui, FileKind::Picture.title());
+    settle(&mut gui);
+    let picture = gui.state().views.collages.leaf().file.unwrap();
+    assert!(!Arc::ptr_eq(&file, &picture));
+    // The picture can omit a visitor that flies in later. Every bird it
+    // credits must still belong to this film and its plants must stay.
+    let still = String::from_utf8_lossy(&picture);
+    let mut count = 0;
+    for (number, photo) in gui.state().collection.photos.iter().enumerate() {
+        let example = crate::examples::at(&photo.source.path).unwrap();
+        if still.contains(&example.source) {
+            assert!(photos.contains(&number), "{}", example.title);
+            count += 1;
+        }
+    }
+    assert!(count > 0);
+    for source in used {
+        assert!(still.contains(source.as_ref()), "{source}");
+    }
+    click(&mut gui, "A page with the credits");
+    settle(&mut gui);
+    let ready = gui.state().views.collages.leaf().file.unwrap();
+    assert!(Arc::ptr_eq(&picture, &ready));
+}
+
 #[test]
 fn birds_sit_on_plants_in_a_scene() {
     for size in [PHONE, [1280.0, 800.0]] {

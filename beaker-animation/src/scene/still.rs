@@ -64,6 +64,41 @@ impl<'a> Shape<'a> {
 }
 
 impl Scene {
+    /// The birds in a picture of this moment, leaving out those outside the frame.
+    pub fn places_at(
+        &self,
+        time: f32,
+        birds: &[Bird],
+        skins: &[Skin],
+        size: [u32; 2],
+    ) -> Vec<Place> {
+        let times = self.times(size);
+        let places = self.at(time, skins).into_iter().map(|shown| {
+            let seat = shown.seat();
+            Place {
+                at: Point::new(seat.at.x * times.x, seat.at.y * times.y),
+                size: seat.size * times.x,
+                ..seat
+            }
+        });
+        let [width, height] = size.map(|side| side as f32);
+        let is_seen = |place: &Place| {
+            let bounds = place.bounds(&birds[place.bird]);
+            bounds.right > 0.0 && bounds.left < width && bounds.bottom > 0.0 && bounds.top < height
+        };
+        places.filter(is_seen).collect()
+    }
+
+    /// The cutouts used throughout the film. A bird can have a second pose for flight.
+    pub fn cast(&self) -> impl Iterator<Item = usize> + '_ {
+        self.actors.iter().flat_map(super::Actor::cutouts)
+    }
+
+    /// The decorations in front of the background, in drawing order.
+    pub fn decorations(&self) -> impl Iterator<Item = beaker_collage::Decoration> + '_ {
+        self.plants.iter().map(|plant| plant.planted.decoration)
+    }
+
     /// The moment that makes the best picture, in seconds: as many birds as possible are on the canvas as a whole, few are behind
     /// others or behind grass, and those in flight hold their wings as in their photos.
     pub fn best(&self, birds: &[Bird], skins: &[Skin]) -> f32 {

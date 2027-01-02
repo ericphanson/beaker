@@ -563,6 +563,11 @@ impl Scene {
 }
 
 impl Actor {
+    /// The cutouts used by this bird, including its second pose if it has one for flight.
+    pub fn cutouts(&self) -> impl Iterator<Item = usize> {
+        std::iter::once(self.bird).chain(self.in_flight().map(|(bird, _)| bird))
+    }
+
     /// The position in the list of birds of the one that is in the air while this bird is away, and why it is that one.
     pub fn in_flight(&self) -> Option<(usize, &[Reason])> {
         let flight = self.body.flight.as_ref()?;

@@ -1,14 +1,14 @@
-//! The page with the credits of a collage, which can hang or lie beside it. It is made as soon as this opens, and again while
-//! somebody types.
+//! Preview and edit the page with the credits in the save sheet.
 
 use beaker::collage::page::Paper;
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, Rect, Role, Sense, Ui, WidgetInfo};
 
 use super::collage::buttons;
-use super::{choice, quiet, Sheet};
+use super::{choice, quiet};
 use crate::collage::{Leaf, Make};
+use crate::nav::Over;
 use crate::settings;
-use crate::style::{hair, pencil, red, sans, SMALL};
+use crate::style::{field, hair, hover, ink, pencil, red, sans, serif, CORNER, NAME, SMALL};
 use crate::view::collages::text_field;
 use crate::view::{Action, Cx, Verb};
 use crate::widgets;
@@ -16,6 +16,7 @@ use crate::widgets;
 /// The width of the small picture of the page, and that of the large one, if there is so much room.
 const USUAL: f32 = 240.0;
 pub const WIDEST: f32 = 448.0;
+pub const TITLE: &str = "A page with the credits";
 const FIELD: f32 = 46.0;
 const MIME: &str = "application/pdf";
 
@@ -28,6 +29,48 @@ pub struct Credits {
 impl Credits {
     pub fn begin(&mut self) {
         self.is_large = false;
+    }
+
+    pub fn preview(&self, ui: &mut Ui, paper: Paper) -> bool {
+        let size = vec2(72.0, 72.0 * paper.ratio());
+        let width = ui.available_width();
+        let (area, response) = ui.allocate_exact_size(vec2(width, size.y + 20.0), Sense::click());
+        let painter = ui.painter();
+        painter.rect_filled(
+            area,
+            CORNER,
+            if response.hovered() { hover() } else { field() },
+        );
+        let page = Rect::from_min_size(area.min + vec2(12.0, 10.0), size);
+        painter.rect_filled(page.expand(1.0), 0.0, hair());
+        if let Some(picture) = &self.leaf.picture {
+            painter.image(
+                picture.id(),
+                page,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        let note = match (&self.leaf.problem, &self.leaf.picture) {
+            (Some(_), _) => "The page couldn’t be made.",
+            (_, None) => "Making the page…",
+            _ => "A PDF to print and keep beside your picture.",
+        };
+        let room = (width - size.x - 62.0).max(1.0);
+        let heading = painter.layout(TITLE.into(), serif(NAME), ink(), room);
+        let words = painter.layout(note.into(), sans(SMALL), pencil(), room);
+        let height = heading.size().y + 4.0 + words.size().y;
+        let at = pos2(page.right() + 14.0, area.center().y - height / 2.0);
+        let below = at + vec2(0.0, heading.size().y + 4.0);
+        painter.galley(at, heading, ink());
+        painter.galley(below, words, pencil());
+        let tip = area.right_center() - vec2(14.0, 0.0);
+        for y in [-5.0, 5.0] {
+            painter.line_segment([tip - vec2(5.0, y), tip], egui::Stroke::new(1.6, pencil()));
+        }
+        widgets::focus_ring(ui, &response, area);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, TITLE));
+        response.on_hover_cursor(CursorIcon::PointingHand).clicked()
     }
 
     /// The page. A touch makes it larger or smaller.
@@ -77,12 +120,12 @@ fn set(cx: &mut Cx, change: impl FnOnce(&mut settings::Credits)) {
     cx.act(Action::Set(Box::new(settings)));
 }
 
-impl Sheet for Credits {
-    fn title(&self, _: &Cx) -> String {
-        "A page with the credits".into()
-    }
-
-    fn body(&mut self, ui: &mut Ui, cx: &mut Cx) {
+impl Credits {
+    pub fn edit(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        if widgets::link(ui, "Back to save options").clicked() {
+            cx.act(Action::Show(Over::Collage));
+        }
+        ui.add_space(6.0);
         let now = cx.settings.credits.clone();
         let paper = now.paper();
         self.picture(ui, paper);
@@ -128,7 +171,7 @@ impl Sheet for Credits {
         }
     }
 
-    fn foot(&self, _: &Cx) -> Vec<Verb> {
+    pub fn buttons(&self) -> Vec<Verb> {
         let Leaf {
             file,
             name,
