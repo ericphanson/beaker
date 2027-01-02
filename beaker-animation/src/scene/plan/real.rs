@@ -10,7 +10,7 @@ use super::{Planner, Player, Sizes};
 use crate::pace::Way;
 use crate::reason::{Reason, Source};
 use crate::scene::habit::{Role, ON_GROUND};
-use crate::scene::stage::{name_of, Stage};
+use crate::scene::stage::{name_of, Stage, CLEAR};
 
 /// The true size to the eye of a bird about which nothing is known, in centimeters: that of a thrush.
 pub const UNKNOWN: f32 = 12.0;
@@ -23,8 +23,6 @@ const LARGER: f32 = 2.5;
 /// Birds that are at least this many times as far away as the nearest one never make the others larger. Otherwise, small birds on distant
 /// lamps would make giants of those in front.
 const FAR_AWAY: f32 = 2.0;
-/// A bird prefers to stand no farther away than where it looks this large.
-const CLEAR: f32 = 0.032;
 /// A single bird that is still smaller than this is made somewhat larger.
 const SPECK: f32 = 0.018;
 /// Birds in the air can be at any distance. They look as large as those on the ground or on a perch, but the one in the middle has
@@ -204,17 +202,27 @@ impl Planner {
         player.true_size() * meter * self.near_of(player)
     }
 
-    /// The far edge of a zone for this bird. A small bird in a place whose scale is known is nearer, because nobody would see it at
-    /// the far edge, but every bird has a good part of the zone.
+    /// The far edge of a zone for this bird. If the scale of the place is known, the first bird stands no farther away than where it
+    /// still has the size [`CLEAR`], and a small one, which never has it, is close to the near edge. Each bird that comes after it has
+    /// more room behind, because they would stand in a row otherwise.
     pub fn visible_from(&self, player: &Player, [far, near]: [f32; 2]) -> f32 {
-        const LEAST: f32 = 0.4;
+        /// The part of the zone that every bird has at least, and how much more it has for each one that is there already, in its own
+        /// heights.
+        const LEAST: f32 = 0.3;
+        const BEHIND: f32 = 0.8;
         let (Some(meter), Some(horizon)) = (self.sizes.meter, self.sizes.horizon) else {
             return far;
         };
         let size = player.true_size() * meter;
         let needs = CLEAR * self.canvas.x.min(self.canvas.y) / size;
         let y = horizon + (self.sizes.edge - horizon) * needs;
-        far.max(y.min(near - LEAST * (near - far)))
+        let is_beside = |role: Role| match role {
+            Role::Fly | Role::Perch => false,
+            role => (role == Role::Walk) == (player.role == Role::Walk),
+        };
+        let others = self.actors.iter().filter(|actor| is_beside(actor.role));
+        let behind = BEHIND * others.count() as f32 * player.bounds.size().y * size;
+        far.max(y.min(near - LEAST * (near - far)) - behind)
     }
 }
 

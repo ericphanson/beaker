@@ -92,6 +92,11 @@ const CHOSEN: [Scenery; 12] = [
     Scenery::Clouds,
 ];
 
+/// The size that birds on the ground and on the water should have if the scale of the place is known: their size to the eye, as a part of
+/// the shorter side of the canvas. To reach it, a scene shows a smaller part of the photo, and birds stand nearer. In scenes that people
+/// like, the bird in the middle is 12 to 15% as high as the picture, which is about this size.
+pub(super) const CLEAR: f32 = 0.08;
+
 fn whole() -> [f32; 2] {
     [0.0, 1.0]
 }
@@ -391,22 +396,22 @@ impl Stage {
         })
     }
 
-    /// How much of the height a canvas can show so that the birds are still large enough to be seen, if the scale of the place is
-    /// known where they are.
+    /// How much of the height a canvas can show so that the bird in the middle is still large enough, if the scale of the place is known
+    /// where the birds are.
     fn enough(&self, needs: Needs, canvas: f32) -> Option<f32> {
-        /// The size to the eye of the bird in the middle, as a part of the shorter side of the canvas.
-        const SEEN: f32 = 0.045;
+        /// The same as [`CLEAR`] for birds that sit. In a smaller part of the photo, there may be no ground for birds that come later.
+        const SITS: f32 = 0.045;
         let (wider, higher) = (canvas.max(1.0), (1.0 / canvas).max(1.0));
         let size = needs.size / 100.0;
         // One meter on a perch is a part of the width, and on the ground a part of the height.
         let perch = |perch: &Perch| {
             let [left, right] = perch.meter?;
-            let wide = size * (left + right) / 2.0 * wider / SEEN;
+            let wide = size * (left + right) / 2.0 * wider / SITS;
             Some(wide * self.ratio / canvas)
         };
         let zone = |[far, near]: [f32; 2]| {
             let below = far + 0.6 * (near - far) - self.horizon?;
-            Some(size * below / self.eye? * higher / SEEN)
+            Some(size * below / self.eye? * higher / CLEAR)
         };
         let perches = self.perches.iter().filter(|_| needs.perched > 0);
         let water = self.water.filter(|_| needs.water > 0);

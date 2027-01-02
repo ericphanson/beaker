@@ -1,13 +1,15 @@
 //! Measures how large birds are in scenes, compared with their true size there: a table with a line for each bird that doesn't fly.
 //! `meter` is the length of a meter where it is, in pixels, and `times` its size divided by the true one. `height` is a fraction of the
 //! height of the canvas, and `length` and `seen`, its size to the eye, which a long tail doesn't change, are fractions of its shorter side.
+//! `x` and `y` are where its feet are on the canvas, `hidden` is the largest part of it that one bird in front covers, and `photo` is how
+//! much of the height of the photo the canvas shows.
 //!
 //! cargo run --profile fast -p beaker-animation --example sizes -- BIRDS [OPTION=VALUE ...]
 //!
-//! BIRDS is the `birds.json` of the example `birds` of `beaker`. Each scene takes some of `pool` birds that are drawn by chance from one
-//! half of the photos. Options: `half=0`, `seeds=1,3`, `counts=3,5,8,12`, `pool=30`, `size=1200x800`, `grow=1` for scenes that begin
-//! with five birds before the others come, as in the GUI, `only=quay-3-1,farm-5-1` for some of the scenes, and `draw=DIRECTORY` for
-//! their pictures.
+//! BIRDS is the `birds.json` of the example `birds` of `beaker`. Each scene takes some of `pool` birds that are drawn by chance from
+//! one half of the photos. Options: `half=0`, `seeds=1,3`, `counts=3,5,8,12`, `pool=30`, `size=1200x800`, `grow=1` for scenes that
+//! begin with five birds before the others come, as in the GUI, `moment=5` in seconds, `only=quay-3-1,farm-5-1` for some of the scenes,
+//! and `draw=DIRECTORY` for their pictures.
 
 #[path = "common/cutouts.rs"]
 #[allow(dead_code)]
@@ -19,7 +21,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use beaker_animation::scene::{Choice, Plot, Reel, Role, Scene, Stage};
 use beaker_animation::{Lively, Skin};
-use beaker_collage::geometry::Dice;
+use beaker_collage::geometry::{Dice, Rect};
 use beaker_collage::{image, Bird};
 use rayon::prelude::*;
 
@@ -27,8 +29,6 @@ use cutouts::{bird, list, skin, Options};
 
 /// So many birds are there before the others come.
 const FIRST: usize = 5;
-/// The moment of the picture, in seconds.
-const MOMENT: f32 = 5.0;
 
 struct Job {
     name: String,
@@ -82,7 +82,9 @@ fn main() -> Result<()> {
         }
     }
     let lines = jobs.par_iter().map(|job| run(job, &birds, &options));
-    println!("scene\tknown\tbird\trole\ton\tmeter\ttimes\theight\tlength\tseen");
+    println!(
+        "scene\tknown\tbird\trole\ton\tmeter\ttimes\theight\tlength\tseen\tx\ty\thidden\tphoto"
+    );
     lines
         .collect::<Result<Vec<_>>>()?
         .iter()
@@ -100,6 +102,13 @@ fn half_of(known: &serde_json::Value) -> u32 {
 fn hash(text: &str) -> u32 {
     let mix = |hash: u32, byte: u8| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
     text.bytes().fold(0x811c_9dc5, mix)
+}
+
+/// Which part of a box another one covers.
+fn covered(own: &Rect, other: &Rect) -> f32 {
+    let wide = own.right.min(other.right) - own.left.max(other.left);
+    let high = own.bottom.min(other.bottom) - own.top.max(other.top);
+    wide.max(0.0) * high.max(0.0) / (own.size().x * own.size().y)
 }
 
 /// The lines of one scene, and its picture if somebody wants it.
@@ -147,7 +156,13 @@ fn run(job: &Job, all: &[(Bird, Skin)], options: &Options) -> Result<String> {
         }
     };
     let mut lines = String::new();
-    for shown in scene.at(MOMENT, &skins) {
+    let moment: f32 = options.get("moment", 5.0);
+    let all = scene.at(moment, &skins);
+    let boxes = Vec::from_iter(all.iter().map(|shown| {
+        let bounds = Rect::around(birds[shown.bird].outline.extremes.iter().copied());
+        Rect::around(bounds.corners().map(|corner| shown.to_canvas(corner)))
+    }));
+    for (shown, own) in all.iter().zip(&boxes) {
         let (actor, bird) = (&scene.actors[shown.actor], &birds[shown.bird]);
         let perch = actor.perch.map(|perch| &scene.perches[perch]);
         // How long one meter is there, in pixels.
@@ -165,8 +180,11 @@ fn run(job: &Job, all: &[(Bird, Skin)], options: &Options) -> Result<String> {
         let [high, side] = [scene.size[1], scene.size[0].min(scene.size[1])].map(|one| one as f32);
         let (x, y) = bird.pixels.dimensions();
         let [x, y] = [x, y].map(|side| side as f32 / bird.unit * shown.size);
+        let in_front = all.iter().zip(&boxes);
+        let in_front = in_front.filter(|(other, _)| other.depth > shown.depth);
+        let hidden = in_front.map(|(_, other)| covered(own, other));
         lines += &format!(
-            "{}\t{}\t{}\t{:?}\t{}\t{:.2}\t{:.3}\t{:.4}\t{:.4}\t{:.4}\n",
+            "{}\t{}\t{}\t{:?}\t{}\t{:.2}\t{:.3}\t{:.4}\t{:.4}\t{:.4}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\n",
             job.name,
             meter.is_some(),
             shown.bird,
@@ -177,6 +195,10 @@ fn run(job: &Job, all: &[(Bird, Skin)], options: &Options) -> Result<String> {
             y / high,
             x.max(y) / side,
             shown.size / side,
+            shown.base.x / scene.size[0] as f32,
+            shown.base.y / high,
+            hidden.fold(0.0, f32::max),
+            scene.part.size().y,
         );
     }
     if let Some(directory) = options.find("draw") {
@@ -184,7 +206,7 @@ fn run(job: &Job, all: &[(Bird, Skin)], options: &Options) -> Result<String> {
         let picture = image::load_from_memory(scenery.file())?.into_rgb8();
         let (scene, skins) = (Arc::new(scene), skins.into());
         let reel = Reel::new(scene, &birds, skins, picture, &[], None, 25.0);
-        let frame = reel.frame((25.0 * MOMENT) as usize);
+        let frame = reel.frame((25.0 * moment) as usize);
         frame.save(format!("{directory}/{}.png", job.name))?;
     }
     Ok(lines)

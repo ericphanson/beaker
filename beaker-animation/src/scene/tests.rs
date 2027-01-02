@@ -2021,6 +2021,42 @@ fn birds_far_away_never_make_those_in_front_larger() {
 }
 
 #[test]
+fn if_all_birds_on_the_ground_are_small_one_of_them_is_near() {
+    let is_measured = |stage: &Stage| stage.eye.is_some() && stage.ground.is_some();
+    let stages = Vec::from_iter(Stage::sceneries().map(Stage::of).filter(is_measured));
+    let mut dice = Dice::new(7);
+    for seed in 0..60 {
+        let count = 1 + dice.below(8);
+        let (birds, skins) = groups_of(&[(SPARROW, &vec![OnGround; count])]);
+        let all = Choice {
+            stage: Some(stages[dice.below(stages.len())].clone()),
+            size: [dice.between(300.0, 1600.0), dice.between(300.0, 1000.0)]
+                .map(|side| side as u32),
+            keys: (0..count as u32).collect(),
+            ..choice(seed, [Plot::Natural, Plot::Rest][dice.below(2)])
+        };
+        // All at once, or some of them later.
+        let first = 1 + dice.below(count);
+        let some = Choice {
+            keys: all.keys[..first].to_vec(),
+            ..all.clone()
+        };
+        let scene = Scene::new(&birds[..first], &skins[..first], &some);
+        let scene = scene.fill(&birds, &skins, &all);
+        let [far, near] = scene.zones.ground.unwrap();
+        let shown = scene.at(0.0, &skins);
+        let nearest = shown.iter().map(|one| one.base.y).fold(0.0, f32::max);
+        let part = (nearest - far) / (near - far);
+        assert!(
+            part > 2.0 / 3.0,
+            "{:?}, {:?}, {count} birds: {part}",
+            all.stage,
+            all.size
+        );
+    }
+}
+
+#[test]
 fn only_as_many_birds_are_there_as_have_room_at_their_true_size() {
     use Scenery::{Forest, Harbor, Railing, Tower, Window};
     const MAGPIE: Traits = Traits {
