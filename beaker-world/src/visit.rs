@@ -13,8 +13,8 @@ use crate::decide::first;
 use crate::fly::LARGE;
 use crate::world::BENDS;
 use crate::{
-    Actor, Begun, Bird, Doing, Gesture, Goal, Goes, Mind, Motion, Offer, On, Reason, Script, State,
-    Surface, Thing, Travel, World, PECK, STEPS, TURNS,
+    Actor, Begun, Bird, Doing, Flight, Gesture, Goal, Goes, Mind, Motion, Offer, On, Reason,
+    Script, State, Surface, Thing, Travel, World, PECK, STEPS, TURNS,
 };
 
 /// A bird comes for what is at least the first part of its food. What is less than the second part only attracts it a little,
@@ -684,7 +684,9 @@ impl World {
     /// Whether a bird comes and leaves on foot or on the water: those that swim, and large ones that walk.
     fn comes_on_foot(&self, bird: &Bird, spot: &Spot) -> bool {
         let goal = spot.goal;
-        let from = self.outside(bird, -goal.facing, self.near(bird, spot), goal.at.y);
+        let from = self
+            .floor
+            .outside(bird.flyer(), -goal.facing, self.near(bird, spot), goal.at.y);
         let can = || self.floor.between(&bird.travel, from, goal.at).is_some();
         match bird.travel {
             _ if spot.perch.is_some() || self.floor.is_paper() => false,
@@ -712,7 +714,9 @@ impl World {
                 true => Goal { at: before, ..goal },
                 false => goal,
             };
-            let mut flight = self.way_in(bird, lands, near, on, dice);
+            let mut flight = self
+                .floor
+                .way_in(bird.flyer(), lands, lands.facing, near, on, dice);
             // Whoever sits there has time to leave.
             let others = self.birds.iter().filter(|other| other.bird.key != bird.key);
             let mut others = others.filter_map(|other| Some((other, other.spot?)));
@@ -728,7 +732,7 @@ impl World {
         if is_floor && from.is_none() && area.is_some() && (swims || is_near()) {
             return Doing::Goes(goal);
         }
-        Doing::Flies(self.way_over(bird, state, goal, near, on))
+        Doing::Flies(self.floor.way_over(bird.flyer(), state, goal, near, on))
     }
 
     /// How a bird leaves.
@@ -740,7 +744,9 @@ impl World {
         } else {
             -1.0
         };
-        let at = self.outside(bird, facing, state.near, state.at.y);
+        let at = self
+            .floor
+            .outside(bird.flyer(), facing, state.near, state.at.y);
         let goal = Goal {
             at,
             facing,
@@ -758,7 +764,7 @@ impl World {
         };
         match self.comes_on_foot(bird, &back) {
             true => Doing::Goes(goal),
-            false => Doing::Flies(self.way_out(bird, state, dice)),
+            false => Doing::Flies(self.floor.way_out(bird.flyer(), state, dice)),
         }
     }
 
@@ -816,12 +822,7 @@ impl World {
                         (state.at, state.up, state.near) = (lands.at, 0.0, flight.near[1]);
                         (state.facing, state.turn) = (lands.facing, lands.turn);
                         state.goes = bird.rests();
-                        next.begun.push(Begun {
-                            gesture: Gesture::Lean(5.0),
-                            since: 0.0,
-                            long: 0.7,
-                            ease: [0.12, 0.5],
-                        });
+                        next.begun.push(Flight::LANDS);
                         next.since = step;
                         next.doing = match lands.at == spot.goal.at {
                             true => Doing::Sits(step + steps(LOOKS, &mut dice)),
@@ -885,7 +886,9 @@ impl World {
             is_home: false,
         };
         State {
-            at: self.outside(bird, -goal.facing, near, goal.at.y),
+            at: self
+                .floor
+                .outside(bird.flyer(), -goal.facing, near, goal.at.y),
             near,
             up: 0.0,
             facing: goal.facing,

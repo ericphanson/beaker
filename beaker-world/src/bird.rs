@@ -236,7 +236,7 @@ impl Habit {
             true => to,
             false => from + (to - from) * part,
         };
-        let (facing, up) = turning(moment.saturating_sub(takes), [side, -side]);
+        let (facing, up) = turning(moment.saturating_sub(takes) as f32, [side, -side]);
         let unit = bird.unit(floor, at);
         let surface = floor.areas.iter().find(|area| area.rect.contains(at));
         let goes = match bird.travel {

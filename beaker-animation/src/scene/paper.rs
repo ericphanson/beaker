@@ -125,7 +125,7 @@ impl Scene {
         let keys = distinct(&keys, homes.len());
         let bodies = birds.iter().zip(skins).map(|(bird, skin)| {
             let (view, _) = View::of(bird, &skin.rig);
-            let can = Able::of(skin, view, Role::Perch, foot(bird), bird.about.others);
+            let can = Able::of(skin, view, Role::Perch, foot(bird), &Habit::of(bird));
             (view, can)
         });
         let bodies = Vec::from_iter(bodies);
@@ -146,7 +146,13 @@ impl Scene {
                 lightness: 0.0,
                 role: Role::Perch,
                 way: Way::Stay,
-                ways: Vec::new(),
+                ways: match bird.is_decoration {
+                    true => Vec::new(),
+                    false => [Way::Stay]
+                        .into_iter()
+                        .chain(can.leaves.then_some(Way::Leave))
+                        .collect(),
+                },
                 verb: "Stays",
                 flaw: None,
                 reasons,
@@ -192,7 +198,7 @@ impl Scene {
             planted: *planted,
             twigs: 0..0,
         };
-        Self {
+        let scene = Self {
             size: paper.size,
             seconds: paper.seconds,
             seed: paper.seed,
@@ -219,7 +225,8 @@ impl Scene {
             plan: None,
             floor: Floor::paper(width / height),
             play: None,
-        }
+        };
+        scene.with_trips_on_paper(birds, skins, homes)
     }
 }
 
@@ -420,7 +427,11 @@ mod tests {
             let mut last = scene.at(0.0, &skins);
             for step in 1..=(seconds / STEP).round() as usize + 1 {
                 let now = scene.at(step as f32 * STEP, &skins);
-                for (now, last) in now.iter().zip(&last) {
+                for now in &now {
+                    // One that has just come back was outside.
+                    let Some(last) = last.iter().find(|last| last.actor == now.actor) else {
+                        continue;
+                    };
                     let off = now.pose.off(&last.pose);
                     assert!(
                         off < 1.0,

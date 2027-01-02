@@ -75,6 +75,12 @@ impl Lively {
         speed: 2.0,
     };
 
+    /// Whether beaker lets a bird fly away by itself, also without a photo in which it flies.
+    pub(crate) fn lets_leave(self) -> bool {
+        const LEAST: f32 = 2.0;
+        self.possible().often >= LEAST
+    }
+
     /// The nearest values that are possible.
     pub(crate) fn possible(self) -> Self {
         let [least, most] = [Self::LEAST, Self::MOST];
@@ -104,7 +110,7 @@ pub struct Wish {
     pub often: f32,
     pub much: f32,
     /// What it does in a scene, if that is one of its [`Actor::ways`](crate::scene::Actor::ways). `None` leaves it to the scene.
-    /// Birds in the places of a collage go nowhere.
+    /// In a collage, they can only stay or leave.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub way: Option<Way>,
     /// Where it is in a scene, if its way [has a side](Way::has_side).
@@ -146,6 +152,8 @@ pub enum Way {
     /// It stays where it stands.
     Stay,
     Sit,
+    /// It stays in its place, but flies away once and comes back.
+    Leave,
 }
 
 impl Way {

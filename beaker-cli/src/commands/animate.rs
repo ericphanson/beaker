@@ -9,7 +9,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use beaker::animation::live::{About, Live, Staged};
 use beaker::animation::scene::{
-    Actor, Brief, Choice, Does, Home, Input, Made, Paper, Reel, Role, Stage,
+    Actor, Brief, Choice, Deed, Does, Home, Input, Made, Paper, Reel, Role, Stage,
 };
 use beaker::animation::{Lively, Rig, Scene, Skin, Way, Wish};
 use beaker::collage::geometry::median;
@@ -270,7 +270,7 @@ fn played(scene: Scene, skins: &[Skin], args: &Animate) -> Result<Scene> {
     Ok(scene)
 }
 
-/// How a bird reacts to the inputs.
+/// When a bird flies away and comes back, and how it reacts to the inputs.
 fn events_of(scene: &Scene, actor: &Actor) -> Vec<Reaction> {
     let events = scene.events().into_iter();
     let events = events.filter(|(_, event)| event.bird == Some(actor.key));
@@ -346,26 +346,34 @@ fn follows(unmet: &[String], args: &Animate) -> Result<()> {
     Ok(())
 }
 
-/// What the scene doesn't follow, and what else is possible.
+/// What the scene or the collage doesn't follow, and what else is possible. `bird_of` is the bird of the cast that an actor shows.
 fn unmet(
     cast: &Cast,
     named: &Named,
     scene: &Scene,
     wishes: &BTreeMap<usize, Wish>,
+    bird_of: impl Fn(&Actor) -> usize,
 ) -> BTreeSet<String> {
     let name = |way: &Way| {
         let known = WAYS.iter().find(|(one, _)| one == way);
         known.map_or("", |(_, name)| *name)
     };
     let mut unmet = BTreeSet::new();
-    let leaves = scene.actors.iter().filter(|one| one.in_flight().is_some());
-    let leaves = Vec::from_iter(leaves.map(|one| one.bird));
-    let missing = Vec::from_iter(scene.left_out.iter().map(|(bird, _)| *bird));
-    for (bird, (who, _)) in named.iter().filter(|(_, (_, who))| who.flying.is_some()) {
-        if !leaves.contains(bird) && !missing.contains(bird) {
-            let why = "it has to sit, stand or swim in the first photo and fly in the second one";
-            unmet.insert(format!("{who} can't leave: {why}"));
-        }
+    for actor in &scene.actors {
+        let Some((name, who)) = named.get(&actor.bird) else {
+            continue;
+        };
+        let wants = |one: &Deed| matches!(one.does, Does::Leave | Does::Come);
+        let why = match who.flying {
+            Some(_) if actor.in_flight().is_none() => {
+                "it has to sit, stand or swim in the first photo and fly in the second one"
+            }
+            None if actor.role == Role::Fly && who.acts.iter().any(wants) => {
+                "it is in the air all the time, because it flies in its photo"
+            }
+            _ => continue,
+        };
+        unmet.insert(format!("{name} can't leave: {why}"));
     }
     for actor in &scene.actors {
         for does in &actor.cannot {
@@ -387,14 +395,15 @@ fn unmet(
     }
     for photo in &cast.photos {
         let birds = scene.actors.iter();
-        for actor in birds.filter(|actor| photo.birds.contains(&actor.bird)) {
+        let birds = birds.map(|actor| (actor, bird_of(actor)));
+        for (actor, bird) in birds.filter(|(_, bird)| photo.birds.contains(bird)) {
             // Somebody who has chosen a place for a bird that stands or sits wants it to stay there.
-            let is_placed = (named.get(&actor.bird)).is_some_and(|(_, who)| who.at.is_some());
-            let wish = wishes.get(&actor.bird);
-            let Some(wish) = wish.filter(|_| !is_placed || actor.role == Role::Fly) else {
+            let is_placed = (named.get(&bird)).is_some_and(|(_, who)| who.at.is_some());
+            let Some(wish) = (wishes.get(&bird)).filter(|_| !is_placed || actor.role == Role::Fly)
+            else {
                 continue;
             };
-            let who = match named.get(&actor.bird) {
+            let who = match named.get(&bird) {
                 Some((who, _)) => who.to_string(),
                 None => name_of(Path::new(&photo.record.photo)),
             };
@@ -404,7 +413,7 @@ fn unmet(
                     true => "there is no time for that, so try more seconds".into(),
                     false => {
                         let ways = Vec::from_iter(actor.ways.iter().map(name)).join(" or ");
-                        format!("in this scene, the bird can only {ways}")
+                        format!("here, the bird can only {ways}")
                     }
                 };
                 unmet.insert(format!("{who} can't {}: {why}", name(&way)));
@@ -635,7 +644,7 @@ fn in_scene(
     };
     let remarks = plan::remarks(named, &choice.places, &scene);
     remarks.iter().for_each(|text| log::warn!("{text}"));
-    let unmet = Vec::from_iter(unmet(cast, named, &scene, &choice.wishes));
+    let unmet = Vec::from_iter(unmet(cast, named, &scene, &choice.wishes, |one| one.bird));
     if named.is_empty() {
         unmet.iter().for_each(|text| log::warn!("{text}"));
     } else {
@@ -772,6 +781,10 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
         scene.label(&placed, &skins);
     }
     let scene = Arc::new(played(scene, &skins, args)?);
+    let unmet = unmet(cast, &Named::new(), &scene, &wishes, |actor| {
+        homes[actor.bird].place.bird
+    });
+    unmet.iter().for_each(|text| log::warn!("{text}"));
     let plants = Vec::from_iter(scene::decorations(&scene));
     let ready = Ready {
         scene: Arc::clone(&scene),
@@ -802,6 +815,9 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
             let (places, why) = collage::in_collage(birds, &arrangement, bird..bird + 1, 0);
             let mut actors = scene.actors.iter();
             let actor = actors.find(|actor| homes[actor.bird].place.bird == bird);
+            let (way, ways) = actor.map_or_else(Default::default, |actor| {
+                (Some(actor.way), actor.ways.clone())
+            });
             let why_it_moves = actor.map_or_else(Vec::new, |actor| actor.reasons.clone());
             let events = actor.map_or_else(Vec::new, |actor| events_of(&scene, actor));
             let names = birds[bird].about.names.as_ref();
@@ -809,8 +825,8 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
             moving.extend(places.into_iter().map(|place| Moving {
                 name: name.map(Into::into),
                 verb: None,
-                way: None,
-                ways: Vec::new(),
+                way,
+                ways: ways.clone(),
                 flaw: None,
                 place: Some(place),
                 wish: wishes.get(&bird).copied(),

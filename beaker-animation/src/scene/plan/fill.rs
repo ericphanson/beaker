@@ -29,8 +29,8 @@ pub(super) struct Asked {
     wish: Wish,
     place: Option<Where>,
     deeds: Vec<Deed>,
-    /// The key of the bird as which it flies away, and when it does.
-    journey: Option<(u32, Vec<[f32; 2]>)>,
+    /// The key of the bird as which it flies away if there is one, and when it does.
+    journey: Option<(Option<u32>, Vec<[f32; 2]>)>,
 }
 
 /// What was decided about a bird, and what was asked for then.
@@ -51,6 +51,7 @@ impl Asked {
         let all = birds.iter().zip(skins).zip(keys).enumerate();
         let all = all.map(|(bird, ((photo, skin), key))| {
             let journey = choice.journeys.get(&bird);
+            let key_of = |bird: usize| keys.get(bird).copied();
             let asked = Self {
                 about: photo.about.clone(),
                 outline: photo.outline.clone(),
@@ -58,7 +59,7 @@ impl Asked {
                 wish: choice.wishes.get(&bird).copied().unwrap_or_default(),
                 place: choice.places.get(&bird).cloned(),
                 deeds: choice.deeds.get(&bird).cloned().unwrap_or_default(),
-                journey: journey.and_then(|one| Some((*keys.get(one.flying)?, one.away.clone()))),
+                journey: journey.map(|one| (one.flying.and_then(key_of), one.away.clone())),
             };
             (*key, asked)
         });
@@ -208,15 +209,16 @@ pub(in crate::scene) fn fill(
         // If nobody was there before, one of the birds can fly away, as in a new scene.
         let pair = cast.journeys.iter().find(|(who, ..)| *who == bird);
         let pair = pair.map(|(_, flying, _)| {
-            let away = once(planner.long, &mut one.own.dice(For::Trip));
-            (flying.bird, vec![away])
+            let mut dice = one.own.dice(For::Trip);
+            let away = once(planner.begin, planner.long, &mut dice);
+            (flying.as_ref().map(|flying| flying.bird), vec![away])
         });
         let journey = planner.journey(&one).or(pair);
         (planner.away).extend(journey.iter().map(|(_, away)| (bird, away.clone())));
         match planner.come(one, &others) {
             Ok(one) => {
                 if let Some((flying, _)) = journey {
-                    planner.leave(&one, &player(flying), None);
+                    planner.leave(&one, flying.map(player).as_ref(), None);
                 }
                 others.push(one);
                 kept -= usize::from(is_new && in_air).min(kept);
@@ -358,7 +360,7 @@ impl Planner {
                 let bird = now(flight.bird)?;
                 Some(Flight { bird, ..flight })
             });
-            if actor.body.flight.is_none() {
+            if actor.body.flight.is_none() && !actor.script.darts() {
                 actor.script.trips.clear();
             }
             self.actors.push(actor);
@@ -376,11 +378,13 @@ impl Planner {
             .collect()
     }
 
-    /// As which bird this one flies away, and when. If nobody has chosen that, it does so as before.
-    fn journey(&self, player: &Player) -> Option<(usize, Vec<[f32; 2]>)> {
+    /// As which bird this one flies away if there is one, and when. If nobody has chosen that, it does so as before.
+    fn journey(&self, player: &Player) -> Option<(Option<usize>, Vec<[f32; 2]>)> {
         let Some(journey) = self.choice.journeys.get(&player.bird) else {
             let Was { actor, .. } = player.was.filter(|was| was.asked.journey.is_none())?;
-            return Some((actor.in_flight()?.0, actor.away()));
+            let flying = actor.in_flight().map(|(flying, _)| flying);
+            let goes_on = flying.is_some() || player.leaves && actor.script.darts();
+            return goes_on.then(|| (flying, actor.away()));
         };
         let speed = self.choice.lively.possible().speed;
         let away = journey.away.iter().map(|[leaves, lands]| {
@@ -389,7 +393,7 @@ impl Planner {
         });
         let mut away = Vec::from_iter(away);
         if away.is_empty() {
-            away.push(once(self.long, &mut player.own.dice(For::Trip)));
+            away.push(once(self.begin, self.long, &mut player.own.dice(For::Trip)));
         }
         Some((journey.flying, away))
     }

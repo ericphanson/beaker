@@ -289,18 +289,20 @@ pub fn acts(
     let (mut journeys, mut deeds, mut wrong) = (BTreeMap::new(), BTreeMap::new(), Vec::new());
     for (&bird, (name, who)) in named {
         let does = (who.away(seconds)).and_then(|away| Ok((who.deeds(&away, seconds)?, away)));
-        match (does, flying.get(name)) {
-            (Err(why), _) => wrong.push(format!("{name}: {why}")),
-            (Ok((_, away)), None) if !away.is_empty() => {
-                let why = "no photo shows it in flight, so add \"flying\"";
-                wrong.push(format!("{name} can't leave: {why}"));
+        let (does, away) = match does {
+            Ok(does) => does,
+            Err(why) => {
+                wrong.push(format!("{name}: {why}"));
+                continue;
             }
-            (Ok((does, away)), flying) => {
-                if !does.is_empty() {
-                    deeds.insert(bird, does);
-                }
-                journeys.extend(flying.map(|&flying| (bird, Journey { flying, away })));
-            }
+        };
+        if !does.is_empty() {
+            deeds.insert(bird, does);
+        }
+        let flying = flying.get(name).copied();
+        // With such a photo, it flies away even if nobody has said when.
+        if flying.is_some() || !away.is_empty() {
+            journeys.insert(bird, Journey { flying, away });
         }
     }
     (journeys, deeds, wrong)

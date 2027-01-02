@@ -2,7 +2,9 @@
 //! somebody wants of a bird, a collage, and a world. They only decide which of it suits the moment.
 
 use beaker_collage::geometry::Point;
+use beaker_collage::traits::Flight;
 
+use super::habit::Habit;
 use super::{Role, View};
 use crate::manner::Picks;
 use crate::skin::{Pose, Skin};
@@ -19,11 +21,14 @@ pub(super) struct Able {
     pub flicks: bool,
     /// How it picks something up at its feet. `None` if it can't, because it sleeps or looks back.
     pub picks: Option<Picks>,
+    /// It can fly away and come back, also without a photo in which it flies. Birds that overlap would do so as one piece.
+    pub leaves: bool,
 }
 
 impl Able {
-    /// `base` is the point of the bird that is on the ground or on the water, in units, and `others` is how many birds overlap it.
-    pub fn of(skin: &Skin, view: View, role: Role, base: Point, others: usize) -> Self {
+    /// `base` is the point of the bird that is on the ground or on the water, in units.
+    pub fn of(skin: &Skin, view: View, role: Role, base: Point, habit: &Habit) -> Self {
+        let others = habit.others;
         let rig = &skin.rig;
         let is_side = view != View::Front;
         let looks_at_us = rig.head.is_some_and(|head| head.looks_at_us);
@@ -38,6 +43,10 @@ impl Able {
                 // They can't bend down one by one.
                 _ => Some(bows(skin)),
             },
+            leaves: role != Role::Fly
+                && !rig.is_flying
+                && others == 0
+                && habit.flight() != Some(Flight::Never),
         }
     }
 }

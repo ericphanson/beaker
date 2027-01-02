@@ -4,7 +4,7 @@ In a scene, the birds of many photos move around in one picture: some circle in 
 
 Three rules decided most of what follows:
 
-- **A bird never does what its photo contradicts.** A bird that sits in its photo never flies, unless another photo shows the same species in flight. Only pixels of the photo move, and beaker draws no new parts of a bird. Shadows, ripples, reflections and wires are drawn, because they belong to the scene and not to the bird.
+- **A bird never does what its photo contradicts.** A bird that sits in its photo never flies around. If it leaves, this takes half a second, in which it is blurred, unless another photo shows the same species in flight. Only pixels of the photo move, and beaker draws no new parts of a bird. Shadows, ripples, reflections and wires are drawn, because they belong to the scene and not to the bird.
 - **If in doubt, less motion.** A calm scene with a few pauses looks better than one in which everything moves all the time, and small mistakes in a cutout are harder to see.
 - **The same photos, options and seed give the same scene,** on any computer. The places of all birds are functions of time, so a slow computer shows fewer frames of the same scene, and a program can jump to any moment.
 
@@ -24,6 +24,7 @@ Three rules decided most of what follows:
 | `plan/join.rs` | Birds that come after the scene was planned, and find a place between the others |
 | `../dice.rs` | The random numbers of each bird |
 | `script.rs` | `Script`: everything that a bird does during the loop, and `Script::state` for what that is at a moment. It includes the trips of birds that fly away and come back |
+| `leave.rs` | Birds that [fly away and come back](#birds-that-fly-away) without a photo in flight, in scenes and collages: which one, and who looks after it |
 | `route.rs` | The routes of the script: where a bird is at a moment, how far away, and how it gets there |
 | `../state.rs` | `State`: what a bird does at a moment, in plain numbers, and the `Camera` |
 | `body.rs` | `Body::show`: what a bird looks like in a state |
@@ -101,6 +102,8 @@ We chose the rule with the same pieces, so these numbers are a little too good.
 | Stands on the ground or in shallow water | Wander, which is to go far with pauses, walk a few steps, or stay. Sit, if the stage has something that suits the species |
 | Sits | Sit |
 
+Every bird that doesn't fly in its photo can also leave, which is to [fly away and come back](#birds-that-fly-away). Birds that overlap in the photo can't, and neither can species that don't fly, such as penguins.
+
 **Natural.** This is the usual plot. Every bird that can wander does so, at its own pace and with its own pauses. A swimmer paddles for a few seconds, glides until it is slow, and rests or turns around before it goes on. A bird on the ground goes a good part of the way through the picture with stops in between, and its legs are beside each other when it stands. A bird whose feet are hidden goes along behind the grass. Two birds whose feet are at nearly the same height avoid each other, and otherwise the nearer one passes in front.
 
 Two kinds of birds move less. If the legs of a bird [can't be moved one by one](animation.md), it goes in small hops in the pose of its photo, so it goes less than half as long as others. A bird whose bill points back to its tail stays, because most of these sleep or look over their backs. We chose this rule with 67 CC0 birds on the ground or in water. It found six of them, of which five slept or looked back, and one was unclear. Among 160 other birds, it found three: one looked back, and two were seen almost from the front. Beaker can't tell yet whether a bird preens its breast. A rule for bills that point to the body only found birds that looked at the camera among the 160, so we left it out.
@@ -154,6 +157,18 @@ Herons, ducks and eagles don't sit on wires (`Player::suits_wire`): birds above 
 If the feet of a bird that sits can't be seen, its body touches the wire or the bough. `foot` in `beaker-collage` finds the point, so it is the same as in a collage. At first, scenes only estimated how far below the middle of the body the feet are, and then a round pigeon floated above its wire. Among 53 CC0 birds without visible feet, three floated before, and none does now.
 
 **Resting** (`Plot::Rest`) is the quiet kind of scene: all birds stay in their places. If another photo shows the same species in flight and from the side, one of the birds crouches, leaps, and flies away after about a third of the loop. A few of the others look up, one after the other, and it comes back before the loop ends, from the other side. So that it doesn't fly across the others, it sits on the highest wire, and it goes to the side and climbs at the angle with the fewest birds in its way. A small bird flies faster, so that it is outside of the picture before its way back begins. In loops shorter than 6 seconds, nobody flies away. The bird changes its photo during the leap, when the wings move most.
+
+## Birds that fly away
+
+A bird of which we only have a photo at rest can fly away, too, in scenes and in collages. It does so like the visitors of a [world](world.md): `Floor::way_out` and `Floor::way_back` plan a `Flight`, which is so quick and blurred that nobody sees that the wings don't move. So there is one piece of code for both, and `Trip` in `script.rs` only says when it happens. A bird comes back to the same place from behind, or from the nearer side if the other one is far away. Then it lands the other way around, and turns afterward.
+
+This happens once in the loop if somebody chooses it (`Way::Leave`), at the times in a plan (`Journey` without `flying`), or by itself in lively pictures (`Lively::lets_leave`). If one of the birds has a photo in flight, this photo is used instead.
+
+**Who leaves.** A small bird near the edge of the picture is best, and chance decides between similar ones (`Scene::cost`). Beaker never chooses the only bird, and none that the edge of its photo or of the picture cuts off, swims far away, or would be seen in the air for more than half a second. Since the rating of a bird doesn't depend on the others, the same one leaves if another bird changes. In a scene, it is also remembered.
+
+**The others** do exactly the same as without it, which a test checks, except that one or two of them look after it. So the plan that a scene keeps (`Scene::fill`) doesn't include a bird that beaker has chosen. If that bird would go around, it stays in one place instead.
+
+**In long loops**, a bird is away for at most 16 seconds. Otherwise, its place would be empty for a minute in an animation for a website.
 
 ## Pace
 

@@ -53,7 +53,7 @@ After `Input::Open`, birds are visitors (`Mind::Visits`). `visit.rs` decides wha
 
 **Food can be anywhere.** `Input::Put` puts it on a perch or on the floor. A perch of a plant can also offer something by itself: `offers` in `decorations.json` has the kind of food, and for how many visits it is enough. So a feeder is a decoration like any other, and there is no second kind of object for it.
 
-**Arriving and leaving** (`fly.rs`) doesn't depend on food. A `Flight` leads from a place to another one, or from or to a point outside the picture, in about half a second. Since most photos show birds with closed wings, the scene turns the bird toward its way and blurs it, as a camera would at 1/30 s. `beaker-animation/src/sway.rs` lets the twig dip when a bird lands, and swing back when it leaves.
+**Arriving and leaving** (`fly.rs`) doesn't depend on food, or on a world: birds also [fly away and come back](scenes.md#birds-that-fly-away) like this in scenes and collages without one. A `Flight` leads from a place to another one, or from or to a point outside the picture, in about half a second. Since most photos show birds with closed wings, the scene turns the bird toward its way and blurs it, as a camera would at 1/30 s. `beaker-animation/src/sway.rs` lets the twig dip when a bird lands, and swing back when it leaves.
 
 **Few birds move at the same time.** Only one sets off in a step, and the next one waits for one to three seconds, also at the end when all of them leave.
 

@@ -8,7 +8,7 @@ use beaker_animation::gif::{Colors, Film};
 use beaker_animation::scene::{Home, Made, Paper, Reel};
 use beaker_animation::{
     Ascent, Bone, Fix, Joint, Limb, Lively, Moment, Moves, Pose, Rig, Scene, Skin, Source, Takeoff,
-    Wish, SECONDS, USUAL,
+    Way, Wish, SECONDS, USUAL,
 };
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgb, RgbImage, Rgba, RgbaImage};
@@ -286,10 +286,21 @@ fn are_quiet(all: &Collage) -> Vec<bool> {
 fn waders(count: usize, lively: Lively, wish: Wish, seconds: f32, seed: u64) -> Collage {
     let (bird, _) = wader();
     let skins = vec![skin(&bird); count];
+    // This is about what they do in their places.
+    let stays = Wish {
+        way: Some(Way::Stay),
+        ..Wish::default()
+    };
     let home = |k: usize| Home {
         key: k as u32,
         place: Place::new(k, Point::new(4.0 * k as f32, 50.0), 1.0),
-        wish: if k == 0 { wish } else { Wish::default() },
+        wish: match k {
+            0 => Wish {
+                way: stays.way,
+                ..wish
+            },
+            _ => stays,
+        },
     };
     let homes = Vec::from_iter((0..count).map(home));
     let paper = Paper {

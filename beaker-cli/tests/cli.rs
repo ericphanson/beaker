@@ -2159,14 +2159,34 @@ fn animate_lets_people_say_how_a_single_bird_moves() {
     let (told, usual) = make(&["--way=a.jpg=stay", "--side=a.jpg=left"]);
     let bird = &told[0]["animation"]["birds"][0];
     assert_eq!(bird["way"], "stay", "{bird}");
-    assert_eq!(bird["ways"], json!(["wander", "walk", "stay"]), "{bird}");
+    assert_eq!(
+        bird["ways"],
+        json!(["wander", "walk", "stay", "leave"]),
+        "{bird}"
+    );
     assert_eq!(bird["wish"]["side"], "left", "{bird}");
     let (_, other) = make(&["--way=a.jpg=stay", "--side=a.jpg=right"]);
     assert!(usual != other);
     let told = folder.beaker(&[SHORT, &[birds, "--way=a.jpg=circle"]].concat());
     assert!(told.status.success());
-    let hint = "the bird can only wander or walk or stay";
+    let hint = "the bird can only wander or walk or stay or leave";
     assert!(errors(&told).contains(hint), "{}", errors(&told));
+    // It can also fly away and come back, and the output says when.
+    for layout in [&[][..], &["--layout=ring"]] {
+        let leaves = [
+            "animate",
+            "--seconds=8",
+            "--size=240x160",
+            "--way=a.jpg=leave",
+        ];
+        let told = folder.json(&[&leaves[..], &[birds], layout].concat());
+        let bird = &told[0]["animation"]["birds"][0];
+        assert_eq!(bird["way"], "leave", "{bird}");
+        assert_eq!(bird["reasons"][0]["from"], "person", "{bird}");
+        let events = bird["events"].as_array().unwrap().iter();
+        let texts = Vec::from_iter(events.map(|event| event["text"].as_str().unwrap()));
+        assert_eq!(texts, ["Flies away", "Comes back"]);
+    }
     for (option, hint) in [
         ("--often=c.jpg=2", "no such photo"),
         ("--much=a.jpg=2", "from 0 to 1.5"),
@@ -2290,12 +2310,12 @@ fn animate_follows_a_plan() {
         ),
         (
             json!({"background": "farm", "birds": {
-                "away": {"photo": "../a.jpg", "acts": [{"time": 3, "does": "leave"}]},
+                "away": {"photo": "../a.jpg", "acts": [{"time": 90, "does": "leave"}]},
                 "look": {"photo": "../a.jpg", "acts": [{"time": 1, "does": "look"}]},
                 "sit": {"photo": "../a.jpg", "on": "bough"},
             }}),
             &[
-                "away can't leave: no photo shows it in flight, so add \"flying\"",
+                "away: there is no second 90 in a film of",
                 "look: \"look\" needs \"to\"",
                 "sit: nothing in the background is called \"bough\", only \"ridge\", \"ground\"",
             ],
@@ -2306,7 +2326,7 @@ fn animate_follows_a_plan() {
                 "fly": {"photo": "../a.jpg", "flying": "../a.jpg"},
             }}),
             &[
-                "turn can't circle: in this scene, the bird can only wander or walk or stay",
+                "turn can't circle: here, the bird can only wander or walk or stay",
                 "fly can't leave: it has to sit, stand or swim in the first photo",
             ],
         ),

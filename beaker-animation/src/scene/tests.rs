@@ -22,6 +22,7 @@ use crate::state::{Goes, State};
 #[path = "../../tests/common/mod.rs"]
 #[allow(dead_code)]
 mod common;
+mod leave;
 mod play;
 
 /// The time between two frames of a film.
@@ -374,8 +375,11 @@ fn no_pose_jumps_in_scenes_of_any_length() {
                             "{role:?}, {plot:?}: {off} at {time} of {seconds} s"
                         );
                         let far = (now.base - last.base).length() / now.size;
+                        // One that darts away is blurred.
+                        let is_blurred = now.blur.length().max(last.blur.length()) > 0.0;
+                        let most = if is_blurred { 1.0 } else { 0.15 };
                         assert!(
-                            far < 0.15,
+                            far < most,
                             "{role:?}, {plot:?}: {far} at {time} of {seconds} s"
                         );
                     }
@@ -801,7 +805,7 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
                         }
                     }
                     assert!(at(trip.farthest()).is_none(), "{case}");
-                    for time in [trip.leaves - trip.begins, trip.lands + trip.begins] {
+                    for time in trip.takes() {
                         let [a, b] = [-0.001, 0.001].map(|by| at(time + by).unwrap());
                         let far = (a.at - b.at).length() / a.size;
                         assert!(far < 0.01, "{case}: jumps by {far} at {time}");
@@ -2524,7 +2528,7 @@ fn birds_are_where_somebody_wants_them() {
 fn birds_leave_and_come_when_somebody_wants_it() {
     let (birds, skins) = birds(&[OnGround, OnGround, InWater, Flying]);
     let journey = |away: &[[f32; 2]]| Journey {
-        flying: 3,
+        flying: Some(3),
         away: away.to_vec(),
     };
     let journeys = BTreeMap::from([
@@ -2670,7 +2674,7 @@ fn a_bird_hops_along_what_it_sits_on() {
         journeys: BTreeMap::from([(
             2,
             Journey {
-                flying: 3,
+                flying: Some(3),
                 away: vec![[14.0, 24.0]],
             },
         )]),

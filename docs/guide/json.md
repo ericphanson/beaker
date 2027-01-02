@@ -89,13 +89,13 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
 | `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `swims` or `circles`. Omitted with `--layout` | |
-| `animation.birds[].way`, `animation.birds[].ways[]` | The same as a value of `--way`, such as `circle`, and all values that are possible for this bird in this scene. Omitted with `--layout` | |
+| `animation.birds[].way`, `animation.birds[].ways[]` | The same as a value of `--way`, such as `circle`, and all values that are possible for this bird in this scene or collage | |
 | `animation.birds[].flaw` | What is wrong with the bird in a scene, such as `Partly hidden`. It is there because there are few others. Omitted if nothing is wrong | |
 | `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored`, `flaw` and `reasons`, as in `collage.places[]` | |
 | `animation.birds[].wish` | What you want of this bird: `often` and `much` (how often and how much it moves, where 1 is like the others), and `way` and `side`. Omitted if none of `--often`, `--much`, `--way` and `--side` names this photo | |
 | `animation.birds[].seed` | What chance decides about this bird depends on this number (below 2^32) and on `--seed`, and not on the other birds. It comes from the name of the photo and the position of the bird there. In a plan, it can be set | |
 | `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each one has the fields `known`, `from`, `sure`, `so` and `text`, which are [explained below](#reasons) | |
-| `animation.birds[].events[]` | With `--input`, how the bird reacts: the time in `seconds`, and a `text` such as `Leaves, because it has eaten enough`. Omitted if it doesn't react to anything | |
+| `animation.birds[].events[]` | When the bird flies away and comes back, and with `--input`, how it reacts: the time in `seconds`, and a `text` such as `Flies away` or `Leaves, because it has eaten enough`. Omitted if none of this happens | |
 | `animation.left_out[]` | Why other birds from this photo are not in the animation, also with `known`, `from`, `sure`, `so` and `text` | |
 | `animation.reasons[]` | Why the scene has this background, and what else is the same for all birds, also with `known`, `from`, `sure`, `so` and `text` | |
 | `quality` | Quality score from 0 to 100, where higher is better | `quality` |
@@ -267,7 +267,7 @@ An option on the command line has priority over the plan. A name in `birds` is o
 | faces | `left` or `right`: the side to which it looks |
 | scale | Like the field `scale` of the plan, but for this bird |
 | height | The height of the bird as a fraction of the height of the picture, from 0.01 to 3. Nothing else changes its size then: not the other birds, not its place, and not `scale` |
-| flying | Path of a second photo that shows this bird, or another one of its species, in flight. It has to be the only bird in that photo. With it, the bird can fly away and come back |
+| flying | Path of a second photo that shows this bird, or another one of its species, in flight. It has to be the only bird in that photo. With it, the bird flies away and comes back with open wings. Otherwise, it darts away so fast that it is blurred |
 | acts | What it does at some moments, such as `[{"time":13,"does":"leave"},{"time":29,"does":"come"}]`, in any order. Around that, beaker lets it do other things, unless `often` is 0. With `acts`, a bird can't have `way` or `side` |
 
 A point `at` can be where beaker would never put a bird, such as in the sky or on a wall. Without `on`, a bird that swims or wades in its photo does so if there is water, and any other bird stands there as in its photo. It only has a shadow on the ground. There, it gets larger and smaller with the distance, and above the horizon, it has its usual size. If you say that it is on the `ground` or the `water`, beaker believes you, also if it has found none in your photo, but not above the horizon.
@@ -283,7 +283,7 @@ A bird that flies in its photo does so around the point `at`: it circles there, 
 
 | What a bird can do | |
 |:--|:--|
-| leave, come | It flies away, or it lands in its place. Both need the field `flying` of the bird. If the first of these acts is `come`, the bird isn't there at the beginning. An animation is a loop, so if a bird leaves and no `come` follows, beaker decides when it comes back |
+| leave, come | It flies away, or it lands in its place. A bird that flies in its photo can't do this. If the first of these acts is `come`, the bird isn't there at the beginning. An animation is a loop, so if a bird leaves and no `come` follows, beaker decides when it comes back |
 | look | It looks where `to` says |
 | preen, peck | It preens, or it picks at the ground |
 | tail | It flicks its tail |

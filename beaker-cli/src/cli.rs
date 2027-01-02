@@ -816,9 +816,10 @@ pub struct Animate {
 
     /// What the bird in a photo does in the scene, such as osprey.jpg=circle. It can circle, pass (fly past), hover, approach
     /// (fly toward you), swim (to one side and back, together with others), drift (stay in its place on the water), walk (a few
-    /// steps), wander (swim or walk its own way through the picture), stay or sit. What is possible depends on its photo and its
-    /// species. The output of --json lists it as `ways`, and the first one is what it does by itself
-    #[arg(long, value_name = "PHOTO=WAY", value_parser = way, conflicts_with = "layout")]
+    /// steps), wander (swim or walk its own way through the picture), stay, sit or leave (fly away once and come back to its
+    /// place). What is possible depends on its photo and its species. The output of --json lists it as `ways`, and the first one
+    /// is what it does by itself. With --layout, a bird can only stay or leave
+    #[arg(long, value_name = "PHOTO=WAY", value_parser = way)]
     pub way: Vec<Said<animation::Way>>,
 
     /// Put the bird in a photo on the left or on the right side of the scene, such as osprey.jpg=left. Birds that circle, pass,
@@ -1484,7 +1485,7 @@ fn times(text: &str, least: f32, most: f32) -> Result<Said<f32>, String> {
 }
 
 /// The values of `--way` and `--side`.
-pub const WAYS: [(animation::Way, &str); 10] = [
+pub const WAYS: [(animation::Way, &str); 11] = [
     (animation::Way::Circle, "circle"),
     (animation::Way::Pass, "pass"),
     (animation::Way::Hover, "hover"),
@@ -1495,6 +1496,7 @@ pub const WAYS: [(animation::Way, &str); 10] = [
     (animation::Way::Wander, "wander"),
     (animation::Way::Stay, "stay"),
     (animation::Way::Sit, "sit"),
+    (animation::Way::Leave, "leave"),
 ];
 const SIDES: [(Side, &str); 2] = [(Side::Left, "left"), (Side::Right, "right")];
 

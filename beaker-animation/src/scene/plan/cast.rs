@@ -23,8 +23,8 @@ pub(super) struct Cast<'a> {
     /// The positions of these in the list, and the others that could be there. Both begin with the best one.
     pub ranks: Vec<usize>,
     pub later: Vec<Player<'a>>,
-    /// Who flies away, as which bird, and when, in the time of the birds.
-    pub journeys: Vec<(usize, Player<'a>, Vec<[f32; 2]>)>,
+    /// Who flies away, as which bird if there is such a photo, and when, in the time of the birds.
+    pub journeys: Vec<(usize, Option<Player<'a>>, Vec<[f32; 2]>)>,
     /// Whether nobody flies, because all birds rest.
     pub rests: bool,
     pub most: usize,
@@ -68,6 +68,7 @@ impl<'a> Player<'a> {
             wish: choice
                 .lively
                 .allow(choice.wishes.get(&bird).copied().unwrap_or_default()),
+            leaves: false,
             place,
             fixed: None,
             is_free: false,
@@ -84,15 +85,19 @@ impl<'a> Player<'a> {
         (player.ways, player.why_stays) = player.ways(choice.plot);
         player.is_extra =
             choice.plot == Plot::Rest && player.role == Role::Fly && !player.is_placed();
+        let stays = |way: &Way| matches!(way, Way::Stay | Way::Drift | Way::Sit);
         if choice.journeys.contains_key(&bird) && player.role != Role::Fly {
             // It comes back to where it was.
-            let stays = [Way::Stay, Way::Drift, Way::Sit];
-            player.ways.retain(|way| stays.contains(way));
+            player.ways.retain(stays);
         }
         // If there is only one, nobody has to choose it. Whether a bird from the ground can sit on something depends on the stage.
         let is_open = |way: &Way| player.role == Role::Walk && *way == Way::Sit;
         let can = |way: &Way| player.ways.len() > 1 && player.ways.contains(way) || is_open(way);
         player.wish.way = player.wish.way.filter(can);
+        if player.wish.way == Some(Way::Leave) {
+            player.leaves = true;
+            player.wish.way = player.ways.iter().copied().find(stays);
+        }
         if player.is_placed() {
             player.wish.side = None;
             // Somebody who passes by would rarely be there.
@@ -110,8 +115,9 @@ impl<'a> Cast<'a> {
         self.players.retain(|player| is_there(&player.bird));
         self.later.retain(|player| is_there(&player.bird));
         self.left_out.retain(|(bird, _)| is_there(bird));
-        let both = |who: &usize, flying: &Player| is_there(who) && is_there(&flying.bird);
-        self.journeys.retain(|(who, flying, _)| both(who, flying));
+        self.journeys.retain(|(who, flying, _)| {
+            is_there(who) && flying.iter().all(|flying| is_there(&flying.bird))
+        });
     }
 
     /// Chooses among all birds of the list. `stage` is there if somebody has chosen it, or if the last attempt has shown that some
@@ -125,7 +131,7 @@ impl<'a> Cast<'a> {
     ) -> Self {
         // These are only other pictures of birds that leave.
         let flying =
-            |player: &Player| (choice.journeys.values()).any(|one| one.flying == player.bird);
+            |player: &Player| (choice.journeys.values()).any(|one| one.flying == Some(player.bird));
         let (doubles, mut players): (Vec<_>, Vec<_>) = all.into_iter().partition(flying);
         let mut left_out = Vec::new();
         players.retain(|player| {
@@ -163,21 +169,33 @@ impl<'a> Cast<'a> {
         }
         let speed = choice.lively.possible().speed;
         let mut journeys = Vec::from_iter(choice.journeys.iter().filter_map(|(who, journey)| {
-            let flying = doubles.iter().find(|one| one.bird == journey.flying)?;
+            let flying = match journey.flying {
+                Some(bird) => Some(doubles.iter().find(|one| one.bird == bird)?.clone()),
+                None => None,
+            };
             let times = journey.away.iter();
             let times = times.map(|times| times.map(|time| time * speed));
-            Some((*who, flying.clone(), times.collect()))
+            Some((*who, flying, times.collect()))
         }));
         let mut chosen = None;
         // Birds in the air don't rest. One of them can be the same bird as one that does.
         let (mut flying, mut players): (Vec<_>, Vec<_>) =
             (players.into_iter()).partition(|player| player.is_extra);
         let is_new = players.iter().all(|player| player.was.is_none());
-        let pair = find_pair(&players, &flying)
-            .filter(|_| is_new && journeys.is_empty() && choice.seconds * speed >= SHORTEST_TRIP);
+        let has_time = choice.seconds * speed >= SHORTEST_TRIP;
+        // If somebody wants certain birds to leave, no others do.
+        let is_open = players.iter().all(|player| !player.leaves);
+        let resting = players.iter().filter(|player| is_open || player.leaves);
+        let pair =
+            find_pair(resting, &flying).filter(|_| is_new && journeys.is_empty() && has_time);
         if let Some((who, k)) = pair {
             chosen = Some(who);
-            journeys.push((who, flying.swap_remove(k), Vec::new()));
+            journeys.push((who, Some(flying.swap_remove(k)), Vec::new()));
+        }
+        for one in players.iter().filter(|one| one.leaves && has_time) {
+            if !journeys.iter().any(|(who, ..)| *who == one.bird) {
+                journeys.push((one.bird, None, Vec::new()));
+            }
         }
         left_out.extend(flying.iter().map(Player::not_at_rest));
 

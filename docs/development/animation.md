@@ -165,7 +165,7 @@ The page Collages shows every piece: a picture if it is still, and a film if it 
 | Still | The best moment of the scene (`Scene::best`), which "Save" makes as a picture | Nobody moves. "Save" has everything that a collage can be |
 | Quiet | The birds stay in their places (`Plot::Rest`) | They do something a third as often as usual, and move less |
 | Natural | They walk, swim and fly around (`Plot::Natural`) | What is usual for the library |
-| Lively | They do something three times as often | The same |
+| Lively | They do something three times as often, and one [flies away and comes back](scenes.md#birds-that-fly-away) | The same |
 
 The numbers are in one table, `Pace::times`. The knobs count relative to the pace, so "How often" at 2 means twice as often as is usual for it. What a design can do is asked of the design: `Kind::can_move` and `Kind::has_ground`. Patterns such as the kaleidoscope have no separate birds, so there is no choice for them. A print is a single picture, so the birds move without it, and it comes back with "Still".
 

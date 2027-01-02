@@ -62,11 +62,19 @@ impl Route {
 
     /// Where a bird begins, or the middle of its way if it always goes on.
     pub fn start(&self) -> Point {
+        self.home().0
+    }
+
+    /// The same, and how much larger the bird is there.
+    pub fn home(&self) -> (Point, f32) {
         match self {
-            Self::Ground(ground) => ground.from,
-            Self::Paddle(paddle) => paddle.legs[0].from,
-            Self::Swim(swim) => swim.center,
-            _ => self.middle().unwrap_or_default(),
+            Self::Ground(ground) => (ground.from, ground.near),
+            Self::Paddle(paddle) => (paddle.legs[0].from, paddle.legs[0].near[0]),
+            Self::Swim(swim) => (swim.center, swim.near[1]),
+            Self::Float(float) => (float.at, float.near),
+            Self::Sit(sit) => (sit.at, sit.near),
+            Self::Stays(state) => (state.at, state.near),
+            _ => (self.middle().unwrap_or_default(), 1.0),
         }
     }
 

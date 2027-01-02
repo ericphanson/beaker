@@ -96,7 +96,7 @@ impl Scene {
             most: choice.most.min(TOGETHER),
             ..choice.clone()
         };
-        let mut scene = Self::new(birds, skins, &first);
+        let mut scene = plan::plan(birds, skins, &first, None, &[]);
         // The others come to the same place
         let mut choice = Choice {
             stage: Some(scene.stage.clone()),
@@ -163,6 +163,8 @@ impl Scene {
         if inputs.iter().any(|(_, input)| *input == Input::Open) {
             self.floor = self.with_perches();
             for actor in &mut self.actors {
+                // Visitors decide for themselves when they come and go.
+                actor.never_leaves();
                 // Birds that only sit in the scene can also stand on the ground.
                 actor.body.has_shadow |= actor.role == Role::Perch && self.paper.is_none();
             }
@@ -193,7 +195,8 @@ impl Scene {
         &self.floor
     }
 
-    /// What happens in the world, each with the second of the film. Birds have the names of their species there.
+    /// What happens, each with the second of the film: who flies away and comes back, and what birds do because of the inputs. Birds
+    /// have the names of their species there.
     pub fn events(&self) -> Vec<(f32, Event)> {
         let worlds = self.play.iter().flat_map(|play| play.worlds.windows(2));
         let name = |key: u32| {
@@ -208,7 +211,10 @@ impl Scene {
             let events = kit::tell(&pair[0], &pair[1], name);
             events.into_iter().map(move |event| (time, event))
         });
-        events.filter(|(time, _)| *time < self.seconds).collect()
+        let events = events.chain(self.trips());
+        let mut events = Vec::from_iter(events.filter(|(time, _)| *time < self.seconds));
+        events.sort_by(|a, b| a.0.total_cmp(&b.0));
+        events
     }
 
     /// The step of the world at a moment of the film.
@@ -268,7 +274,7 @@ impl Scene {
                 }
             }
         };
-        let home = actor.script.state(self.begin);
+        let home = actor.script.at_home(self.begin);
         let (at, near) = home.map_or((Point::default(), 1.0), |state| (state.at, state.near));
         let usual = match actor.role {
             Role::Perch => self.near_perch(actor.perch),
@@ -290,8 +296,7 @@ impl Scene {
 
     /// What the world has to know about a visitor.
     fn taste(&self, actor: &Actor, skin: &Skin) -> Taste {
-        /// Without a trait, a bird is like a thrush that eats a little of everything.
-        const GRAMS: f32 = 80.0;
+        /// Without a trait, a bird eats a little of everything.
         const SOME: f32 = 0.2;
         let traits = actor.traits.as_ref();
         let diet = traits.and_then(|traits| traits.diet);
@@ -311,7 +316,7 @@ impl Scene {
         Taste {
             likes: Offer::ALL.map(|offer| diet.map_or(SOME, |diet| diet.part(offer))),
             heights: heights.map(|part| f32::from(part) / 100.0),
-            grams: traits.map_or(GRAMS, |traits| traits.mass),
+            grams: actor.grams(),
             kind: same.map_or(actor.key, |same| self.actors[same].key),
             company: traits.map_or(0.0, |traits| traits.company),
             grips,
@@ -375,7 +380,7 @@ impl Scene {
         let meter = |perch: usize| self.perches[perch].meter.map(|[left, right]| left + right);
         let sits = self.actors.iter().filter(|actor| actor.role == Role::Perch);
         let near = sits.filter_map(|actor| {
-            let state = actor.script.state(self.begin)?;
+            let state = actor.script.at_home(self.begin)?;
             let both = actor.perch.and_then(meter).zip(perch.and_then(meter));
             let nearer = both.map_or(1.0, |(there, here)| here / there);
             Some((actor.perch == perch, state.near * nearer))
@@ -454,12 +459,16 @@ impl Scene {
         let On::Perch(Some(perch)) = state.on else {
             return None;
         };
-        let level = match state.goes {
-            Goes::Darts { level, .. } => level,
-            _ => 0.0,
-        };
         let plant = self.plant_of(perch)?;
         let held = self.swaying[plant].hold(shown.base);
-        Some(held.off(&plants[plant]) * (1.0 - level))
+        Some(held.off(&plants[plant]) * holds(state))
+    }
+}
+
+/// How much what a bird sits on carries it along. In the air, it does so less and less.
+pub(super) fn holds(state: &State) -> f32 {
+    match state.goes {
+        Goes::Darts { level, .. } => 1.0 - level,
+        _ => 1.0,
     }
 }

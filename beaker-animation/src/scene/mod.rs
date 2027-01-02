@@ -13,6 +13,7 @@ pub mod explain;
 mod food;
 pub mod frame;
 mod habit;
+mod leave;
 mod light;
 pub mod paint;
 mod painter;
@@ -60,7 +61,7 @@ use crate::sway::{Held, Moved, Swaying};
 use crate::wind::Wind;
 use beaker_collage::reason::Reason;
 use body::Body;
-use play::Play;
+use play::{holds, Play};
 use script::Script;
 
 /// A bird of a scene with everything that its frames need.
@@ -312,8 +313,9 @@ pub struct Choice {
 /// A bird that flies away and comes back.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Journey {
-    /// The bird of the list that shows it in the air. Several birds can have the same one, and it is nowhere else.
-    pub flying: usize,
+    /// The bird of the list that shows it in the air. Several birds can have the same one, and it is nowhere else. Without one, the bird
+    /// is in the air for less than a second, and is blurred there.
+    pub flying: Option<usize>,
     /// When it is away: from the second of the film at which it leaves to that at which it is back. Both are in their order, and it
     /// can come back after the end, in the next loop. Empty if nobody has chosen that.
     pub away: Vec<[f32; 2]>,
@@ -329,7 +331,7 @@ pub struct Shot {
 impl Scene {
     /// Plans a scene. `skins` are the meshes of the birds, in the same order. The same seed gives the same scene.
     pub fn new(birds: &[Bird], skins: &[Skin], choice: &Choice) -> Self {
-        plan::plan(birds, skins, choice, None, &[])
+        plan::plan(birds, skins, choice, None, &[]).with_trips(birds, skins, choice, None)
     }
 
     /// The scene after something has changed: the list of birds, or what somebody wants of them. Birds of which nothing has changed do
@@ -340,13 +342,14 @@ impl Scene {
     /// If everything is livelier or takes longer, all birds stay in their places. With another stage, size, seed or plot, or with
     /// other plants, this is the same as [`Scene::new`]. Birds are the same if they have the same [key](Choice::keys).
     pub fn fill(&self, birds: &[Bird], skins: &[Skin], choice: &Choice) -> Self {
-        plan::fill(self, birds, skins, choice)
+        plan::fill(self, birds, skins, choice).with_trips(birds, skins, choice, Some(self))
     }
 
     /// The best places for the birds that [`fill`](Self::fill) would have in the scene. Nobody else comes, and nobody leaves as long
     /// as there is a place for what they do.
     pub fn rearrange(&self, birds: &[Bird], skins: &[Skin], choice: &Choice) -> Self {
-        plan::rearrange(self, birds, skins, choice)
+        let scene = plan::rearrange(self, birds, skins, choice);
+        scene.with_trips(birds, skins, choice, Some(self))
     }
 
     /// The size of a bird when it is near, in pixels per unit. `None` if the bird is left out.
@@ -529,7 +532,8 @@ impl Scene {
                 Some(_) => self.carried(bird, states[bird.actor].as_ref(), &plants),
                 None => {
                     let held = self.actors[bird.actor].holds_on.as_ref();
-                    held.map(|(plant, held)| held.off(&plants[*plant]))
+                    let holds = states[bird.actor].as_ref().map_or(1.0, holds);
+                    held.map(|(plant, held)| held.off(&plants[*plant]) * holds)
                 }
             };
             if let Some(off) = off {

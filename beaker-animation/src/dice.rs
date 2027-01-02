@@ -70,6 +70,8 @@ pub(crate) enum For {
     Notices,
     /// The picture behind the birds.
     Stage,
+    /// Who flies away by itself, and how somebody does so without a photo of that.
+    Leaves,
 }
 
 /// The source of all dice of a bird or of the picture.

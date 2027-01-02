@@ -1,11 +1,11 @@
-//! How visitors fly to their places and away again. Most photos show birds that sit, so a visitor is in the air for less than a
-//! second, and whoever draws it blurs it along its way: see [`Goes::Darts`].
+//! How birds come and go that have no photo in which they fly, such as visitors. They are in the air for less than a second, and
+//! whoever draws them blurs them along their way: see [`Goes::Darts`].
 
 use beaker_collage::geometry::{on_curve, Dice, Point};
 use serde::{Deserialize, Serialize};
 
 use crate::go::turning;
-use crate::{side, Bird, Goal, Goes, On, State, World, STEPS, TURNS};
+use crate::{side, Begun, Bird, Floor, Gesture, Goal, Goes, On, State, STEPS, TURNS};
 
 /// How fast small and large birds are, in lengths per second, and how many seconds a flight takes at least and at most.
 const FAST: [f32; 2] = [2.0, 2.5];
@@ -18,13 +18,25 @@ const DOWN: f32 = 0.1;
 /// How much farther a bird flies to leave to the side to which it looks, and not to the nearer one.
 const FARTHER: f32 = 1.3;
 
+/// What decides how a bird flies.
+#[derive(Debug, Clone, Copy)]
+pub struct Flyer {
+    /// How many lengths one of its units has.
+    pub size: f32,
+    /// Half of its width, in units.
+    pub half: f32,
+    pub grams: f32,
+}
+
 /// A way through the air.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Flight {
     /// The control points of the curve on which it flies.
     pub way: [Point; 4],
-    /// It begins and ends like this. It turns to the side to which it flies before it leaps.
+    /// It begins and ends like this.
     pub ends: [Goal; 2],
+    /// The side to which it flies. If it looks to the other side before or afterwards, it turns around in its place.
+    pub facing: f32,
     pub near: [f32; 2],
     /// Whether it sits or stands at the beginning and at the end. Otherwise, it is outside of the picture there.
     pub rests: [bool; 2],
@@ -38,27 +50,48 @@ pub struct Flight {
 }
 
 impl Flight {
-    /// Moves a bird to where it is now. `size` is how many lengths one of its units has.
+    /// What a bird does when it has landed.
+    pub const LANDS: Begun = Begun {
+        gesture: Gesture::Lean(5.0),
+        since: 0.0,
+        long: 0.7,
+        ease: [0.12, 0.5],
+    };
+
+    /// Moves a bird to where it is now.
     pub(crate) fn carry(&self, size: f32, state: &mut State) {
+        self.show(self.since as f32, size, state);
+    }
+
+    /// Moves a bird to where it is so many steps after its leap. `size` is how many lengths one of its units has.
+    pub fn show(&self, since: f32, size: f32, state: &mut State) {
         let [from, to] = self.ends;
-        if self.since <= 0 && self.rests[0] {
-            let moment = (self.since + TURNS as i32).max(0) as u32;
-            (state.at, state.near, state.turn) = (from.at, self.near[0], from.turn);
-            (state.facing, state.up) = match from.facing == to.facing {
-                true => (from.facing, 0.0),
-                false => turning(moment, [from.facing, to.facing]),
+        let after = since - self.long as f32;
+        let rests = match self.rests {
+            [true, _] if since <= 0.0 => {
+                Some((0, since + TURNS as f32, [from.facing, self.facing]))
+            }
+            [_, true] if after >= 0.0 => Some((1, after, [self.facing, to.facing])),
+            _ => None,
+        };
+        if let Some((end, moment, sides)) = rests {
+            let goal = self.ends[end];
+            (state.at, state.near, state.turn) = (goal.at, self.near[end], goal.turn);
+            (state.facing, state.up) = match sides[0] == sides[1] {
+                true => (goal.facing, 0.0),
+                false => turning(moment.max(0.0), sides),
             };
             return;
         }
         let part = |since: f32| (since / self.long as f32).clamp(0.0, 1.0);
-        let now = part(self.since as f32);
+        let now = part(since);
         let at = |since: f32| on_curve(&self.way, self.share(part(since)));
-        let place = at(self.since as f32);
+        let place = at(since);
         let far = self.share(now);
         let mix = |[from, to]: [f32; 2]| from + (to - from) * far;
         state.near = mix(self.near);
         state.turn = mix([from.turn, to.turn]);
-        (state.facing, state.on) = (to.facing, self.on);
+        (state.facing, state.on) = (self.facing, self.on);
         (state.at, state.up) = match self.floor {
             Some(floor) => {
                 let floor = mix(floor).max(place.y);
@@ -79,7 +112,7 @@ impl Flight {
             1.0
         };
         state.goes = Goes::Darts {
-            way: (place - at(self.since as f32 - 1.0)) * STEPS as f32,
+            way: (place - at(since - 1.0)) * STEPS as f32,
             level: first.min(last),
         };
     }
@@ -96,14 +129,31 @@ impl Flight {
     pub(crate) fn is_over(&self) -> bool {
         self.since >= self.long as i32
     }
+
+    /// How many steps before the leap and after the landing it needs to turn around.
+    pub fn turns(&self) -> [u32; 2] {
+        let turns = |end: usize| self.rests[end] && self.ends[end].facing != self.facing;
+        [0, 1].map(|end| if turns(end) { TURNS } else { 0 })
+    }
 }
 
-impl World {
-    /// A way from the edge of the picture to a place where the bird then looks ahead.
+impl Bird {
+    pub(crate) fn flyer(&self) -> Flyer {
+        Flyer {
+            size: self.size,
+            half: self.half,
+            grams: self.taste.grams,
+        }
+    }
+}
+
+impl Floor {
+    /// A way from the edge of the picture to a place, on which the bird flies to this side.
     pub(crate) fn way_in(
         &self,
-        bird: &Bird,
+        bird: Flyer,
         to: Goal,
+        facing: f32,
         near: f32,
         on: On,
         mut dice: Dice,
@@ -112,53 +162,63 @@ impl World {
             On::Perch(_) => dice.between(-0.26, 0.1),
             _ => -dice.between(0.15, 0.4),
         };
-        let at = self.outside(bird, -to.facing, near, to.at.y + high);
-        let from = Goal { at, ..to };
-        self.flight(bird, [from, to], [near; 2], [false, true], on)
+        let at = self.outside(bird, -facing, near, to.at.y + high);
+        let from = Goal { at, facing, ..to };
+        self.flight(bird, [from, to], facing, [near; 2], [false, true], on)
     }
 
-    /// A way out of the picture for a bird in this state: to where it looks, or to the other side if that is much nearer.
-    pub(crate) fn way_out(&self, bird: &Bird, state: &State, mut dice: Dice) -> Flight {
+    /// A way out of the picture for a bird in this state.
+    pub fn way_out(&self, bird: Flyer, state: &State, mut dice: Dice) -> Flight {
         let from = Goal::of(state);
-        let rect = self.floor.rect;
-        let far = |facing: f32| match facing > 0.0 {
-            true => rect.right - from.at.x,
-            false => from.at.x - rect.left,
-        };
-        let ahead = side(Point::default(), from.facing);
-        let facing = match far(ahead) > FARTHER * far(-ahead) {
-            true => -ahead,
-            false => ahead,
-        };
+        let facing = self.nearer(from.at, side(Point::default(), from.facing));
         let y = from.at.y - dice.between(-0.05, 0.32);
         let to = Goal {
             at: self.outside(bird, facing, state.near, y),
             facing,
             turn: 0.0,
         };
-        self.flight(bird, [from, to], [state.near; 2], [true, false], state.on)
+        let near = [state.near; 2];
+        self.flight(bird, [from, to], facing, near, [true, false], state.on)
+    }
+
+    /// The way back to this state for a bird that has left. It comes from behind, or from the other side if that is much nearer.
+    pub fn way_back(&self, bird: Flyer, state: &State, dice: Dice) -> Flight {
+        let to = Goal::of(state);
+        let facing = -self.nearer(to.at, -side(Point::default(), to.facing));
+        self.way_in(bird, to, facing, state.near, state.on, dice)
+    }
+
+    /// This side, or the other one if the edge of the picture is much nearer there.
+    fn nearer(&self, from: Point, side: f32) -> f32 {
+        let far = |side: f32| match side > 0.0 {
+            true => self.rect.right - from.x,
+            false => from.x - self.rect.left,
+        };
+        match far(side) > FARTHER * far(-side) {
+            true => -side,
+            false => side,
+        }
     }
 
     /// A way from one place in the picture to another one.
     pub(crate) fn way_over(
         &self,
-        bird: &Bird,
+        bird: Flyer,
         state: &State,
         to: Goal,
         near: f32,
         on: On,
     ) -> Flight {
         let from = Goal::of(state);
-        let to = Goal {
-            facing: side(to.at - from.at, to.facing),
-            ..to
-        };
-        self.flight(bird, [from, to], [state.near, near], [true; 2], on)
+        let facing = side(to.at - from.at, to.facing);
+        let to = Goal { facing, ..to };
+        let near = [state.near, near];
+        self.flight(bird, [from, to], facing, near, [true; 2], on)
     }
 
     /// A point so far beside the picture that nothing of the bird can be seen there.
-    pub(crate) fn outside(&self, bird: &Bird, side: f32, near: f32, y: f32) -> Point {
-        let rect = self.floor.rect;
+    pub(crate) fn outside(&self, bird: Flyer, side: f32, near: f32, y: f32) -> Point {
+        let rect = self.rect;
         let off = (1.2 * bird.half + 0.3) * bird.size * near;
         let x = match side > 0.0 {
             true => rect.right + off,
@@ -169,15 +229,16 @@ impl World {
 
     fn flight(
         &self,
-        bird: &Bird,
+        bird: Flyer,
         ends: [Goal; 2],
+        facing: f32,
         near: [f32; 2],
         rests: [bool; 2],
         on: On,
     ) -> Flight {
         let [from, to] = ends.map(|end| end.at);
         let way = to - from;
-        let is_perch = matches!(on, On::Perch(_)) || self.floor.is_paper();
+        let is_perch = matches!(on, On::Perch(_)) || self.is_paper();
         let sag = if is_perch { SWING } else { -DOWN };
         // The curve is the same in both directions: flat at the perch, and with a swing below it.
         let bend = |from: Point, way: Point| {
@@ -193,9 +254,9 @@ impl World {
                 [first, last]
             }
         };
-        let fast = FAST[usize::from(bird.taste.grams > LARGE)];
+        let fast = FAST[usize::from(bird.grams > LARGE)];
         let long = (way.length() / fast).clamp(LONG[0], LONG[1]);
-        let turns = ends[0].facing != ends[1].facing;
+        let turns = ends[0].facing != facing;
         Flight {
             way: [from, middle[0], middle[1], to],
             floor: (!is_perch).then_some(match rests {
@@ -210,6 +271,7 @@ impl World {
             },
             long: (long * STEPS as f32) as u32,
             ends,
+            facing,
             near,
             rests,
             on,

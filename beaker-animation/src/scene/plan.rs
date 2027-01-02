@@ -25,10 +25,11 @@ use super::able::Able;
 use super::body::{pitch, Body, Flight as InFlight};
 use super::explain::shared;
 use super::habit::{has_open_wings, Habit, Role, View, ON_GROUND, STANDS, UNCLEAR};
+use super::leave::FLIES_AWAY;
 use super::route::{
     Approach, Circle, Flap, Float, Ground, Hover, Paddle, Pass, Route, Sit, Swim, SWAY,
 };
-use super::script::{Script, Trip};
+use super::script::{Climb, Script, Trip};
 use super::stage::{name_of, Cover, Needs, Stage};
 use super::tones::{lightness, Tones};
 use super::{Actor, Choice, Deed, Does, Plant, Plot, Scene, Where, Zones, IN_FRONT};
@@ -53,7 +54,7 @@ use place::Fixed;
 use size::Measure;
 
 /// Everything is planned in lengths, see [`state`](crate::state). This shows birds in them.
-const PLACE: Camera = Camera {
+pub(super) const PLACE: Camera = Camera {
     corner: Point { x: 0.0, y: 0.0 },
     scale: 1.0,
 };
@@ -85,7 +86,7 @@ const DEEP: f32 = 0.05;
 /// A bird is clearly blurred up to this detail, as in the output of `beaker detect`.
 const BLURRED: f32 = 3.0;
 /// In a shorter loop, nobody can fly away and come back in peace, in seconds.
-const SHORTEST_TRIP: f32 = 6.0;
+pub(super) const SHORTEST_TRIP: f32 = 6.0;
 /// What birds that wade do on the water.
 const SHALLOW: &str = "Stays near the edge, where it is shallow";
 /// Nobody sees that birds are a little darker.
@@ -134,6 +135,8 @@ struct Player<'a> {
     is_extra: bool,
     /// What somebody wants of it, as far as that is possible.
     wish: Wish,
+    /// Somebody wants it to fly away and come back. Its way is the one in which it stays in its place.
+    leaves: bool,
     /// Where somebody wants it to be, and that place on the canvas if it was chosen exactly.
     place: Option<&'a Where>,
     fixed: Option<Fixed>,
@@ -453,7 +456,7 @@ fn arrange(
 
         let wind = planner.play(&mut cast);
         // Seconds that somebody has chosen are those of the film.
-        let is_told = !(choice.journeys.is_empty() && choice.deeds.is_empty());
+        let is_told = !(cast.journeys.is_empty() && choice.deeds.is_empty());
         if !(cast.rests || is_told) {
             planner.begin = planner.best_begin();
         }
@@ -478,6 +481,17 @@ fn arrange(
 }
 
 impl Planner {
+    /// The picture for birds that fly through it.
+    fn sky(&self) -> Floor {
+        Floor {
+            rect: Rect::of_size(self.canvas),
+            sizes: self.sizes.curve,
+            flat: Floor::FLAT,
+            areas: Vec::new(),
+            perches: Vec::new(),
+        }
+    }
+
     /// Gives the birds their places and something to do there.
     fn play(&mut self, cast: &mut Cast) -> Wind {
         let times = cast.journeys.iter();
@@ -487,9 +501,9 @@ impl Planner {
         let wind = self.wind();
         for (who, flying, _) in &cast.journeys {
             match cast.players.iter().find(|player| player.bird == *who) {
-                Some(who) => self.leave(who, flying, Some(&cast.players)),
+                Some(who) => self.leave(who, flying.as_ref(), Some(&cast.players)),
                 None if self.choice.journeys.is_empty() => {
-                    cast.left_out.push(flying.not_at_rest());
+                    (cast.left_out).extend(flying.as_ref().map(Player::not_at_rest));
                 }
                 None => {}
             }
@@ -550,11 +564,8 @@ impl Planner {
             (Surface::Shallows, self.shallow()),
         ];
         let floor = Floor {
-            rect: Rect::of_size(self.canvas),
-            sizes: self.sizes.curve,
-            flat: Floor::FLAT,
             areas: areas.into_iter().filter_map(area).collect(),
-            perches: Vec::new(),
+            ..self.sky()
         };
         Scene {
             seed: self.choice.seed,
@@ -600,9 +611,16 @@ impl Planner {
     }
 }
 
-/// When a bird leaves and when it is back, if nobody has chosen that.
-fn once(long: f32, dice: &mut Dice) -> [f32; 2] {
-    [[0.28, 0.40], [0.76, 0.85]].map(|[a, b]| dice.between(a, b) * long)
+/// When a bird leaves and when it is back in a film that begins at this moment of its loop, if nobody has chosen that.
+pub(super) fn once(begin: f32, long: f32, dice: &mut Dice) -> [f32; 2] {
+    /// In a long loop, its place would otherwise be empty for a minute.
+    const AWAY: [f32; 2] = [10.0, 16.0];
+    let [leaves, lands] = [[0.28, 0.40], [0.76, 0.85]].map(|[a, b]| dice.between(a, b) * long);
+    let from = (begin + leaves).rem_euclid(long);
+    [
+        from,
+        from + (lands - leaves).min(dice.between(AWAY[0], AWAY[1])),
+    ]
 }
 
 /// What these birds need from a picture.
@@ -654,7 +672,7 @@ fn put_there(so: &str) -> Reason {
 }
 
 /// The reason for what somebody has chosen.
-fn chosen(so: &str) -> Reason {
+pub(super) fn chosen(so: &str) -> Reason {
     Reason::new("Your choice", Source::Person, so).because("you chose it")
 }
 
@@ -1052,7 +1070,10 @@ fn full(most: usize) -> Reason {
 
 /// A bird that rests, and the position of one in the air that can take its place, because it is of the same species. The best
 /// one is seen from the side and is as sharp as possible.
-fn find_pair(resting: &[Player], flying: &[Player]) -> Option<(usize, usize)> {
+fn find_pair<'a>(
+    resting: impl Iterator<Item = &'a Player<'a>>,
+    flying: &[Player],
+) -> Option<(usize, usize)> {
     let mut best: Option<(f32, usize, usize)> = None;
     for one in resting {
         for (k, other) in flying.iter().enumerate() {
@@ -1123,6 +1144,7 @@ impl Player<'_> {
         };
         let usual = ways.iter().position(usual).unwrap_or(0);
         ways[..=usual].rotate_right(1);
+        ways.extend(self.can().leaves.then_some(Way::Leave));
         let go = if self.role == Role::Swim {
             "swim"
         } else {
@@ -1142,8 +1164,7 @@ impl Player<'_> {
     }
 
     fn can(&self) -> Able {
-        let (view, role, others) = (self.view, self.role, self.habit.others);
-        Able::of(self.skin, view, role, self.base(), others)
+        Able::of(self.skin, self.view, self.role, self.base(), &self.habit)
     }
 
     /// Whether its bill points to where its tail is, because it looks over its back or sleeps.
@@ -1492,7 +1513,7 @@ impl Planner {
         let mut dice = self.all.dice(For::Trip);
         for (_, away) in &mut self.away {
             if away.is_empty() {
-                away.push(once(long, &mut dice));
+                away.push(once(self.begin, long, &mut dice));
             }
             let times = away.iter().flatten();
             quiet.extend(times.map(|time| [time - before, time + after]));
@@ -2243,11 +2264,11 @@ impl Planner {
         who: &Player,
         flying: &Player,
         [leaves, lands]: [f32; 2],
-    ) -> (Trip, Reason) {
+    ) -> (Climb, Reason) {
         /// How much steeper it can be than usual, in degrees, and what each degree costs.
         const STEEPER: [f32; 5] = [0.0, 12.0, 24.0, 36.0, 48.0];
         const EACH: f32 = 0.005;
-        let mut best: Option<(f32, Actor, Trip)> = None;
+        let mut best: Option<(f32, Actor, Climb)> = None;
         let is_first = self.actors[number].script.trips.is_empty();
         let is_open =
             who.place_before().is_none() && who.place.is_none_or(|place| place.faces.is_none());
@@ -2260,7 +2281,7 @@ impl Planner {
                 *goes_right ^= turns;
             }
             let takeoff = &actor.body.flight.as_ref().expect("it can fly").takeoff;
-            let mut trip = Trip {
+            let mut climb = Climb {
                 ways: [Ascent::default(); 2],
                 begins: takeoff.begins() / Trip::SLOWER,
                 forward: if takeoff.goes_right == who.looks_right() {
@@ -2268,36 +2289,34 @@ impl Planner {
                 } else {
                     -1.0
                 },
-                leaves,
-                lands,
             };
-            let farthest = trip.farthest();
+            let farthest = climb.trip([leaves, lands]).farthest();
             let mut whole = 0.0;
             for (k, times) in [[leaves, farthest], [farthest, lands]]
                 .into_iter()
                 .enumerate()
             {
                 let ways = STEEPER.map(|by| {
-                    trip.ways[k] = Ascent::default().steeper(by);
-                    actor.script.trips = vec![trip.clone()];
+                    climb.ways[k] = Ascent::default().steeper(by);
+                    actor.script.trips = vec![climb.trip([leaves, lands])];
                     let cost = self.crosses(number, &actor, [who, flying], times);
                     (cost + EACH * by, by)
                 });
                 let way = ways.into_iter().min_by(|a, b| a.0.total_cmp(&b.0));
                 let (cost, by) = way.unwrap_or_default();
-                trip.ways[k] = Ascent::default().steeper(by);
+                climb.ways[k] = Ascent::default().steeper(by);
                 whole += cost;
             }
             if best.as_ref().is_none_or(|(least, ..)| whole < *least) {
-                best = Some((whole, actor, trip));
+                best = Some((whole, actor, climb));
             }
         }
-        let (_, actor, trip) = best.expect("there are two sides");
+        let (_, actor, climb) = best.expect("there are two sides");
         self.actors[number].script.route = actor.script.route;
-        let [up, down] = trip.ways.map(|way| way.climb);
+        let [up, down] = climb.ways.map(|way| way.climb);
         let so = format!("Climbs at an angle of {up:.0}°, and comes back at {down:.0}°");
         let known = "The way that crosses the fewest birds";
-        (trip, Reason::new(known, Source::Chance, so))
+        (climb, Reason::new(known, Source::Chance, so))
     }
 
     /// For how long a bird covers others between two moments, where a head counts more than the rest. `photos` are those in which
@@ -2334,10 +2353,28 @@ impl Planner {
     }
 
     /// The bird `who` flies away as `flying`, which is another photo of it, and comes back, maybe several times. Some of these
-    /// `others` look after it.
-    fn leave(&mut self, who: &Player, flying: &Player, others: Option<&[Player]>) {
-        let number = self.actors.iter().position(|actor| actor.bird == who.bird);
-        let (Some(number), Some(takeoff)) = (number, Takeoff::new(who.skin, flying.skin)) else {
+    /// `others` look after it. Without such a photo, [`Scene::look_after`](super::Scene::look_after) decides who does.
+    fn leave(&mut self, who: &Player, flying: Option<&Player>, others: Option<&[Player]>) {
+        let Some(number) = self.actors.iter().position(|actor| actor.bird == who.bird) else {
+            return;
+        };
+        let times = Vec::from_iter(self.times_away(who.bird).into_iter().flatten().copied());
+        let Some(flying) = flying else {
+            let floor = self.sky();
+            let actor = &mut self.actors[number];
+            actor.leave(&times, &floor, who.own);
+            if who.leaves {
+                // Otherwise, somebody has said when, and its way is what it does until then.
+                actor.way = Way::Leave;
+                if actor.reasons[0].from == Source::Person && !who.is_placed() {
+                    // It says that somebody has chosen that it stays.
+                    actor.reasons.remove(0);
+                }
+            }
+            actor.reasons.insert(0, chosen(FLIES_AWAY));
+            return;
+        };
+        let Some(takeoff) = Takeoff::new(who.skin, flying.skin) else {
             return;
         };
         let actor = &mut self.actors[number];
@@ -2350,7 +2387,6 @@ impl Planner {
             takeoff,
             reasons: Vec::new(),
         });
-        let times = Vec::from_iter(self.times_away(who.bird).into_iter().flatten().copied());
         for times in times {
             self.trip(number, who, flying, times, others);
         }
@@ -2365,32 +2401,32 @@ impl Planner {
         times @ [leaves, lands]: [f32; 2],
         players: Option<&[Player]>,
     ) {
-        let (mut trip, why_way) = self.way(number, who, flying, times);
+        let (mut climb, why_way) = self.way(number, who, flying, times);
         let home = self.actors[number].script.state(leaves);
         let Some((home, sits)) = home.zip(self.actors[number].at(leaves, &PLACE, who.skin)) else {
             return;
         };
         // For a small bird, the edge of the picture is far away, so it has to fly faster to be outside in time.
         let mut away = self.actors[number].clone();
-        let middle = trip.farthest();
+        let middle = climb.trip(times).farthest();
         while {
-            away.script.trips = vec![trip.clone()];
+            away.script.trips = vec![climb.trip(times)];
             let ends = [middle - 0.01, middle + 0.01];
             let mut ends = ends
                 .iter()
                 .filter_map(|time| away.at(*time, &PLACE, who.skin));
             ends.any(|shown| !shown.is_outside(self.canvas))
         } {
-            for way in &mut trip.ways {
+            for way in &mut climb.ways {
                 way.speed *= 1.1;
             }
         }
         let actor = &mut self.actors[number];
         // Where others look after it.
         let mut gone = home;
-        trip.leave(1.1, actor.script.size, &mut gone);
+        climb.leave(1.1, actor.script.size, &mut gone);
         let gone = (actor.body).show(flying.bird, &gone, &PLACE, who.skin);
-        let (so, is_first) = ("Flies away and comes back", actor.script.trips.is_empty());
+        let (so, is_first) = (FLIES_AWAY, actor.script.trips.is_empty());
         if is_first {
             let why = if self.choice.journeys.is_empty() {
                 let known = "In the air in another photo of the same species";
@@ -2407,7 +2443,7 @@ impl Planner {
         let so = "Is shown while that bird is away";
         reasons.push(Reason::new(known, Source::Species, so));
         let count = actor.script.trips.len();
-        actor.script.trips.push(trip);
+        actor.script.trips.push(climb.trip(times));
         if let Some(flight) = actor.body.flight.as_mut().filter(|_| is_first) {
             let others = (flight.takeoff.reasons[1..].iter().cloned()).chain([why_way]);
             reasons.extend(others.map(|why| Reason { text: None, ..why }));

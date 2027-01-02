@@ -61,6 +61,11 @@ impl Spell {
         Some(ahead(self.from, time, whole)).filter(|since| *since < self.long)
     }
 
+    /// Whether it goes on for a part of this time.
+    fn overlaps(&self, from: f32, long: f32, whole: f32) -> bool {
+        self.since(from, whole).is_some() || ahead(from, self.from, whole) < long
+    }
+
     fn begun(&self, gesture: Gesture, since: f32) -> Begun {
         Begun {
             gesture,
@@ -247,6 +252,25 @@ impl Idle {
     pub fn glance(&mut self, from: f32, long: f32, turn: f32, nod: f32) {
         let ease = [0.5, 1.1];
         self.glances.push((Spell { from, long, ease }, [turn, nod]));
+    }
+
+    /// Whether it does nothing of its own from then on for so long.
+    pub fn is_free(&self, from: f32, long: f32) -> bool {
+        !self
+            .spells()
+            .any(|spell| spell.overlaps(from, long, self.long))
+    }
+
+    /// Takes away what it would do from then on for so long, because it isn't in its place.
+    pub fn pause(&mut self, from: f32, long: f32) {
+        let whole = self.long;
+        (self.does).retain(|(spell, _)| !spell.overlaps(from, long, whole));
+        (self.glances).retain(|(spell, _)| !spell.overlaps(from, long, whole));
+    }
+
+    fn spells(&self) -> impl Iterator<Item = &Spell> {
+        let glances = self.glances.iter().map(|(spell, _)| spell);
+        self.does.iter().map(|(spell, _)| spell).chain(glances)
     }
 
     /// The last time that it went to another place, and how many hops it has made since then.

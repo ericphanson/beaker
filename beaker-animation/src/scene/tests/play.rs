@@ -5,8 +5,17 @@ use beaker_world::kit::{self, FEEDER, GARDEN};
 use beaker_world::{Input, STEPS};
 
 use super::super::able::Able;
+use super::super::habit::Habit;
 use super::*;
 use crate::state::{Begun, Gesture};
+
+/// In every other picture, a bird flies away and comes back.
+fn lively(seed: u64) -> Lively {
+    Lively {
+        often: if seed % 2 == 1 { 3.0 } else { 1.0 },
+        ..Lively::default()
+    }
+}
 
 /// Birds on a sheet of paper in some rows, turned a little. Every other photo is mirrored.
 fn on_paper(birds: &[Bird], skins: &[Skin], seed: u64) -> Scene {
@@ -27,7 +36,11 @@ fn on_paper(birds: &[Bird], skins: &[Skin], seed: u64) -> Scene {
         }
     };
     let homes = Vec::from_iter((0..birds.len()).map(home));
-    Scene::on_paper(birds, skins, &homes, Paper::new([900, 600], SECONDS, seed))
+    let paper = Paper {
+        lively: lively(seed),
+        ..Paper::new([900, 600], SECONDS, seed)
+    };
+    Scene::on_paper(birds, skins, &homes, paper)
 }
 
 /// Scenes and collages.
@@ -40,6 +53,17 @@ fn all() -> Vec<(Vec<Skin>, Scene)> {
         let scene = on_paper(&birds, &skins, seed);
         all.push((skins, scene));
     }
+    for seed in [1, 3, 5] {
+        let (birds, skins) = birds(&MIXED);
+        let choice = Choice {
+            lively: lively(seed),
+            ..choice(seed, Plot::Rest)
+        };
+        let scene = Scene::new(&birds, &skins, &choice);
+        all.push((skins, scene));
+    }
+    let darts = |(_, scene): &&(_, Scene)| scene.actors.iter().any(|one| one.script.darts());
+    assert!(all.iter().filter(darts).count() > 3);
     all
 }
 
@@ -150,7 +174,13 @@ fn no_bird_goes_into_the_ground() {
             View::Side { goes_right: true },
             View::Side { goes_right: false },
         ] {
-            let can = Able::of(skin, view, Role::Walk, actor.body.base, 0);
+            let can = Able::of(
+                skin,
+                view,
+                Role::Walk,
+                actor.body.base,
+                &Habit::of(&birds[actor.bird]),
+            );
             let body = Body {
                 view,
                 can,
@@ -217,10 +247,10 @@ fn feet_never_slide_on_the_way_to_food() {
             let states = scene.states(time);
             let shown = scene.show(&states, time, &skins);
             for now in &shown {
-                let before = last
-                    .iter()
-                    .find(|before| before.actor == now.actor)
-                    .unwrap();
+                // One that has just come back was outside.
+                let Some(before) = last.iter().find(|before| before.actor == now.actor) else {
+                    continue;
+                };
                 let off = now.pose.off(&before.pose);
                 assert!(
                     off < 1.0,
@@ -229,8 +259,9 @@ fn feet_never_slide_on_the_way_to_food() {
                     states[now.actor]
                 );
                 let far = (now.base - before.base).length() / now.size;
+                let is_blurred = now.blur.length().max(before.blur.length()) > 0.0;
                 assert!(
-                    far < 0.15,
+                    far < 0.15 || is_blurred,
                     "{seed}: jumps by {far} at {time}: {now:?} {before:?}"
                 );
                 let state = states[now.actor].as_ref().unwrap();

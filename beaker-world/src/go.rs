@@ -51,9 +51,10 @@ pub struct Goal {
 }
 
 /// The direction of a bird after so many steps of a turn, and how high it is then.
-pub(crate) fn turning(since: u32, [from, to]: [f32; 2]) -> (f32, f32) {
-    let part = since.min(TURNS) as f32 / TURNS as f32;
-    let share = match since >= TURNS {
+pub(crate) fn turning(since: f32, [from, to]: [f32; 2]) -> (f32, f32) {
+    let turns = TURNS as f32;
+    let part = since.min(turns) / turns;
+    let share = match since >= turns {
         true => 1.0,
         false => 0.5 - 0.5 * Point::toward(180.0 * part * part * (3.0 - 2.0 * part)).x,
     };
@@ -182,7 +183,7 @@ impl World {
             Motion::Turns { since, places } => {
                 let since = since + 1;
                 let [from, to] = places;
-                let (share, up) = turning(since, [0.0, 1.0]);
+                let (share, up) = turning(since as f32, [0.0, 1.0]);
                 let way = to.at - from.at;
                 let far = way.length() / bird.unit(&self.floor, to.at);
                 let higher = HOP[1] * (to.turn - from.turn).abs() + HOP[2] * far;

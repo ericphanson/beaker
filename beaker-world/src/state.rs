@@ -73,7 +73,11 @@ impl State {
 
     /// Whether it stands or swims, and looks to one side.
     pub(crate) fn is_level(&self) -> bool {
-        self.up == 0.0 && self.facing.abs() == 1.0
+        let is_away = matches!(
+            self.goes,
+            Goes::Leaves { .. } | Goes::Darts { .. } | Goes::Lands { .. }
+        );
+        !is_away && self.up == 0.0 && self.facing.abs() == 1.0
     }
 
     /// Whether none of its small movements has to end before it does something else.

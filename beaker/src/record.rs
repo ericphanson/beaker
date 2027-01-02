@@ -253,7 +253,7 @@ pub struct Moving {
     /// What it does in a scene, in one or two words, for example `circles`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verb: Option<String>,
-    /// The same as one of the values of `--way`, and those that are possible for this bird in this scene.
+    /// The same as one of the values of `--way`, and those that are possible for this bird in this scene or collage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub way: Option<Way>,
     #[serde(
@@ -277,7 +277,7 @@ pub struct Moving {
     /// Why it does that. The most important reason is the first one.
     #[serde(default, deserialize_with = "or_default")]
     pub reasons: Vec<Reason>,
-    /// How it reacts to what happens, if the animation has an input.
+    /// When it flies away and comes back, and how it reacts to what happens if the animation has an input.
     #[serde(
         default,
         deserialize_with = "or_default",

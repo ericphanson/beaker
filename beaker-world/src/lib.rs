@@ -26,7 +26,7 @@ pub use beaker_collage::traits::Offer;
 pub use bird::{Bird, Habit, Mind, Script, Taste, Travel};
 pub use decide::Reason;
 pub use floor::{Area, Floor, Perch, Sizes, Surface};
-pub use fly::Flight;
+pub use fly::{Flight, Flyer};
 pub use go::{Goal, Motion, TURNS};
 pub use record::{Input, Record};
 pub use state::{Begun, Gesture, Goes, On, State, USUAL};

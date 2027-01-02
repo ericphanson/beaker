@@ -84,6 +84,7 @@ impl Body {
         let motion = self.motion(state, skin);
         let home = state.home();
         let below = camera.to_canvas(home) + motion.off * size;
+        let darts = matches!(state.goes, Goes::Darts { .. });
         let has_left = matches!(state.goes, Goes::Leaves { .. } | Goes::Lands { .. });
         let air = motion.air + if has_left { 0.0 } else { state.up };
         let base = below - Point::new(0.0, air * size);
@@ -125,7 +126,8 @@ impl Body {
                 // Farther down in the picture is nearer.
                 On::Ground | On::Shallows | On::Water => 1.0 + below.y,
             },
-            water: matches!(state.on, On::Water | On::Shallows).then_some(below.y),
+            // A bird that flies away leaves the water behind.
+            water: (matches!(state.on, On::Water | On::Shallows) && !darts).then_some(below.y),
             ground: has_shadow.then_some((below, air)),
             speed,
             blur,
@@ -151,9 +153,7 @@ impl Body {
                 pace,
                 stride,
             } => self.walk(steps, pace, stride, state.facing, skin),
-            Goes::Stays | Goes::Leaves { .. } | Goes::Lands { .. } if self.stands.is_some() => {
-                self.walk(0.0, 0.0, USUAL, state.facing, skin)
-            }
+            Goes::Stays | Goes::Leaves { .. } | Goes::Lands { .. } => self.rest(state.facing, skin),
             Goes::Swims { strokes, pace, .. } => Motion {
                 off: Point::new(PUSH * state.facing.signum() * pace * wave(strokes), 0.0),
                 turn: TURN * pace * wave(strokes + 0.25),
@@ -173,16 +173,23 @@ impl Body {
                 let along = (-climb - self.pitch).clamp(-ALONG, ALONG);
                 Motion {
                     turn: along * level * state.facing.signum(),
-                    ..Motion::default()
+                    ..self.rest(state.facing, skin)
                 }
             }
-            Goes::Stays | Goes::Leaves { .. } | Goes::Lands { .. } => Motion::default(),
         };
         if let (Some([rises, leans]), On::Water) = (self.floats, state.on) {
             motion.off.y += BOB * rises.at(state.clock);
             motion.turn += LEAN * leans.at(state.clock);
         }
         motion
+    }
+
+    /// How it stands in its place.
+    fn rest(&self, side: f32, skin: &Skin) -> Motion {
+        match self.stands {
+            Some(_) => self.walk(0.0, 0.0, USUAL, side, skin),
+            None => Motion::default(),
+        }
     }
 
     /// Which part of a step it has done when it stands. `None` if its legs stay as they are in its photo, also on its way.
