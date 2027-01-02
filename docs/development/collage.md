@@ -87,7 +87,7 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 
 ## Decorations
 
-`decorations/` has 29 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, which `beaker pictures` prints, too, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
+`decorations/` has 34 plants and other things that were cut out of old paintings, prints and photographs. `decorations.json` lists them with their sources, which `beaker pictures` prints, too, and `just decorations FOLDER` cuts them out of the scans in a folder, or downloads those that are missing. `build.rs` turns this list and the one of the backgrounds into Rust, so that the website's program needs no code to read them. No collage has decorations unless somebody asks for them.
 
 | Name | From | Artist | Museum |
 |---|---|---|---|
@@ -116,6 +116,11 @@ By default, all birds are about equally large. With `Dial::Sizes`, an eagle is l
 | `ardisia` | A plant (Ardisia solanacea): branch with flowers and fruit and separate flowers, fruit and seeds, 1685 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/ypy84zcw) |
 | `nutmeg` | A plant (Myristica malabarica): branch with fruit, kernels, flowers and floral segments, 1683 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/hxhmzq2r) |
 | `apple` | The same sheet as for the stump | Ludwig Pfleger | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/388418) |
+| `fir` | A branch of Japanese fir (Abies firma), undated | S. Kawano | [Wellcome Collection](https://wellcomecollection.org/works/axjjvpqd) |
+| `oak` | Japanese oak (Quercus mongolica), branch with acorns, undated | Unknown artist | [Wellcome Collection](https://wellcomecollection.org/works/sahz47zz) |
+| `protium` | Protium serratum, branch with fruit, 1683 | Hendrik van Rheede | [Wellcome Collection](https://wellcomecollection.org/works/k8y9eb2v) |
+| `mango` | Mango (Mangifera indica), branch with fruit, 1885 | Pierre Depannemaeker after Berthe Hoola van Nooten | [Wellcome Collection](https://wellcomecollection.org/works/pqrv2yhy) |
+| `cacao` | Cacao (Theobroma cacao), branch with fruit and flowers, 1885 | Pierre Depannemaeker after Berthe Hoola van Nooten | [Wellcome Collection](https://wellcomecollection.org/works/y6watkqa) |
 | `maple` | Untitled (Autumn Leaves), 1877 | Mary Vaux Walcott | [Smithsonian American Art Museum](https://americanart.si.edu/collections/search/artwork/?id=26507) |
 | `kite` | Kite Flying, about 1766 | Suzuki Harunobu | [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection/search/54541) |
 | `balloon` | Luchtballon van de heer Augustin, 1806 | Unknown artist | [Rijksmuseum](https://id.rijksmuseum.nl/200548587) |

@@ -701,7 +701,7 @@ mod tests {
             let origin = decoration.origin();
             assert!(FREE.contains(&origin.license), "{decoration:?}");
             assert!(origin.source.unwrap().starts_with("https://"));
-            for text in [origin.title, origin.author] {
+            for text in [origin.title, origin.author, origin.year.unwrap_or("?")] {
                 assert!(!text.is_empty(), "{decoration:?}");
             }
             assert!(!origin.habitats.is_empty(), "{decoration:?}");
@@ -779,7 +779,7 @@ mod tests {
     #[test]
     fn every_decoration_is_small() {
         let mut all = PREVIEWS.len();
-        assert!(all < 110_000, "{all}");
+        assert!(all < 135_000, "{all}");
         for decoration in Decoration::ALL {
             let file = decoration.file();
             all += file.len();
@@ -790,7 +790,7 @@ mod tests {
             let most = if long > 1200 { 400_000 } else { 270_000 };
             assert!(file.len() <= most, "{decoration:?}: {}", file.len());
         }
-        assert!(all < 6_000_000, "{all}");
+        assert!(all < 8_000_000, "{all}");
     }
 
     #[test]

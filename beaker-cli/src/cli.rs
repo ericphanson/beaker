@@ -618,7 +618,7 @@ pub struct Collage {
     /// Put plants and other things from old paintings around the birds: some that suit them (auto), or yours, such as
     /// reeds,moon. Beaker finds a place for each: lilies, reeds, marigold, iris, grass, phlox, mushrooms, campion,
     /// poppies, thistle, cactus, fern, pine, shells, log, stump, rock, larch, jessamine, winterberry, willow, alder,
-    /// ardisia, nutmeg, apple, maple, kite, balloon or moon
+    /// ardisia, nutmeg, apple, fir, oak, protium, mango, cacao, maple, kite, balloon or moon
     #[arg(long, value_name = "auto|NAMES", value_parser = decorations)]
     pub decorations: Option<Decorations>,
 
@@ -834,7 +834,8 @@ pub struct Animate {
     pub background: Background,
 
     /// Put plants from old prints in front, on which birds sit: one that suits the birds (auto), or yours, such as ardisia,log.
-    /// Beaker finds a place for each: log, stump, rock, larch, jessamine, winterberry, alder, ardisia, nutmeg or apple
+    /// Beaker finds a place for each: log, stump, rock, larch, jessamine, winterberry, alder, ardisia, nutmeg, apple, fir,
+    /// oak, protium, mango or cacao
     #[arg(long, value_name = "auto|NAMES", value_parser = plants, conflicts_with = "layout")]
     pub decorations: Option<Decorations>,
 
