@@ -22,7 +22,7 @@ mod tests;
 mod trial;
 pub use margin::date;
 
-pub const SECOND: u32 = 30;
+pub use beaker_world::STEPS as SECOND;
 pub const PULSE: u32 = 2 * SECOND;
 pub const DAY: u32 = 36 * PULSE;
 pub const YEAR: u32 = 8 * DAY;
@@ -166,6 +166,10 @@ pub struct World {
     abilities_at: Option<(u32, usize)>,
     #[serde(default)]
     before_abilities: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    later_at: Option<(u32, usize)>,
+    #[serde(default)]
+    before_v4: bool,
     pub sap: i32,
     pub water: i32,
     pub sugar: Flow,
@@ -210,13 +214,14 @@ pub fn dice(seed: u32, at: u32, key: u32) -> u32 {
 
 impl World {
     pub fn new(seed: u32, cast: &[Trait]) -> Self {
-        Self::start(seed, cast, None, None)
+        Self::start(seed, cast, None, None, None)
     }
     fn start(
         seed: u32,
         cast: &[Trait],
         legacy: Option<(u32, usize)>,
         abilities_at: Option<(u32, usize)>,
+        later_at: Option<(u32, usize)>,
     ) -> Self {
         let sites = starting_shore();
         let mut w = Self {
@@ -230,6 +235,8 @@ impl World {
             old_rules: legacy.is_some(),
             abilities_at,
             before_abilities: abilities_at.is_some(),
+            later_at,
+            before_v4: later_at.is_some(),
             sap: 34,
             water: 36,
             sugar: Flow::default(),
@@ -267,6 +274,9 @@ impl World {
     }
     pub fn abilities(&self) -> bool {
         !self.before_abilities
+    }
+    pub fn later(&self) -> bool {
+        !self.before_v4
     }
     pub fn year(&self) -> u32 {
         self.frame / YEAR + 1

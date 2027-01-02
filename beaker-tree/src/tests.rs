@@ -514,3 +514,33 @@ fn a_new_hole_in_an_old_snag_stays_small() {
     w.advance(PULSE, &[]);
     assert_eq!(w.sites[BANK + 1].hole, 2);
 }
+
+#[test]
+fn a_busy_landing_points_to_food_this_bird_can_reach() {
+    let cast = cast();
+    let mut w = World::new(2, &cast);
+    let shore = CENTER - 4;
+    w.birds[0].seat = Some(shore);
+    w.failed_flight(2, shore, shore, shore, false);
+    let before = w.clone();
+    let h = w.spring(
+        scene::Reading {
+            help: true,
+            ..Default::default()
+        },
+        &cast,
+        &[],
+    );
+    assert_eq!(before, w);
+    let action = h["action"].as_str().unwrap();
+    let i = (0..BANK)
+        .find(|&i| serde_json::json!(w.point(i)) == h["target"])
+        .unwrap();
+    if let Ok(tool) = serde_json::from_value(h["action"].clone()) {
+        assert!(w.apply(edit(tool, i), &cast));
+    } else {
+        assert_eq!(action, "eyes/2", "{h}");
+    }
+    assert_eq!(Some(i), w.feeding_spot(2, &cast, shore));
+    assert_ne!(i, shore);
+}

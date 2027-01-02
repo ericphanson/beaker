@@ -9,8 +9,14 @@ impl World {
     }
     pub fn forecast(&self, day: u32) -> Weather {
         let roll = dice(self.seed, day, 930) % 100;
+        // One dry summer gives a tended wetland a chance to help early.
+        // Keep the first year varied. If an imported record already lived
+        // through that summer, use the next complete one on the new coast.
+        let resume = self.later_at.map_or(0, |(at, _)| at / DAY);
+        let next_full_summer = resume / 8 + u32::from(resume % 8 >= 2);
         match (day / 2 % 4, roll) {
             (_, _) if day == 0 => Fair,
+            (1, _) if self.later() && day / 8 == next_full_summer.max(1) => Drought,
             (0, 0..=15) | (2, 0..=19) => Passage,
             (0, 16..=25) | (3, 0..=39) => Frost,
             (1, 0..=39) => Drought,

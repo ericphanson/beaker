@@ -266,7 +266,7 @@ impl World {
             }
             entry.seat_problem = if (i < BANK) != habitat.shore {
                 Some(if habitat.shore {
-                    "Leave me a feeding spot on the shore."
+                    "Tap dry grass for seeds or a thicket for bugs."
                 } else {
                     "Grow a perch in the tree."
                 })
@@ -281,7 +281,7 @@ impl World {
             } else if s.lane < habitat.wings {
                 Some("Tight landing. Thin the leaves on one side.")
             } else if p.blocked.is_some() {
-                Some("Busy landing. Leave another spot nearby.")
+                Some("This landing is busy. Wait until the bird leaves.")
             } else {
                 None
             };
@@ -305,6 +305,17 @@ impl World {
             map[r.food].reached = true;
         });
         map
+    }
+
+    /// The same search used by the bird's-eye view. A spare landing
+    /// must have room for this visitor and an unobstructed route to food.
+    pub(crate) fn feeding_spot(&self, j: usize, cast: &[Trait], busy: usize) -> Option<usize> {
+        self.prospects(j, cast)
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| *i != busy && *i < BANK && e.feeds.is_some() && e.flags & SEAT != 0)
+            .min_by_key(|(i, _)| i.abs_diff(busy))
+            .map(|(i, _)| i)
     }
 
     pub(crate) fn bird_marks(&self, j: usize, cast: &[Trait]) -> Vec<Value> {

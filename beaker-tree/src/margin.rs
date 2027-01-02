@@ -263,6 +263,13 @@ impl World {
                     ));
                 }
                 if let Some(f) = &b.missed {
+                    if f.why == Delay::Occupied && f.obstacle < BANK {
+                        rows.push(row(
+                            format!("feed/{i}"),
+                            "Find a feeding spot",
+                            "The birds can take turns. Tap to see where else this bird could feed.",
+                        ));
+                    }
                     rows.push(row(
                         format!("trace/{i}"),
                         "Trace the last missed flight",

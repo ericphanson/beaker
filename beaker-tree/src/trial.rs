@@ -292,3 +292,142 @@ fn gifts() {
         pairs[1].report("Rain garden");
     }
 }
+
+// A gardener who follows the hints. The high graft and two low thickets
+// are close to cover. One pool gets reeds along the outside edge and a
+// separate open shelf on the inside, under the first low perch.
+fn early_garden(w: &World) -> Option<Input> {
+    let edit = |tool, site| Input {
+        tool,
+        site,
+        x: 0,
+        y: 0,
+        at: 1000,
+    };
+    for (tool, site) in [
+        (Plant, BANK + 4),
+        (Dig, CENTER - 4),
+        (Dig, CENTER - 4),
+        (Dig, CENTER - 5),
+        (Plant, CENTER - 5),
+        (Plant, CENTER + 1),
+        (Plant, CENTER - 2),
+        (Dig, CENTER - 3),
+    ] {
+        let a = edit(tool, site);
+        let spot = w.sites[site];
+        let need = match tool {
+            Dig if site == CENTER - 4 => spot.y > -42,
+            Dig => spot.y > 0,
+            Plant if site == CENTER - 5 => spot.kind == Shallows,
+            Plant if site < BANK => matches!(spot.kind, Meadow | Bare),
+            Plant => spot.kind == Leaves,
+            _ => false,
+        };
+        if need && w.check(a).is_ok() {
+            return Some(a);
+        }
+    }
+    None
+}
+
+#[test]
+#[ignore = "Early gifts on held-out coasts"]
+fn first_evening() {
+    let cast: Vec<Trait> = crate::tests::cast();
+    for (first, old, spring) in [
+        (601, true, false),
+        (601, false, false),
+        (901, true, true),
+        (901, false, true),
+    ] {
+        let n = 128;
+        let both = evening_sample(&cast, first, n, old, spring);
+        if !old {
+            assert!(both * 10 >= 9 * n);
+        }
+    }
+}
+
+#[test]
+fn opening_shore_can_earn_both_by_half_an_hour() {
+    let cast: Vec<Trait> = crate::tests::cast();
+    assert_eq!(evening_sample(&cast, 2, 1, false, true), 1);
+}
+
+fn evening_sample(cast: &[Trait], first: u32, n: u32, old: bool, spring: bool) -> u32 {
+    let limit = 30 * 60 * SECOND;
+    let mut both = 0;
+    let mut by_twenty = 0;
+    let mut ivy = vec![];
+    let mut marsh = vec![];
+    for seed in first..first + n {
+        let mut w = World::new(seed, cast);
+        // Compare equal starts under each set of rules, without importing
+        // a save or changing any habitat or resource.
+        w.before_v4 = old;
+        if spring {
+            w.advance(8 * SECOND, cast);
+            assert!(w.apply(
+                Input {
+                    tool: Grow,
+                    site: BANK,
+                    x: 230,
+                    y: 260,
+                    at: 1000
+                },
+                cast
+            ));
+            for _ in 0..2 {
+                w.advance(4 * SECOND, cast);
+                assert!(w.apply(
+                    Input {
+                        tool: Dig,
+                        site: CENTER - 4,
+                        x: 0,
+                        y: 0,
+                        at: 1000
+                    },
+                    cast
+                ));
+            }
+        }
+        while w.frame < limit {
+            if w.frame.is_multiple_of(DAY / 4) {
+                if let Some(a) = early_garden(&w) {
+                    assert!(w.apply(a, cast))
+                }
+            }
+            w.advance(PULSE, cast);
+            if w.gifts.ivy.is_some() && w.gifts.marsh.is_some() {
+                both += 1;
+                by_twenty += u32::from(w.frame <= 20 * 60 * SECOND);
+                break;
+            }
+        }
+        if let Some(g) = w.gifts.ivy {
+            ivy.push(g.frame)
+        }
+        if let Some(g) = w.gifts.marsh {
+            marsh.push(g.frame)
+        }
+    }
+    println!(
+        "Seeds {first}..{}, previous rules {old}, spring {spring}. Both by minute 20 on {by_twenty}, by minute 30 on {both} of {n} shores.",
+        first + n - 1
+    );
+    for (name, times) in [("Winter ivy", &mut ivy), ("Rain garden", &mut marsh)] {
+        times.sort_unstable();
+        let k = times.len();
+        if k > 0 {
+            let mins = |i: usize| times[i] as f64 / (60 * SECOND) as f64;
+            println!(
+                "{name}: {k}/{n}. First, median and last by then (min): {:.1}, {:.1}, {:.1}.",
+                mins(0),
+                (mins((k - 1) / 2) + mins(k / 2)) / 2.,
+                mins(k - 1)
+            );
+        }
+    }
+    both
+}

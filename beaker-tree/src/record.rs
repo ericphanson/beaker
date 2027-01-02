@@ -1,7 +1,7 @@
 //! File, undo, remembered flights and films share the same playback clock.
 use super::*;
 
-pub const SAVE_VERSION: u32 = 3;
+pub const SAVE_VERSION: u32 = 4;
 
 #[derive(Serialize, Deserialize)]
 pub struct Record {
@@ -16,6 +16,9 @@ pub struct Record {
     // The second handover may coincide with the first if v2 was skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub abilities_at: Option<(u32, usize)>,
+    // The dry summer applies only to weather after this handover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub later_at: Option<(u32, usize)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morning: Option<Morning>,
 }
@@ -23,12 +26,19 @@ pub struct Record {
 impl Record {
     pub fn start(&self, cast: &[Trait]) -> Option<World> {
         let now = Some((self.frame, self.record.len()));
-        let (legacy, abilities_at) = match (self.version, self.legacy, self.abilities_at) {
-            (1, None, None) => (now, now),
-            (2, earlier, None) => (earlier, now),
-            (SAVE_VERSION, earlier, later) if earlier <= later => (earlier, later),
-            _ => return None,
-        };
+        let (legacy, abilities_at, later_at) =
+            match (self.version, self.legacy, self.abilities_at, self.later_at) {
+                (1, None, None, None) => (now, now, now),
+                (2, a, None, None) => (a, now, now),
+                (3, a, b, None) => (a, b, now),
+                (SAVE_VERSION, a, b, c) => (a, b, c),
+                _ => return None,
+            };
+        // Absent boundaries precede the start of the record. A player can
+        // skip versions, so several changes may have the same coordinates.
+        if legacy > abilities_at || abilities_at > later_at {
+            return None;
+        }
         if self.frame > LAST
             || self.record.len() > LIMIT
             || self.record.last().is_some_and(|e| e.0 > self.frame)
@@ -37,7 +47,7 @@ impl Record {
             return None;
         }
         let dawn = self.morning.map(|m| (m.frame, m.edits));
-        for (at, count) in [legacy, abilities_at, dawn].into_iter().flatten() {
+        for (at, count) in [legacy, abilities_at, later_at, dawn].into_iter().flatten() {
             let (before, after) = self.record.split_at_checked(count)?;
             if at > self.frame
                 || before.last().is_some_and(|e| e.0 > at)
@@ -46,7 +56,13 @@ impl Record {
                 return None;
             }
         }
-        Some(World::start(self.seed, cast, legacy, abilities_at))
+        Some(World::start(
+            self.seed,
+            cast,
+            legacy,
+            abilities_at,
+            later_at,
+        ))
     }
 
     pub fn replay(&self, cast: &[Trait]) -> Option<World> {
@@ -78,6 +94,7 @@ impl World {
             record: self.record.clone(),
             legacy: self.legacy.map(clip),
             abilities_at: self.abilities_at.map(clip),
+            later_at: self.later_at.map(clip),
         }
     }
 
@@ -95,6 +112,7 @@ impl World {
             cast,
             self.legacy.map(clip),
             self.abilities_at.map(clip),
+            self.later_at.map(clip),
         );
         world.play(cast, self.record.get(..count)?, end)?;
         world.morning = self.morning.filter(|m| m.frame <= end && m.edits <= count);
@@ -118,6 +136,10 @@ impl World {
         {
             self.segment(cast, edits.get(..count)?, at)?;
             self.before_abilities = false;
+        }
+        if let Some((at, count)) = self.later_at.filter(|p| self.before_v4 && reached(p)) {
+            self.segment(cast, edits.get(..count)?, at)?;
+            self.before_v4 = false;
         }
         self.segment(cast, edits, end)
     }
@@ -156,6 +178,7 @@ mod tests {
             record: vec![(PULSE, dig), (PULSE * 3, dig)],
             legacy: None,
             abilities_at: None,
+            later_at: None,
             morning: None,
         }
     }
@@ -226,6 +249,108 @@ mod tests {
     }
 
     #[test]
+    fn importing_during_summer_preserves_today_and_the_previous_summers() {
+        let mut file = old_tree();
+        file.version = 3;
+        file.frame = YEAR * 6 + DAY * 2 + PULSE;
+        let mut before = file.start(&[]).unwrap();
+        before.segment(&[], &file.record, file.frame).unwrap();
+        let mut resumed = file.replay(&[]).unwrap();
+        assert_eq!(resumed.weather, before.weather);
+        assert_eq!(resumed.water, before.water);
+        assert_eq!(resumed.sites, before.sites);
+        assert_eq!(resumed.forecast(51), before.forecast(51));
+        resumed.advance(YEAR, &[]);
+        assert_eq!(resumed.weather, Weather::Drought);
+        resumed.advance(DAY, &[]);
+        assert_eq!(resumed.weather, Weather::Drought);
+        assert_eq!(resumed.save().replay(&[]).unwrap(), resumed);
+    }
+
+    #[test]
+    fn four_rules_can_share_the_same_tick() {
+        let mut v3 = old_tree();
+        let at = v3.frame;
+        let raise = Input {
+            tool: Tool::Raise,
+            ..v3.record[0].1
+        };
+        v3.version = 3;
+        v3.legacy = Some((at, 2));
+        v3.abilities_at = Some((at, 3));
+        v3.record.extend([(at, raise), (at, raise)]);
+        let mut world = v3.replay(&[]).unwrap();
+        assert!(world.later());
+        assert!(world.apply(v3.record[0].1, &[]));
+        world.advance(DAY, &[]);
+        let file = world.save();
+        assert_eq!(file.later_at, Some((at, 4)));
+        assert_eq!(file.replay(&[]).unwrap(), world);
+
+        let mut film = file.start(&[]).unwrap();
+        for n in 1..=5 {
+            film.play(&[], &file.record[..n], at).unwrap();
+            assert_eq!(
+                (film.legacy(), film.abilities(), film.later()),
+                (n < 2, n >= 3, n >= 4)
+            );
+            let undo = world.rewind(&[], n, at).unwrap();
+            assert_eq!(undo.sites, film.sites);
+            assert!(undo.later());
+            assert_eq!(undo.save().later_at, Some((at, n.min(4))));
+            assert_eq!(undo.save().replay(&[]).unwrap(), undo);
+        }
+        file.play_to(&mut film, &[], world.frame).unwrap();
+        assert_eq!(film, world);
+    }
+
+    #[test]
+    fn a_tree_from_each_version_resumes_under_current_rules() {
+        for version in 1..=SAVE_VERSION {
+            let mut old = old_tree();
+            old.version = version;
+            let world = old.replay(&[]).unwrap();
+            let at = (old.frame, old.record.len());
+            let file = world.save();
+            assert_eq!(file.legacy, (version < 2).then_some(at));
+            assert_eq!(file.abilities_at, (version < 3).then_some(at));
+            assert_eq!(file.later_at, (version < 4).then_some(at));
+            assert!(world.later());
+            assert_eq!(file.replay(&[]).unwrap(), world);
+            let mut film = file.start(&[]).unwrap();
+            file.play_to(&mut film, &[], old.frame - 1).unwrap();
+            assert_eq!(film.later(), version >= 4);
+            file.play_to(&mut film, &[], old.frame).unwrap();
+            assert_eq!(film, world);
+        }
+    }
+
+    #[test]
+    fn third_handover_is_validated_even_in_older_files() {
+        let mut file = old_tree();
+        file.later_at = Some((file.frame, 2));
+        for v in 1..4 {
+            file.version = v;
+            assert!(file.replay(&[]).is_none());
+        }
+        file.version = SAVE_VERSION;
+        file.abilities_at = Some((file.frame, 2));
+        for bad in [
+            None,
+            Some((file.frame - 1, 1)),
+            Some((file.frame, 1)),
+            Some((file.frame + 1, 2)),
+            Some((file.frame, 3)),
+        ] {
+            file.later_at = bad;
+            assert!(file.replay(&[]).is_none());
+        }
+        file.abilities_at = None;
+        file.later_at = Some((file.frame, 0));
+        assert!(file.replay(&[]).is_none());
+    }
+
+    #[test]
     fn a_second_handover_must_be_in_order_and_in_bounds() {
         let mut file = old_tree();
         file.version = 2;
@@ -233,6 +358,7 @@ mod tests {
         assert_eq!(plain.legacy, None);
         assert_eq!(plain.abilities_at, Some((file.frame, 2)));
         file.version = SAVE_VERSION;
+        file.later_at = Some((file.frame, file.record.len()));
         file.legacy = Some((file.frame, 2));
         for later in [
             None,
@@ -250,6 +376,7 @@ mod tests {
     fn a_change_of_rules_must_fall_between_the_specified_edits() {
         let mut file = old_tree();
         file.version = SAVE_VERSION;
+        file.later_at = Some((file.frame, file.record.len()));
         file.abilities_at = Some((file.frame, file.record.len()));
         for boundary in [
             (0, 1),

@@ -349,6 +349,7 @@ dependencies = [
 name = "beaker-tree"
 version = "0.8.0"
 dependencies = [
+ "beaker-world",
  "serde",
  "serde_json",
 ]

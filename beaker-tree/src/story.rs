@@ -36,7 +36,7 @@ impl Flight {
             }
             Delay::Weak => "Too thin. Grow more branches beyond this fork.".into(),
             Delay::Occupied if self.obstacle < BANK => {
-                format!("{who} got there first. Leave a second feeding spot.")
+                format!("{who} got there first. They can take turns. Tap ? for another spot.")
             }
             Delay::Occupied => format!("{who} took the perch. Grow another nearby."),
             Delay::Crowded => format!("{who} flew too close. Space landings farther apart."),

@@ -405,8 +405,8 @@ impl World {
         let (x, y) = self.point(i);
         let mut x = x as f32;
         let mut y = y as f32;
-        let a = ((self.frame - b.since) as f32 + fraction) / 30.;
-        let left = ((b.until - self.frame) as f32 - fraction) / 30.;
+        let a = ((self.frame - b.since) as f32 + fraction) / SECOND as f32;
+        let left = ((b.until - self.frame) as f32 - fraction) / SECOND as f32;
         let near = if t.level == "sky" {
             0.34
         } else if i < BANK {
@@ -566,8 +566,28 @@ impl World {
                 };
                 let back = dive && f >= 0.5;
                 let k = if dive { 1. - (f * 2. - 1.).abs() } else { f };
-                p.x = mix(x, u, ease(k));
-                p.y = mix(y, v, ease(k)) + if dive { -28. } else { 42. } * k * 4. * (1. - k);
+                if dive {
+                    // A fishing trip turns back at the surface of the pool.
+                    p.x = mix(x, u, ease(k));
+                    p.y = mix(y, v, ease(k)) - 28. * k * 4. * (1. - k);
+                } else {
+                    // Use the ordinary visitor flight for deliveries. Tree coordinates
+                    // have y up and the opening spans about a thousand units.
+                    let height = 1000.;
+                    let flyer = beaker_world::Flyer {
+                        size: size / height,
+                        half: 0.5,
+                        grams: t.mass as f32,
+                    };
+                    let [across, down] = beaker_world::Flight::between_perches(
+                        [x / height, -y / height],
+                        [u / height, -v / height],
+                        k,
+                        flyer,
+                    );
+                    p.x = across * height;
+                    p.y = -down * height;
+                }
                 let right = (u > x) != back;
                 p.flip = (art.faces == "right") != right;
                 p.turn = if dive {

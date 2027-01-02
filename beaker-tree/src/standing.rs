@@ -149,7 +149,7 @@ impl World {
             let text = if self.gifts.ivy.is_some() {
                 "A returning family brings ivy to fruiting plants. Water keeps winter berries growing, even in frost."
             } else if self.gifts.hunger < 4 {
-                "When the last berries fall in winter, a fruit eater may bring a vine that stays green."
+                "When winter empties the crop, a returning family can bring a vine that stays green."
             } else {
                 "Your winter fruit ran out. Keep fruit near a successful nest for next year."
             };
@@ -158,7 +158,7 @@ impl World {
             let text = if self.gifts.marsh.is_some() {
                 "Reeds beside deep pools store rain and seepage and return it to thirsty roots. They spread into nearby shallows."
             } else if self.gifts.dry < 3 {
-                "Reeds may learn to hold the rain after the roots run low. Leave a deep pool beside them."
+                "A wetland bird can start a rain garden when roots run low. Plant reeds beside a deep pool before summer."
             } else {
                 "The roots ran low. Keep reeds beside a deep pool and let a bird feed in the water there."
             };
@@ -216,7 +216,7 @@ impl World {
                     rows.push(self.bird_row(j, t))
                 }
                 let tip = if k == 0 {
-                    "Plant fruit on a branch. Keep a sheltered nesting place close by."
+                    "Plant fruit high on a branch and thickets near the trunk. Leave shelter for a nest."
                 } else {
                     "Dig twice for a pool. Dig once beside it and plant reeds in the shallows."
                 };
