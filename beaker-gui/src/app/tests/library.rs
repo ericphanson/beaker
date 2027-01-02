@@ -30,8 +30,8 @@ fn choices(gui: &Gui, role: egui::Role) -> Vec<(String, bool)> {
     nodes.map(|(_, name, is_in)| (name, is_in)).collect()
 }
 
-/// Of the panel "Paper": without the colors.
-fn pictures(gui: &Gui) -> Vec<(String, bool)> {
+/// Only the backgrounds.
+pub(super) fn pictures(gui: &Gui) -> Vec<(String, bool)> {
     let is_picture = |name: &str| {
         let mut all = Scenery::ALL.iter();
         all.any(|scenery| What::Background(*scenery).title() == name)

@@ -547,6 +547,7 @@ fn draft(
             }
         }
     }
+    let suiting = Stage::suiting(needs, &habitats);
     let (stage, why_stage) = match &choice.stage {
         Some(stage) if is_chosen => {
             let so = "It is behind the birds";
@@ -559,7 +560,7 @@ fn draft(
         }
         stage => {
             let stage = stage.clone();
-            let stage = stage.unwrap_or_else(|| Stage::choose(needs, &habitats));
+            let stage = stage.unwrap_or_else(|| suiting[0].clone());
             let why = stage.why(needs, &habitats, players.len());
             (stage, why)
         }
@@ -1072,6 +1073,7 @@ fn draft(
         speed,
         begin,
         stage,
+        suiting: suiting.iter().filter_map(|one| one.scenery).collect(),
         part,
         perches: planner.perches,
         plants: planner.plants,
@@ -1340,9 +1342,6 @@ struct Has<'a> {
     is_photo: bool,
 }
 
-/// How the reasons end that are about what somebody has marked in a photo.
-pub const MARKED: &str = "marked";
-
 impl<'a> Has<'a> {
     /// `perches` are those of the stage and of the plants.
     fn of(stage: &'a Stage, perches: &'a [Perch]) -> Self {
@@ -1373,7 +1372,7 @@ impl<'a> Has<'a> {
     /// `how_much` is `No` or `Too little`.
     fn lacks(&self, how_much: &str, what: &str) -> Reason {
         let place = if self.is_photo {
-            MARKED
+            "marked"
         } else {
             "in this scene"
         };
@@ -1384,7 +1383,7 @@ impl<'a> Has<'a> {
         };
         let has = match (self.is_photo, what) {
             (true, _) => format!(
-                "{} {what} is {MARKED} in the background",
+                "{} {what} is marked in the background",
                 how_much.to_lowercase()
             ),
             (false, "sky") => "the background has no sky for one".into(),

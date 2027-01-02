@@ -37,6 +37,8 @@ pub struct Wish {
     pub plants: Option<Vec<Decoration>>,
     pub plot: Plot,
     pub lively: Lively,
+    pub wind: f32,
+    pub light: f32,
     /// How many birds there are at most.
     pub most: usize,
     /// Those that a person has put in.
@@ -135,6 +137,11 @@ pub struct Planned {
     pub plants: Vec<Decoration>,
     /// Whether beaker would choose plants for this stage. See `Stage::suits_plants`.
     pub suits_plants: bool,
+    /// The pictures among which beaker chooses, from the one that suits these birds best.
+    pub suiting: Vec<Scenery>,
+    /// Whether the picture or a plant in front of it moves if there is wind, and whether birds look different in the light there.
+    pub has_wind: bool,
+    pub has_light: bool,
     /// The birds to which the layers refer, and the version of the picture of each one that can be seen.
     pub birds: Vec<(u32, Option<u32>)>,
     /// Without any, there is no picture, either.
@@ -427,14 +434,14 @@ impl Studio {
             seconds: SECONDS,
             seed: wish.seed,
             lively: wish.lively,
-            wind: 1.0,
+            wind: wish.wind,
             wishes: BTreeMap::new(),
             places: BTreeMap::new(),
             journeys: BTreeMap::new(),
             deeds: BTreeMap::new(),
             part: None,
             plot: wish.plot,
-            light: 1.0,
+            light: wish.light,
             most: wish.most,
             squeeze: wish.most != Motion::default().most,
             there: of(&there),
@@ -478,6 +485,12 @@ impl Studio {
         let is_due = |one: &Picture| versions.contains(&(one.number, Some(one.version)));
         work.pictures.retain(is_due);
         let number_of = |bird: usize| numbers[bird];
+        let map = scene.stage.scenery.map(|one| one.origin().wind);
+        let map = map.and_then(examples::picture).map(|map| map.into_rgb8());
+        // A log stays still.
+        let mut boughs =
+            (scene.plants.iter()).filter_map(|one| one.planted.decoration.origin().bough.as_ref());
+        let has_twigs = boughs.any(|bough| !bough.limbs.is_empty());
         let planned = Planned {
             number,
             size: scene.size,
@@ -487,6 +500,9 @@ impl Studio {
                 .map(|plant| plant.planted.decoration)
                 .collect(),
             suits_plants: scene.stage.suits_plants(),
+            suiting: scene.suiting.clone(),
+            has_wind: has_twigs || map.as_ref().is_some_and(Air::can_move),
+            has_light: scene.stage.light.is_some_and(|light| !light.is_none()),
             birds: versions,
             actors: (scene.actors.iter())
                 .map(|actor| Acting {
@@ -508,11 +524,9 @@ impl Studio {
         let filmed = gif.map(|gif| gif.scene);
         work.scenes
             .retain(|set| set.number == shown || Some(set.number) == filmed);
-        let map = scene.stage.scenery.map(|one| one.origin().wind);
-        let map = map.and_then(examples::picture);
         work.scenes.push(Set {
             number,
-            air: map.and_then(|map| Air::new(&scene, &map.into_rgb8())),
+            air: map.and_then(|map| Air::new(&scene, &map)),
             has_stage: planned.actors.is_empty(),
             planted: 0,
             scene: scene.into(),

@@ -304,8 +304,9 @@ impl Stage {
         place.map_or(0.0, |place| count as f32 / (1.0 + 0.4 * place as f32))
     }
 
-    /// The stage that suits the birds best. `habitats` counts the birds from each habitat.
-    pub fn choose(needs: Needs, habitats: &[(Habitat, usize)]) -> Self {
+    /// The pictures among which beaker chooses, from the one that suits the birds best. `habitats` counts the birds from each
+    /// habitat.
+    pub fn suiting(needs: Needs, habitats: &[(Habitat, usize)]) -> Vec<Self> {
         /// So many birds can sit on one thing and aren't very small.
         const MANY: usize = 7;
         let only_sky = needs.water == 0 && needs.ground == 0;
@@ -331,18 +332,12 @@ impl Stage {
                     _ => 0.0,
                 }
         };
-        let (mut stage, mut most) = (Self::of(CHOSEN[0]), f32::MIN);
-        for one in CHOSEN
-            .map(Self::of)
-            .into_iter()
-            .filter(|one| one.has(needs))
-        {
-            let score = score(&one);
-            if score > most {
-                (stage, most) = (one, score);
-            }
-        }
-        stage
+        let mut all = Vec::from_iter(CHOSEN.map(Self::of));
+        all.sort_by(|a, b| {
+            let has = b.has(needs).cmp(&a.has(needs));
+            has.then(score(b).total_cmp(&score(a)))
+        });
+        all
     }
 
     /// Why beaker has chosen this stage for so many birds.
@@ -757,30 +752,35 @@ mod tests {
             ground,
             ..Needs::default()
         };
-        let choose = |needs, habitat| {
-            let stage = Stage::choose(needs, &[(habitat, 3)]);
+        let choose = |needs, habitats: &[_]| Stage::suiting(needs, habitats).swap_remove(0);
+        let chosen = |needs, habitat| {
+            let stage = choose(needs, &[(habitat, 3)]);
             let why = stage.why(needs, &[(habitat, 3)], 5);
             assert_eq!(why.known, format!("Habitat of 3 birds: {habitat}"));
             assert!(why.text.unwrap().contains("because three of them are "));
             stage.scenery.unwrap()
         };
-        assert_eq!(choose(needs(2, 1), Shore), Scenery::Sea);
-        assert_eq!(choose(needs(3, 0), Wetland), Scenery::River);
-        assert_eq!(choose(needs(0, 3), Forest), Scenery::Woods);
-        assert_eq!(choose(needs(0, 0), OpenLand), Scenery::Sky);
+        assert_eq!(chosen(needs(2, 1), Shore), Scenery::Sea);
+        assert_eq!(chosen(needs(3, 0), Wetland), Scenery::River);
+        assert_eq!(chosen(needs(0, 3), Forest), Scenery::Woods);
+        assert_eq!(chosen(needs(0, 0), OpenLand), Scenery::Sky);
         // Something to sit on is welcome, but not as important.
         let perched = Needs {
             perched: 3,
             ..Needs::default()
         };
-        assert!(!Stage::choose(perched, &[]).perches.is_empty());
-        assert_eq!(choose(perched, OpenLand), Scenery::Sky);
+        assert!(!choose(perched, &[]).perches.is_empty());
+        assert_eq!(chosen(perched, OpenLand), Scenery::Sky);
         // Nothing has to be known.
-        let stage = Stage::choose(needs(2, 0), &[]);
+        let stage = choose(needs(2, 0), &[]);
         assert_eq!(stage.scenery, Some(Scenery::Dusk));
         let why = stage.why(needs(2, 0), &[], 2).text.unwrap();
         assert!(why.ends_with("because they are in the water in your photos."));
-        assert!(Stage::choose(needs(0, 2), &[]).ground.is_some());
+        assert!(choose(needs(0, 2), &[]).ground.is_some());
+        // Pictures without any water are behind all others.
+        let all = Stage::suiting(needs(2, 0), &[(Forest, 2)]);
+        assert_eq!(all.len(), CHOSEN.len());
+        assert!(all.is_sorted_by_key(|stage| stage.water.is_none()));
     }
 
     #[test]

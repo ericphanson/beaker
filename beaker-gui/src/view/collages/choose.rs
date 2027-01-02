@@ -130,12 +130,17 @@ impl Collages {
         self.all_birds(ui, cx, list, has_ways);
     }
 
-    /// The collage as it will be, in as much of `area` as it needs. Returns where it is.
-    pub fn small_canvas(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect, align: Align2) -> Rect {
+    /// The largest canvas in `area`.
+    pub fn fitted(&self, cx: &Cx, area: Rect, align: Align2) -> Rect {
         let [width, height] = self.format(cx.frame).size(self.screen);
         let size = vec2(width as f32, height as f32);
         let scale = (area.size() / size).min_elem().max(0.01);
-        let canvas = align.align_size_within_rect(size * scale, area);
+        align.align_size_within_rect(size * scale, area)
+    }
+
+    /// The collage as it will be, in as much of `area` as it needs. Returns where it is.
+    pub fn small_canvas(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect, align: Align2) -> Rect {
+        let canvas = self.fitted(cx, area, align);
         if self.list().is_empty() {
             let painter = ui.painter();
             painter.rect_filled(canvas, 0.0, paper());

@@ -22,6 +22,16 @@ pub struct Slider<'a> {
 impl Slider<'_> {
     /// Returns the new value while it is dragged, and whether the finger still holds it.
     pub fn show(self, ui: &mut Ui) -> Option<(f32, bool)> {
+        let height = if ui.ctx().input(|input| input.any_touches()) {
+            44.0
+        } else {
+            super::touch_height(ui)
+        };
+        self.show_in(ui, height)
+    }
+
+    /// The same where there is only so much room.
+    pub fn show_in(self, ui: &mut Ui, height: f32) -> Option<(f32, bool)> {
         let Self {
             name,
             value,
@@ -30,11 +40,6 @@ impl Slider<'_> {
             step,
             ends,
         } = self;
-        let height = if ui.ctx().input(|input| input.any_touches()) {
-            44.0
-        } else {
-            super::touch_height(ui)
-        };
         let size = vec2(ui.available_width(), height);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let color = if is_own { blue() } else { ink() };

@@ -2,12 +2,16 @@
 
 use std::sync::Mutex;
 
-use beaker::collage::Decoration;
+use beaker::collage::{Decoration, Scenery};
 use beaker_animation::scene::paint::{Layer, Look};
+use beaker_animation::scene::Stage;
 
 use super::animation::{go, knob, save, turn};
+use super::library::pictures;
 use super::*;
 use crate::collage::animation::{FileKind, Way, SECONDS};
+use crate::nav::Step;
+use crate::view::collages::library::{Shelf, What};
 
 pub(super) fn at_scene(frames: f32, size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages_at(frames, size);
@@ -19,7 +23,7 @@ pub(super) fn at_scene(frames: f32, size: [f32; 2]) -> Gui<'static> {
 
 /// Until the scene that was ordered last is on the screen and goes on, and nothing else is on its way. What a slow computer
 /// finishes late, such as the bones, can still lead to another scene, and the button to play comes after that.
-fn wait(gui: &mut Gui) {
+pub(super) fn wait(gui: &mut Gui) {
     gui.run_steps(2);
     for _ in 0..20 {
         wait_until(gui, |gui| {
@@ -57,13 +61,30 @@ fn places(gui: &Gui) -> Vec<(usize, [f32; 2])> {
     places.collect()
 }
 
+/// Opens the page with all backgrounds.
+pub(super) fn open_backgrounds(gui: &mut Gui) {
+    let all = format!("All {}", Stage::sceneries().count());
+    gui.get_by_label(&all).click_accesskit();
+    wait(gui);
+    assert_eq!(gui.state().nav.steps(), [Step::Library(Shelf::Scenes)]);
+}
+
+/// Chooses a background from the page with all of them.
+pub(super) fn put_behind(gui: &mut Gui, scenery: Scenery) {
+    open_backgrounds(gui);
+    choose_in_row(gui, &format!("{}: ", What::Background(scenery).title()));
+    wait(gui);
+    click(gui, "Done");
+    wait(gui);
+}
+
 #[test]
 fn birds_move_through_a_scene_until_they_are_paused() {
     for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = at_scene(30.0, size);
         assert_sees(&gui, &["Pause", "Shuffle", "On the move"]);
         assert!(can_save(&gui));
-        assert_sees(&gui, &["Scene: ", "Auto", "Sea"]);
+        assert_sees(&gui, &["Scene: ", "Auto", "All 26"]);
         let first = places(&gui);
         assert!(!first.is_empty());
         gui.run_steps(30);
@@ -88,21 +109,153 @@ fn grasses_move_in_the_wind() {
         let stage = layers.find(|layer| layer.look == Look::Stage);
         stage.map(|stage| stage.points)
     };
-    click(&mut gui, "Grasses");
-    wait(&mut gui);
+    put_behind(&mut gui, Scenery::Grasses);
     let first = stage(&gui);
     assert!(first.is_some());
     gui.run_steps(30);
     assert_ne!(stage(&gui), first);
-    click(&mut gui, "Sea");
+    let is_there = |gui: &Gui| sees(gui, "Wind: ");
+    assert!(is_there(&gui));
+    // The same birds are at the same places without wind, and it can be stronger again.
+    let birds = BTreeSet::from_iter(who(&gui));
+    turn(&mut gui, "Wind", -25);
     wait(&mut gui);
+    assert_eq!(gui.state().views.collages.wish_of_scene().wind, 0.0);
+    let calm = stage(&gui);
+    gui.run_steps(30);
+    assert_eq!(stage(&gui), calm);
+    assert_eq!(BTreeSet::from_iter(who(&gui)), birds);
+    assert!(is_there(&gui));
+    put_behind(&mut gui, Scenery::Sea);
     assert_eq!(stage(&gui), None);
+    assert!(!is_there(&gui));
+    // Something in front of it can move.
+    click(&mut gui, "Plants that suit");
+    for (plant, can_move) in [("Larch", true), ("Log", false)] {
+        // Once more takes it away again.
+        for has_plant in [true, false] {
+            gui.get_by_label(plant).click_accesskit();
+            wait(&mut gui);
+            assert_eq!(is_there(&gui), has_plant && can_move, "{plant}");
+            if !has_plant {
+                click(&mut gui, "Plants that suit");
+            }
+        }
+    }
+}
+
+#[test]
+fn birds_can_get_less_of_the_light_of_a_place() {
+    let has_light = |one: &Scenery| {
+        let light = Stage::of(*one).light;
+        light.is_some_and(|light| !light.is_none())
+    };
+    let place = Stage::sceneries().find(has_light).unwrap();
+    for size in [PHONE, [390.0, 660.0], [1280.0, 800.0]] {
+        let mut gui = at_scene(30.0, size);
+        let is_there = |gui: &Gui| {
+            gui.query_by_role_and_label(egui::Role::Slider, "Light")
+                .is_some()
+        };
+        assert!(!is_there(&gui));
+        put_behind(&mut gui, place);
+        assert!(is_there(&gui));
+        assert!(crate::frame::TOO_HIGH.get() < 0.5);
+        let light = |gui: &Gui| gui.state().views.collages.wish_of_scene().light;
+        assert_eq!(light(&gui), 1.0);
+        turn(&mut gui, "Light", -2);
+        wait(&mut gui);
+        assert_eq!(light(&gui), 0.8);
+        click(&mut gui, "Undo");
+        wait(&mut gui);
+        assert_eq!(light(&gui), 0.9);
+        put_behind(&mut gui, Scenery::Sea);
+        assert!(!is_there(&gui));
+    }
+}
+
+#[test]
+fn a_few_backgrounds_are_in_the_panel_and_all_of_them_on_their_page() {
+    for size in [PHONE, [390.0, 660.0], [1280.0, 800.0]] {
+        let mut gui = at_scene(30.0, size);
+        let scenery = |gui: &Gui| gui.state().views.collages.scenery_of_scene();
+        let title = |scenery| What::Background(scenery).title();
+        let few = pictures(&gui);
+        assert_eq!(few.len(), 7, "{few:?}");
+        assert!(!few.iter().any(|(_, is_in)| *is_in), "{few:?}");
+        // Beaker has chosen the first one.
+        let first = scenery(&gui);
+        assert_eq!(title(first), few[0].0);
+        open_backgrounds(&mut gui);
+        let there = BTreeSet::from_iter(pictures(&gui).into_iter().map(|(name, _)| name));
+        assert_eq!(there.len(), Stage::sceneries().count());
+        // Here, the scene only shows what it will look like.
+        assert!(!sees(&gui, "Pause"));
+        let is_other = |one: &Scenery| !few.iter().any(|(name, _)| *name == title(*one));
+        let other = Stage::sceneries().find(is_other).unwrap();
+        choose_in_row(&mut gui, &format!("{}: ", title(other)));
+        wait(&mut gui);
+        assert_eq!(scenery(&gui), other);
+        assert_sees(&gui, &[&format!("About {}", title(other))]);
+        click(&mut gui, "Done");
+        wait(&mut gui);
+        // It takes the place of the last one.
+        let now = pictures(&gui);
+        assert_eq!(now[0], (title(other), true));
+        assert_eq!(now[1..], few[..6]);
+        // Another one of them changes nothing in the panel.
+        gui.get_by_label(&few[2].0).click_accesskit();
+        wait(&mut gui);
+        let names = |all: &[(String, bool)]| Vec::from_iter(all.iter().map(|one| one.0.clone()));
+        let then = pictures(&gui);
+        assert_eq!(names(&then), names(&now));
+        assert!(then[3].1, "{then:?}");
+        gui.get_by_label("Auto").click_accesskit();
+        wait(&mut gui);
+        assert_eq!(scenery(&gui), first);
+        assert!(!pictures(&gui).iter().any(|(_, is_in)| *is_in));
+    }
+}
+
+#[test]
+fn the_few_backgrounds_stay_while_birds_come() {
+    let (mut gui, records) = analyzing_at([1280.0, 800.0]);
+    gui.state_mut().views.collages.set_way(Way::Roam);
+    let ctx = gui.ctx.clone();
+    gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
+    let mut first = Vec::new();
+    for photo in 0..records.len() {
+        send(&mut gui, [found_in(&records, photo)]);
+        std::thread::sleep(Duration::from_millis(50));
+        gui.run_steps(5);
+        let now = pictures(&gui);
+        if first.is_empty() {
+            first = now;
+        } else {
+            assert_eq!(now, first, "photo {photo}");
+        }
+    }
+    assert_eq!(first.len(), 7);
+}
+
+#[test]
+fn nothing_in_the_panel_of_a_scene_has_to_be_scrolled_on_a_laptop() {
+    // In front of the photo of a place, there is also a line about plants.
+    for scenery in [None, Some(Scenery::Grasses), Some(Scenery::Park)] {
+        let mut gui = at_scene(30.0, [1280.0, 800.0]);
+        if let Some(scenery) = scenery {
+            put_behind(&mut gui, scenery);
+            click(&mut gui, "Plants that suit");
+            wait(&mut gui);
+        }
+        let too_high = crate::frame::TOO_HIGH.get();
+        assert!(too_high < 0.5, "{scenery:?}: {too_high}");
+    }
 }
 
 #[test]
 fn birds_sit_on_plants_in_a_scene() {
-    // On a desktop, the plants are below the backgrounds, which fill a low window.
-    for size in [PHONE, [1280.0, 1200.0]] {
+    for size in [PHONE, [1280.0, 800.0]] {
         let mut gui = at_scene(30.0, size);
         let plants = |gui: &Gui| {
             let layers = layers(gui).into_iter();
@@ -117,7 +270,8 @@ fn birds_sit_on_plants_in_a_scene() {
         wait(&mut gui);
         assert_eq!(plants(&gui), 1);
         // The chosen one stays with the next scene.
-        click(&mut gui, "Larch");
+        gui.get_by_label("Larch").click_accesskit();
+        gui.run_steps(3);
         click(&mut gui, "Shuffle");
         wait(&mut gui);
         assert_eq!(plants(&gui), 1);
@@ -166,7 +320,8 @@ fn the_same_choices_give_the_same_scene() {
         assert_ne!(first, second);
         assert_eq!(begin(&mut gui, "Shuffle"), second);
         let resting = begin(&mut gui, "At rest");
-        let on_dunes = begin(&mut gui, "Dunes");
+        put_behind(&mut gui, Scenery::Dunes);
+        let on_dunes = gui.state().views.collages.scene_begins();
         assert_eq!(begin(&mut gui, "Auto"), resting);
         [first, second, resting, on_dunes]
     });
@@ -511,7 +666,7 @@ fn a_scene_shows_how_it_is_made() {
     gui.run_steps(20);
     assert!(!has(&gui, bones));
     // Why birds are not in it.
-    assert_sees(&gui, &["left out: scene is full"]);
+    assert_sees(&gui, &["left out: Scene is full"]);
 }
 
 #[test]
@@ -652,18 +807,13 @@ fn a_person_says_where_birds_have_a_place_in_their_photo() {
         wait(&mut gui);
         assert_sees(&gui, &["Scene: "]);
         assert!(can_save(&gui));
-        // The line says why birds are missing, and leads to where that can be changed. A phone only has room for one reason.
-        if sees(&gui, " marked") {
-            click_first(&mut gui, " marked");
-        } else {
-            assert_sees(&gui, &["left out. \"Birds\" shows why."]);
-            click(&mut gui, "Places for birds");
-        }
+        // It says that birds are missing, and the button beside that leads to where it can be changed.
+        assert_sees(&gui, &["left out"]);
+        click(&mut gui, "Places for birds");
         assert_sees(&gui, &["Top of the ground: 60%"]);
         click(&mut gui, "Done");
         // Another background, and back without marking everything again.
-        click(&mut gui, "Clouds");
-        wait(&mut gui);
+        put_behind(&mut gui, Scenery::Clouds);
         assert!(!sees(&gui, "Places for birds"));
         click_first(&mut gui, ".webp");
         wait(&mut gui);
@@ -685,6 +835,15 @@ fn the_page_for_places_needs_a_photo() {
     wait(&mut gui);
     // Nobody has marked anything, and there is a scene nevertheless.
     assert!(!places(&gui).is_empty());
+}
+
+#[test]
+fn the_page_for_backgrounds_needs_a_scene() {
+    let mut gui = at_scene(30.0, PHONE);
+    open_backgrounds(&mut gui);
+    gui.state_mut().views.collages.set_way(Way::Places);
+    gui.run_steps(5);
+    assert!(gui.state().nav.steps().is_empty());
 }
 
 #[test]

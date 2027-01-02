@@ -203,9 +203,9 @@ impl Collages {
     /// birds have a place in it.
     fn put_behind(&mut self, cx: &mut Cx, photo: usize) {
         let number = self.cast.number(Item { photo, bird: None });
+        self.library.know(number);
         if cx.nav.place == Page::Collages {
             let kind = self.kind();
-            self.library.know(number);
             self.commit(|choice| choice.recipe.take_paper(Some(Paper::Photo(number)), kind));
             return cx.act(Action::BackTo(0, None));
         }

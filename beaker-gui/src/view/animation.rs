@@ -12,14 +12,15 @@ use beaker::count;
 use beaker_animation::scene::explain::{beside_all, texts, Still, Tag};
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look as Of};
-use beaker_animation::{Bone, Fix, Joint, Lively, Reason, Source};
+use beaker_animation::{Bone, Fix, Joint, Reason, Source};
 use egui::epaint::{Mesh, Vertex};
 use egui::{
-    pos2, vec2, Color32, CursorIcon, Key, Pos2, Rect, Response, RichText, Role, Sense, Shape,
-    Stroke, TextureId, Ui, Vec2, WidgetInfo,
+    pos2, vec2, Align2, Color32, CursorIcon, Key, Pos2, Rect, Response, RichText, Role, Sense,
+    Shape, Stroke, TextureId, Ui, Vec2, WidgetInfo,
 };
 
 use super::frames::Frames;
+use super::library::shelf;
 use super::panels::chip;
 use super::scene::Film;
 use super::{is_choosing, pill, quiet, Collages, Wish};
@@ -107,24 +108,30 @@ struct Dial {
     name: &'static str,
     /// Its marks are at the same distance from each other.
     marks: &'static [f32],
-    part: fn(&mut Lively) -> &mut f32,
+    part: fn(&mut Motion) -> &mut f32,
 }
 
-const DIALS: [Dial; 3] = [
+/// Long names are not beside each other. The last one is only there if something moves in the wind.
+const DIALS: [Dial; 4] = [
     Dial {
         name: "How often",
         marks: &[0.0, 0.5, 1.0, 2.0, 5.0, 10.0],
-        part: |lively| &mut lively.often,
-    },
-    Dial {
-        name: "How much",
-        marks: &[0.0, 0.5, 1.0, 1.5],
-        part: |lively| &mut lively.much,
+        part: |motion| &mut motion.lively.often,
     },
     Dial {
         name: "Speed",
         marks: &[0.25, 0.5, 1.0, 2.0],
-        part: |lively| &mut lively.speed,
+        part: |motion| &mut motion.lively.speed,
+    },
+    Dial {
+        name: "How much",
+        marks: &[0.0, 0.5, 1.0, 1.5],
+        part: |motion| &mut motion.lively.much,
+    },
+    Dial {
+        name: "Wind",
+        marks: &[0.0, 0.5, 1.0, 2.0, 3.0],
+        part: |motion| &mut motion.wind,
     },
 ];
 
@@ -144,6 +151,7 @@ impl Dial {
         let parts = match value {
             ..0.5 => 100.0,
             ..=2.0 => 20.0,
+            ..=3.0 => 10.0,
             _ => 2.0,
         };
         (value * parts).round() / parts
@@ -556,6 +564,7 @@ impl View for Animated<'_> {
         match cx.nav.steps().last() {
             Some(Step::Background) => return own("Background", String::new()),
             Some(Step::Places) => return own("Places for birds", String::new()),
+            Some(Step::Library(_)) => return View::title(&*self.0, cx),
             _ => {}
         }
         if self.0.is_scene() {
@@ -576,7 +585,7 @@ impl View for Animated<'_> {
 
     fn verbs(&self, cx: &Cx) -> Vec<Verb> {
         let collages = &*self.0;
-        if is_choosing(cx) {
+        if is_choosing(cx) || shelf(cx).is_some() {
             return View::verbs(collages, cx);
         }
         let is_scene = collages.is_scene();
@@ -904,10 +913,7 @@ impl Collages {
             8.0
         };
         let area = area.shrink2(vec2(margin, 6.0));
-        let [width, height] = self.format(cx.frame).size(self.screen);
-        let size = vec2(width as f32, height as f32);
-        let scale = (area.size() / size).min_elem().max(0.01);
-        Rect::from_center_size(area.center(), size * scale)
+        self.fitted(cx, area, Align2::CENTER_CENTER)
     }
 
     /// A GIF of something else is not wanted any more.
@@ -1324,7 +1330,7 @@ impl Collages {
         if let Some(way) = choice.show(ui).map(|k| Way::ALL[k]) {
             self.commit(|choice| choice.recipe.motion.way = way);
         }
-        ui.add_space(if cx.frame.is_desk() { 12.0 } else { 6.0 });
+        ui.add_space(if cx.frame.is_desk() { 6.0 } else { 4.0 });
         if self.is_scene() {
             return self.show_sceneries(ui, cx);
         }
@@ -1340,7 +1346,11 @@ impl Collages {
     }
 
     /// A knob for a part of the motion. Returns its new value, and whether that is the last one.
-    fn turn_motion(&mut self, turned: Option<Turned>, to: impl Fn(&mut Motion, Option<f32>)) {
+    pub(super) fn turn_motion(
+        &mut self,
+        turned: Option<Turned>,
+        to: impl Fn(&mut Motion, Option<f32>),
+    ) {
         let (value, is_done) = match turned {
             None => return,
             Some(Turned::To(value)) => (Some(value), false),
@@ -1356,18 +1366,24 @@ impl Collages {
 
     /// How often and how much the birds move, how fast, and in a collage, which motions there are.
     fn show_motion(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        const GAP: f32 = 4.0;
         let is_desk = cx.frame.is_desk();
+        let has_wind = self.is_scene() && self.scenes.shows(|plan| plan.has_wind);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            for dial in &DIALS {
-                let value = *(dial.part)(&mut self.choice.recipe.motion.lively);
-                let usual = *(dial.part)(&mut Lively::default());
+            ui.spacing_mut().item_spacing.x = GAP;
+            // The others stay where they are if there is no wind.
+            let count = DIALS.len() as f32;
+            let width = (ui.available_width() - (count - 1.0) * GAP) / count;
+            let width = width.min(KNOB.x);
+            for dial in &DIALS[..if has_wind { 4 } else { 3 }] {
+                let value = *(dial.part)(&mut self.choice.recipe.motion);
+                let usual = *(dial.part)(&mut Motion::default());
                 let (text, is_own) = (format!("{:.0}%", 100.0 * value), value != usual);
                 let range = [0.0, dial.marks.len() as f32 - 1.0, 0.1];
                 let place = dial.place(value);
-                let turned = knob(ui, KNOB.x, dial.name, &text, place, range, false, is_own);
+                let turned = knob(ui, width, dial.name, &text, place, range, false, is_own);
                 self.turn_motion(turned, |motion, place| {
-                    *(dial.part)(&mut motion.lively) = place.map_or(usual, |at| dial.value(at));
+                    *(dial.part)(motion) = place.map_or(usual, |at| dial.value(at));
                 });
             }
         });
@@ -1641,16 +1657,29 @@ impl Collages {
 
 #[cfg(test)]
 mod tests {
+    use beaker_animation::{Lively, Wind};
+
     use super::*;
 
     #[test]
     fn a_dial_has_round_values_up_to_what_the_library_allows() {
         for dial in &DIALS {
-            let of = |mut lively: Lively| *(dial.part)(&mut lively);
+            let of = |mut motion: Motion| *(dial.part)(&mut motion);
+            let [least, most] = [(Lively::LEAST, 0), (Lively::MOST, 1)].map(|(lively, end)| {
+                of(Motion {
+                    lively,
+                    wind: Wind::STRENGTHS[end],
+                    ..Motion::default()
+                })
+            });
             let last = dial.marks.len() - 1;
-            assert_eq!(dial.marks[0], of(Lively::LEAST), "{}", dial.name);
-            assert_eq!(dial.marks[last], of(Lively::MOST), "{}", dial.name);
-            assert!(dial.marks.contains(&of(Lively::default())));
+            assert_eq!(
+                [dial.marks[0], dial.marks[last]],
+                [least, most],
+                "{}",
+                dial.name
+            );
+            assert!(dial.marks.contains(&of(Motion::default())));
             // Each key goes on, in both directions.
             for (from, by) in [(0.0, 0.1), (last as f32, -0.1)] {
                 let mut place = from;

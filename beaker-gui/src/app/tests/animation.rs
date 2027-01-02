@@ -429,7 +429,8 @@ fn no_tab_of_the_animation_has_to_be_scrolled_on_a_phone() {
                 // Then it also says which birds are left out.
                 wait_until(&mut gui, |gui| gui.state().views.collages.is_scene_done());
             }
-            for tab in ["Scene", "Motion", "Birds"] {
+            let plants = (way != Way::Places).then_some("Plants");
+            for tab in ["Scene", "Motion", "Birds"].into_iter().chain(plants) {
                 open_tab(&mut gui, tab);
                 let too_high = crate::frame::TOO_HIGH.get();
                 assert!(too_high < 0.5, "{way:?}, {tab}: {too_high} on {size:?}");

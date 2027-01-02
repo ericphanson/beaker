@@ -198,6 +198,14 @@ impl Air {
         })
     }
 
+    /// Whether anything moves in a picture with this map while there is wind.
+    pub fn can_move(map: &RgbImage) -> bool {
+        map.pixels().any(|pixel| {
+            let [right, down, _] = pixel.0.map(|value| f32::from(value) - STILL);
+            Point::new(right, down).length() >= NOTHING
+        })
+    }
+
     /// Where these places are at a moment.
     fn points<'a>(
         scene: &'a Scene,

@@ -60,7 +60,7 @@ pub enum Step {
     Series(usize, usize),
     /// Where the birds of the collage are chosen.
     Birds,
-    /// All backgrounds or all decorations of collages.
+    /// All backgrounds or all decorations of collages, or all backgrounds of scenes.
     Library(Shelf),
     /// Where the photo behind a scene is chosen.
     Background,
@@ -415,7 +415,7 @@ impl Nav {
                 Step::Series(first, shot) if first == shot => format!("/b-{first}"),
                 Step::Series(first, shot) => format!("/b-{first}.{shot}"),
                 Step::Birds => "/birds".into(),
-                Step::Library(shelf) => format!("/{}", shelf.title().to_lowercase()),
+                Step::Library(shelf) => format!("/{}", shelf.word()),
                 Step::Background => "/background".into(),
                 Step::Places => "/places".into(),
                 Step::End => "/end".into(),
@@ -514,6 +514,7 @@ fn step(part: &str, collection: &Collection) -> Option<Step> {
         "birds" => Some(Step::Birds),
         "backgrounds" => Some(Step::Library(Shelf::Backgrounds)),
         "decorations" => Some(Step::Library(Shelf::Decorations)),
+        "scenes" => Some(Step::Library(Shelf::Scenes)),
         "background" => Some(Step::Background),
         "places" => Some(Step::Places),
         "end" => Some(Step::End),
@@ -571,6 +572,7 @@ mod tests {
             "#collages/birds",
             "#collages/backgrounds",
             "#collages/decorations!about-sea",
+            "#animation/scenes",
         ] {
             let mut nav = Nav::default();
             nav.read(address, &collection);

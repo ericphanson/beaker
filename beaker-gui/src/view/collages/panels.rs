@@ -8,7 +8,7 @@ use egui::epaint::RectShape;
 use egui::text::LayoutJob;
 use egui::{
     pos2, vec2, Align, Align2, Color32, Id, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo,
+    Vec2, WidgetInfo,
 };
 
 use super::backdrops::part;
@@ -24,7 +24,7 @@ use crate::nav::Step;
 use crate::stir;
 use crate::style::{self, blue, field, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{Action, Cx, Drawer, Tab, Tone};
-use crate::widgets::{self, knob, row, Button, Row, Turned, KNOB};
+use crate::widgets::{self, knob, row, Button, Icon, Row, Turned, KNOB};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -513,13 +513,14 @@ impl Collages {
         // The knobs below have more room without the pictures.
         let is_short = is_desk && now.is_none();
         let side = match is_desk {
-            true if is_short => widgets::touch_height(ui).min(40.0),
+            true if is_short || is_optional => widgets::touch_height(ui).max(40.0),
             true => PORTRAIT,
             false => SMALL_PORTRAIT,
         };
         let previews = self.decor.previews(ui.ctx()).map(|previews| previews.id());
         let mut chosen = None;
-        row(ui, "boughs", 4.0, is_desk, |row| {
+        let wraps = is_desk && !is_optional;
+        row(ui, "boughs", 4.0, wraps, |row| {
             row.is_still = true;
             let is_auto = now.is_some_and(<[_]>::is_empty);
             let suits = if is_optional {
@@ -923,8 +924,8 @@ impl Collages {
         let there = there.map(|seat| (seat.bird, reason(seat), Some(seat.id)));
         let mut there = Vec::from_iter(there);
         there.sort_by_key(|(_, reason, _)| reason.is_none());
-        // On a computer, many portraits would push it off the screen.
-        let is_desk = cx.frame.is_desk();
+        // The panel of a scene is never so high that it has to be scrolled.
+        let wraps = cx.frame.is_desk() && !is_scene;
         let choose = |ui: &mut Ui, cx: &mut Cx, wide: Option<f32>| {
             let button = Button::new("Choose birds").wide(wide);
             let height = widgets::touch_height(ui);
@@ -932,17 +933,17 @@ impl Collages {
                 cx.act(Action::Enter(Step::Birds));
             }
         };
-        if is_desk {
-            if is_scene {
-                self.show_most(ui);
-                ui.add_space(6.0);
-            }
+        if wraps {
+            // Many portraits would push it off the screen.
             choose(ui, cx, None);
             ui.add_space(10.0);
         }
-        row(ui, "birds", 6.0, is_desk, |row| {
-            if is_scene && !is_desk {
+        row(ui, "birds", 6.0, wraps, |row| {
+            if is_scene {
                 row.item(false, |ui| self.show_most(ui));
+            }
+            if is_scene && cx.frame.is_desk() && row.item(false, choose_birds) {
+                cx.act(Action::Enter(Step::Birds));
             }
             for (bird, reason, seat) in out.into_iter().chain(there) {
                 let is_held = seat.is_some() && seat == self.held;
@@ -961,7 +962,7 @@ impl Collages {
             Some((_, seat)) => self.held = seat,
             None => {}
         }
-        if !is_desk {
+        if !cx.frame.is_desk() {
             // Two lines below a bird leave less room.
             ui.add_space(if without_place.is_empty() { 8.0 } else { 4.0 });
             choose(ui, cx, Some(ui.available_width()));
@@ -1030,6 +1031,25 @@ impl Collages {
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_chosen, &text));
         response.on_hover_text(&text).clicked()
     }
+}
+
+/// The way to all birds, as large as a portrait beside it.
+fn choose_birds(ui: &mut Ui) -> bool {
+    let name = "Choose birds";
+    let (rect, response) = ui.allocate_exact_size(vec2(84.0, PORTRAIT + 14.0), Sense::click());
+    let center = pos2(rect.center().x, rect.top() + PORTRAIT / 2.0);
+    let place = Rect::from_center_size(center, Vec2::splat(PORTRAIT - 4.0));
+    stir::press(ui, response.id, place, response.clicked(), |ui| {
+        let painter = ui.painter();
+        let fill = if response.hovered() { hair() } else { field() };
+        painter.circle_filled(center, place.width() / 2.0, fill);
+        Icon::Species.paint(painter, center, ink(), false);
+        let below = pos2(center.x, place.bottom() + 1.0);
+        painter.text(below, Align2::CENTER_TOP, name, sans(SMALL), pencil());
+    });
+    widgets::focus_ring(ui, &response, rect);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    response.clicked()
 }
 
 /// The names of prints, by what somebody sees.
@@ -1139,6 +1159,13 @@ pub fn plain(color: Option<[u8; 3]>) -> impl FnOnce(&Painter, Rect) {
     }
 }
 
+/// The room for a [`swatch`] with at least this side.
+pub fn size_of_swatch(ui: &Ui, side: f32) -> Vec2 {
+    let side = widgets::touch_height(ui).max(side);
+    let gap = if widgets::is_phone(ui) { 0.0 } else { 6.0 };
+    vec2(side, side + gap)
+}
+
 /// A paper or a decoration to choose. Returns whether it was touched.
 pub fn swatch(
     ui: &mut Ui,
@@ -1148,10 +1175,9 @@ pub fn swatch(
     is_chosen: bool,
     paint: impl FnOnce(&Painter, Rect),
 ) -> bool {
-    let side = widgets::touch_height(ui).max(side);
-    let gap = if widgets::is_phone(ui) { 0.0 } else { 6.0 };
-    let (rect, response) = ui.allocate_exact_size(vec2(side, side + gap), Sense::click());
-    let place = Rect::from_center_size(rect.center(), vec2(side, side)).shrink(4.0);
+    let size = size_of_swatch(ui, side);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let place = Rect::from_center_size(rect.center(), Vec2::splat(size.x)).shrink(4.0);
     stir::press(ui, response.id, place, response.clicked(), |ui| {
         let painter = ui.painter();
         paint(painter, place);

@@ -155,16 +155,16 @@ The page has three ways in which birds can move. "On the move" and "At rest" are
 | `why.rs` | The reasons of "Show why" as sentences |
 | `app/tests/animation.rs` | The tests |
 
-**Tabs.** On a phone, no tab is so high that it has to be scrolled, because a finger that scrolls would turn the knobs. A computer shows all of them beside the picture.
+**Tabs.** On a phone, no tab is so high that it has to be scrolled, because a finger that scrolls would turn the knobs. A computer shows all of them beside the picture, and those of a scene fit into a window of 1280 x 800, so nobody has to scroll past the knobs. A test checks both.
 
 | Tab | Scenes | Collage |
 |---|---|---|
-| Scene | The way, the background, "Show why" | The way, the design, "Show why" |
+| Scene | The way, [a few backgrounds](scenes.md#in-the-gui), the light of the place, "Show why" | The way, the design, "Show why" |
 | Plants | The plants on which birds sit | No such tab, because they belong to the design |
-| Motion | "How often", "How much" and "Speed" | The same, and which motions there are |
+| Motion | "How often", "Speed" and "How much", and "Wind" if it moves something | The first three, and which motions there are |
 | Birds | "How many", and a picture of each bird, also of those that are left out, with the reason | The birds of the collage |
 
-- **The three knobs** are the `Lively` of the library: how often something happens, how far birds move, and how fast. Every default is calm, and the knobs make the picture livelier. Their scales aren't linear, so that the default and round values are easy to reach. While a knob is turned, the old motion goes on.
+- **The first three knobs** are the `Lively` of the library: how often something happens, how far birds move, and how fast. Every default is calm, and the knobs make the picture livelier. Their scales aren't linear, so that the default and round values are easy to reach. While a knob is turned, the old motion goes on.
 - **A bird that is touched** has tabs of its own: its joints, other photos of it, and why it does what it does. A hint says so once, for four seconds, unless somebody has touched a bird before.
 - **Joints from the detector.** Once the birds are cut out and are to move, beaker looks for their joints (`Cut::with_joints`), and keeps them together with the cutouts. Until then, the birds move with the joints from their outlines, and then all of them change at once. The joints of the example photos are already known (`examples/joints.json`).
 

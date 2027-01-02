@@ -5,11 +5,11 @@ use std::sync::Arc;
 use beaker_animation::{sentences, Reason, Sentence};
 use egui::text::LayoutJob;
 use egui::{
-    pos2, vec2, Color32, CursorIcon, Galley, LayerId, Order, Painter, Rect, RichText, Role, Sense,
-    TextFormat, Ui, Vec2, WidgetInfo,
+    pos2, vec2, Color32, Galley, LayerId, Order, Painter, Rect, Role, Sense, TextFormat, Ui, Vec2,
+    WidgetInfo,
 };
 
-use crate::style::{self, ink, medium, pencil, sans, serif, CORNER, NAME, SMALL};
+use crate::style::{self, ink, medium, sans, serif, CORNER, NAME, SMALL};
 
 /// Behind tags and reasons.
 pub const PLATE: Color32 = Color32::from_rgba_premultiplied(11, 16, 21, 168);
@@ -60,15 +60,6 @@ pub fn list(ui: &mut Ui, reasons: &[Reason]) {
     let mut job = LayoutJob::default();
     listed(&mut job, &sentences(reasons), ink());
     ui.add(egui::Label::new(job).wrap());
-}
-
-/// A quiet sentence in one line that leads to where a person can do something about it. Returns whether it was touched.
-pub fn link(ui: &mut Ui, text: &str) -> bool {
-    let quiet = RichText::new(text).font(sans(SMALL)).color(pencil());
-    let label = egui::Label::new(quiet.underline()).truncate();
-    let response = ui.add(label.sense(Sense::click()));
-    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
-    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 /// Lists beside a bird why it moves as it does. It can be larger than the picture, but it stays in `room`, and covers as little

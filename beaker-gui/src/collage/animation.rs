@@ -99,6 +99,9 @@ pub struct Motion {
     /// Motions of birds that stay in their places.
     pub off: BTreeSet<Move>,
     pub lively: Lively,
+    /// How strong the wind in a scene is, and how much of the light of the place its birds get. 1 is usual for both.
+    pub wind: f32,
+    pub light: f32,
     /// How many birds a scene has at most.
     pub most: usize,
 }
@@ -112,6 +115,8 @@ impl Default for Motion {
             seed: 0,
             off: [Move::Hop].into(),
             lively: Lively::default(),
+            wind: 1.0,
+            light: 1.0,
             most: USUAL,
         }
     }

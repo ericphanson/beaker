@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use beaker::collage::{backdrop, decor, Credit, Decoration, Scenery};
+use beaker_animation::scene::Stage;
 use egui::epaint::RectShape;
 use egui::{
     pos2, vec2, Align2, Color32, Context, OpenUrl, Painter, Pos2, Rect, Role, Sense, Stroke,
@@ -13,19 +14,19 @@ use egui::{
 
 use super::backdrops::{background, part, texture, DECORATIONS, SMALL_ONES};
 use super::decorations::turning;
-use super::panels::{swatch, title};
+use super::panels::{size_of_swatch, swatch, title, RADIO};
 use super::Collages;
 use crate::collage::Paper;
 use crate::examples;
 use crate::frame::{within, Frame};
-use crate::nav::{Over, Step};
+use crate::nav::{Over, Place, Step};
 use crate::sheets::{say, Sheet};
 use crate::style::{blue, field, hair, ink, medium, pencil, sans, serif, BODY, NAME, SMALL};
 use crate::tiles::Picture;
 use crate::view::{Action, Cx};
 use crate::widgets::{self, row, Button, Icon};
 
-/// How many a panel shows, and how many of one's own photos.
+/// How many a panel shows, and how many of one's own photos. Beside a scene, these are among the few.
 const FEW: usize = 7;
 const OWN: usize = 3;
 /// The width of the button in a panel that leads to all of them.
@@ -42,13 +43,24 @@ const MOST_COVERED: f32 = 0.5;
 pub enum Shelf {
     Backgrounds,
     Decorations,
+    /// The backgrounds in which birds can move.
+    Scenes,
 }
 
 impl Shelf {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Backgrounds => "Backgrounds",
+            Self::Backgrounds | Self::Scenes => "Backgrounds",
             Self::Decorations => "Decorations",
+        }
+    }
+
+    /// Its name in an address.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Backgrounds => "backgrounds",
+            Self::Decorations => "decorations",
+            Self::Scenes => "scenes",
         }
     }
 
@@ -56,6 +68,7 @@ impl Shelf {
         match self {
             Self::Backgrounds => Scenery::ALL.len(),
             Self::Decorations => Decoration::ALL.len(),
+            Self::Scenes => Stage::sceneries().count(),
         }
     }
 }
@@ -209,7 +222,7 @@ pub struct Library {
     page: Option<Page>,
     small: BTreeMap<What, TextureHandle>,
     /// In the panels: what was chosen here and is not one of the few.
-    guests: [Vec<What>; 2],
+    guests: [Vec<What>; 3],
     /// The person's own photos that were behind the birds, by their numbers, from the last one.
     pub own: Vec<u32>,
 }
@@ -314,16 +327,34 @@ fn about(ui: &mut Ui, cx: &mut Cx, what: What, is_beakers: bool, has_two: bool) 
 
 impl Collages {
     /// The person's own photo behind the birds.
-    fn own_photo(&self) -> Option<u32> {
-        match self.choice.recipe.paper {
-            Paper::Photo(photo) => Some(photo),
+    fn own_photo(&self, shelf: Shelf) -> Option<u32> {
+        match (shelf, self.choice.recipe.paper) {
+            (Shelf::Scenes, _) => self.choice.background,
+            (Shelf::Backgrounds, Paper::Photo(photo)) => Some(photo),
             _ => None,
         }
     }
 
+    /// Those that the panel offers.
+    fn own_photos(&self, shelf: Shelf) -> Vec<u32> {
+        let now = self.own_photo(shelf);
+        let mut own = self.library.own.clone();
+        match shelf {
+            Shelf::Backgrounds => {}
+            Shelf::Decorations => own.clear(),
+            // Somebody has said where birds have a place in them.
+            Shelf::Scenes => own.retain(|photo| self.choice.bands.contains_key(photo)),
+        }
+        if let Some(now) = now.filter(|now| !own.contains(now)) {
+            own.insert(0, now);
+            own.truncate(OWN);
+        }
+        own
+    }
+
     /// A line about it, if it is there.
-    fn about_own(&self, ui: &mut Ui, cx: &Cx) -> bool {
-        let Some(photo) = self.own_photo() else {
+    fn about_own(&self, ui: &mut Ui, cx: &Cx, shelf: Shelf) -> bool {
+        let Some(photo) = self.own_photo(shelf) else {
             return false;
         };
         let photo = &cx.collection.photos[self.cast.item(photo).photo];
@@ -341,6 +372,13 @@ impl Collages {
                 }
                 _ => Vec::new(),
             },
+            Shelf::Scenes => {
+                let chosen = self.choice.recipe.motion.scenery;
+                let there = chosen.or(self.scenes.scenery());
+                let there = there.filter(|_| self.choice.background.is_none());
+                let there = there.map(|scenery| (What::Background(scenery), chosen.is_none()));
+                Vec::from_iter(there)
+            }
             Shelf::Decorations => {
                 let mut all = Vec::from_iter(&self.choice.decorations);
                 all.sort_by_key(|one| Some(one.number) == self.held);
@@ -351,11 +389,16 @@ impl Collages {
         }
     }
 
-    fn take(&mut self, what: What) {
+    /// Puts something into the picture. The same once more takes it away.
+    fn take(&mut self, shelf: Shelf, what: What) {
         match what {
+            What::Background(scenery) if shelf == Shelf::Scenes => {
+                let now = self.choice.recipe.motion.scenery;
+                let is_there = now == Some(scenery) && self.choice.background.is_none();
+                self.put_behind_scene(None, (!is_there).then_some(scenery));
+            }
             What::Background(scenery) => {
                 let paper = match self.choice.recipe.paper {
-                    // The same once more takes it away.
                     Paper::Picture(now) if now == scenery => Paper::Auto,
                     _ => Paper::Picture(scenery),
                 };
@@ -372,14 +415,27 @@ impl Collages {
         }
     }
 
-    /// Everything, from what suits the birds best. The order is made once and stays, until `decide` takes other birds.
-    fn suiting_things(&mut self, shelf: Shelf) -> Vec<What> {
+    /// Without both, beaker chooses a picture.
+    fn put_behind_scene(&mut self, photo: Option<u32>, scenery: Option<Scenery>) {
+        self.commit(|choice| {
+            choice.background = photo;
+            choice.recipe.motion.scenery = scenery;
+        });
+    }
+
+    /// Everything, from what suits the birds best. The order is made once and stays, until `decide` takes other birds. For scenes,
+    /// it can be another one at the next visit of the page, and it is empty until the first scene is there.
+    fn suiting_things(&mut self, cx: &Cx, shelf: Shelf) -> Vec<What> {
         match shelf {
             Shelf::Backgrounds => {
                 if self.sceneries.is_empty() {
                     self.sceneries = self.suiting_sceneries();
                 }
                 let all = self.sceneries.iter().copied();
+                all.map(What::Background).collect()
+            }
+            Shelf::Scenes => {
+                let all = self.scenes.suiting(cx.visit).iter().copied();
                 all.map(What::Background).collect()
             }
             Shelf::Decorations => {
@@ -396,10 +452,17 @@ impl Collages {
     /// The row in a panel: a few that suit the birds, and the way to all of them. Below it, if there is room, a line about the
     /// one that is chosen.
     pub fn few(&mut self, ui: &mut Ui, cx: &mut Cx, shelf: Shelf, side: f32, has_line: bool) {
-        let is_desk = cx.frame.is_desk();
-        let mut few = self.suiting_things(shelf);
-        few.truncate(FEW);
-        let taken = self.taken(shelf);
+        let (is_desk, is_scene) = (cx.frame.is_desk(), shelf == Shelf::Scenes);
+        let mut few = self.suiting_things(cx, shelf);
+        let is_known = !few.is_empty();
+        let own = self.own_photos(shelf);
+        let most = if is_scene { FEW - own.len() } else { FEW };
+        few.truncate(most);
+        let mut taken = self.taken(shelf);
+        if is_scene {
+            // For a picture that beaker has chosen, "Auto" is marked.
+            taken.retain(|(_, is_beakers)| !is_beakers);
+        }
         let guests = &mut self.library.guests[shelf as usize];
         guests.retain(|guest| !few.contains(guest));
         for (what, _) in &taken {
@@ -408,32 +471,31 @@ impl Collages {
             }
         }
         // A background takes the place of the last one. Decorations stay, so that one can put them back.
-        guests.truncate(match shelf {
-            Shelf::Backgrounds => 1,
-            Shelf::Decorations => taken.len().max(3),
-        });
+        match shelf {
+            Shelf::Decorations => guests.truncate(taken.len().max(3)),
+            Shelf::Backgrounds | Shelf::Scenes => {
+                guests.truncate(1);
+                few.truncate(most - guests.len());
+            }
+        }
         few.splice(0..0, guests.iter().copied());
         // On a computer, all panels are in one column, and this one may be below the edge.
         let place = Rect::everything_below(ui.cursor().top());
         let previews = match ui.is_rect_visible(place) {
             true => match shelf {
-                Shelf::Backgrounds => self.backdrops.previews(ui.ctx()),
+                Shelf::Backgrounds | Shelf::Scenes => self.backdrops.previews(ui.ctx()),
                 Shelf::Decorations => self.decor.previews(ui.ctx()),
             }
             .cloned(),
             false => None,
         };
         let (mut chosen, is_opened) = (None, Cell::new(false));
-        let (mut photo, mut is_choosing) = (None, false);
-        let own = match shelf {
-            Shelf::Backgrounds => {
-                let own = self.library.own.iter().copied();
-                self.own_backgrounds(ui, cx, side, own)
-            }
-            Shelf::Decorations => Vec::new(),
-        };
-        let now = self.own_photo();
+        let (mut photo, mut is_choosing, mut is_auto) = (None, false, false);
+        let own = self.own_backgrounds(ui, cx, side, own.into_iter());
+        let now = self.own_photo(shelf);
         let all = format!("All {}", shelf.count());
+        // On a computer, it has a place in the grid of a scene.
+        let wide = if is_desk && is_scene { side } else { ALL };
         let tile = |ui: &mut Ui, what: What| {
             let is_in = taken.iter().any(|(one, _)| *one == what);
             let is_coming = matches!(what, What::Decoration(one) if is_in && !self.decor.has(one));
@@ -456,7 +518,17 @@ impl Collages {
             swatch(ui, &what.title(), side, what.role(), is_in, paint)
         };
         let mut tiles = |ui: &mut Ui| {
-            row(ui, ("few", shelf), 4.0, is_desk, |row| {
+            let gap = if is_desk && is_scene { 0.0 } else { 4.0 };
+            row(ui, ("few", shelf), gap, is_desk, |row| {
+                if is_scene {
+                    let is_now = now.is_none() && taken.is_empty();
+                    let paint = |painter: &Painter, place: Rect| {
+                        painter.rect_filled(place, 6.0, field());
+                        let (middle, font) = (Align2::CENTER_CENTER, medium(12.0));
+                        painter.text(place.center(), middle, "Auto", font, ink());
+                    };
+                    is_auto = row.item(is_now, |ui| swatch(ui, "Auto", side, RADIO, is_now, paint));
+                }
                 for (number, name, picture) in &own {
                     let is_in = now == Some(*number);
                     let paint = |painter: &Painter, place: Rect| {
@@ -471,7 +543,7 @@ impl Collages {
                         photo = Some(*number);
                     }
                 }
-                if shelf == Shelf::Backgrounds {
+                if shelf != Shelf::Decorations {
                     is_choosing = row.item(false, |ui| your_photo(ui, side));
                 }
                 for &what in &few {
@@ -480,8 +552,17 @@ impl Collages {
                         chosen = Some(what);
                     }
                 }
+                // They have their places before beaker knows which ones suit the birds.
+                for _ in few.len()..if is_known { 0 } else { most } {
+                    row.item(false, |ui| {
+                        let (_, place) = ui.allocate_space(size_of_swatch(ui, side));
+                        let place =
+                            Rect::from_center_size(place.center(), Vec2::splat(place.width()));
+                        ui.painter().rect_filled(place.shrink(4.0), 6.0, field());
+                    });
+                }
                 if is_desk {
-                    is_opened.set(row.item(false, |ui| all_of_them(ui, &all, side)));
+                    is_opened.set(row.item(false, |ui| all_of_them(ui, &all, vec2(wide, side))));
                 }
             });
         };
@@ -492,14 +573,19 @@ impl Collages {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let width = ui.available_width() - ALL - 6.0;
                 ui.allocate_ui(vec2(width, side), tiles);
-                is_opened.set(all_of_them(ui, &all, side));
+                is_opened.set(all_of_them(ui, &all, vec2(ALL, side)));
             });
         }
         if let Some(what) = chosen {
-            self.take(what);
+            self.take(shelf, what);
         }
-        if let Some(photo) = photo {
-            // The same once more takes it away.
+        if is_auto {
+            self.put_behind_scene(None, None);
+        }
+        // The same once more takes it away.
+        if let Some(photo) = photo.filter(|_| is_scene) {
+            self.put_behind_scene((now != Some(photo)).then_some(photo), None);
+        } else if let Some(photo) = photo {
             let paper = Paper::Photo(photo);
             let paper = if now == Some(photo) {
                 Paper::Auto
@@ -525,8 +611,8 @@ impl Collages {
             ui.scope_builder(builder, |ui| {
                 if let Some((what, is_beakers)) = self.taken(shelf).last() {
                     about(ui, cx, *what, *is_beakers, false);
-                } else if shelf == Shelf::Backgrounds {
-                    self.about_own(ui, cx);
+                } else {
+                    self.about_own(ui, cx, shelf);
                 }
             });
         }
@@ -535,7 +621,11 @@ impl Collages {
     /// The page with all of them, beside the collage or below it. Where the collage is large, the pictures of the backgrounds
     /// are plain, and where it is small, they have the birds in front of them.
     pub fn library_page(&mut self, ui: &mut Ui, cx: &mut Cx, shelf: Shelf, area: Rect) {
-        let is_small = cx.frame == Frame::Hand && shelf == Shelf::Backgrounds;
+        if shelf == Shelf::Scenes && !(cx.nav.place == Place::Animation && self.is_scene()) {
+            // An address or Undo has led here, where there is no scene.
+            return cx.act(Action::Up);
+        }
+        let is_small = cx.frame == Frame::Hand && shelf != Shelf::Decorations;
         if self
             .library
             .page
@@ -544,15 +634,22 @@ impl Collages {
         {
             self.library.close();
             let covered = || self.stage.covered(&self.cast.birds);
-            let has_birds = is_small && covered() <= MOST_COVERED;
+            let has_birds = is_small && shelf == Shelf::Backgrounds && covered() <= MOST_COVERED;
             self.library.page = Some(Page {
                 shelf,
-                suiting: self.suiting_things(shelf),
+                suiting: self.suiting_things(cx, shelf),
                 has_birds,
                 tops: Vec::new(),
                 top: 0.0,
                 goal: None,
             });
+        }
+        if let Some(mut page) = self.library.page.take() {
+            if page.suiting.is_empty() {
+                // Somebody has opened this address, and the first scene was not there yet.
+                page.suiting = self.suiting_things(cx, shelf);
+            }
+            self.library.page = Some(page);
         }
         let [wide, high] = self.format(cx.frame).size(self.screen);
         let shape = wide as f32 / high as f32;
@@ -563,10 +660,14 @@ impl Collages {
                 let bar = area.with_min_y(area.bottom() - 104.0);
                 let inner = bar.shrink2(vec2(margin, 8.0));
                 let small = inner.with_max_x(inner.left() + 0.4 * inner.width());
-                let canvas = self.small_canvas(ui, cx, small, Align2::LEFT_CENTER);
+                let canvas = self.canvas_beside(ui, cx, shelf, small, Align2::LEFT_CENTER);
                 // Too small for changing anything in it, so it leads back to the large one.
                 let back = ui.interact(canvas, ui.scope_id().with("back"), Sense::click());
-                back.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Back to the collage"));
+                let name = match shelf {
+                    Shelf::Scenes => "Back to the scene",
+                    _ => "Back to the collage",
+                };
+                back.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
                 if back.clicked() {
                     cx.act(Action::Up);
                 }
@@ -581,7 +682,7 @@ impl Collages {
                 let width = area.width() - 2.0 * margin;
                 let high = (width / shape).min(0.4 * area.height());
                 let top = Rect::from_min_size(area.min + vec2(margin, 4.0), vec2(width, high));
-                let canvas = self.small_canvas(ui, cx, top, Align2::CENTER_CENTER);
+                let canvas = self.canvas_beside(ui, cx, shelf, top, Align2::CENTER_CENTER);
                 let about = pos2(top.left(), canvas.bottom() + 8.0);
                 let about = Rect::from_min_size(about, vec2(width, ABOUT));
                 self.about_taken(ui, cx, shelf, about);
@@ -597,7 +698,7 @@ impl Collages {
                 let left = left.shrink2(vec2(margin, 8.0));
                 let left = left.with_max_x(list.left() - 12.0);
                 let room = left.with_max_y(left.bottom() - ABOUT - 12.0);
-                let canvas = self.small_canvas(ui, cx, room, Align2::CENTER_CENTER);
+                let canvas = self.canvas_beside(ui, cx, shelf, room, Align2::CENTER_CENTER);
                 let about = pos2(left.left(), canvas.bottom() + 12.0);
                 let about = Rect::from_min_size(about, vec2(left.width(), ABOUT));
                 self.about_taken(ui, cx, shelf, about);
@@ -610,10 +711,28 @@ impl Collages {
         }
     }
 
+    /// The collage or the scene beside the list.
+    fn canvas_beside(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut Cx,
+        shelf: Shelf,
+        area: Rect,
+        align: Align2,
+    ) -> Rect {
+        if shelf != Shelf::Scenes {
+            return self.small_canvas(ui, cx, area, align);
+        }
+        let canvas = self.fitted(cx, area, align);
+        self.show_scene(ui, cx, canvas);
+        canvas
+    }
+
     fn about_taken(&mut self, ui: &mut Ui, cx: &mut Cx, shelf: Shelf, area: Rect) {
         let taken = self.taken(shelf).last().copied();
         let missing = match shelf {
             Shelf::Backgrounds => self.backdrops.is_missing(),
+            Shelf::Scenes => self.scenes.is_stage_missing(),
             Shelf::Decorations => {
                 let all = self.choice.decorations.iter().map(|one| one.what);
                 self.decor.is_missing(&Vec::from_iter(all))
@@ -621,12 +740,15 @@ impl Collages {
         };
         within(ui, area, "about", |ui| match taken {
             Some(_) if missing => super::quiet(ui, "The picture did not load. Trying again…"),
+            Some(_) if shelf == Shelf::Scenes && self.scenes.is_empty() => {
+                super::quiet(ui, "No bird has a place here.");
+            }
             Some((what, is_beakers)) => about(ui, cx, what, is_beakers, true),
-            None if shelf == Shelf::Backgrounds && self.about_own(ui, cx) => {}
+            None if self.about_own(ui, cx, shelf) => {}
             None => {
                 let touch = if cx.frame.is_desk() { "Click" } else { "Touch" };
                 let end = match shelf {
-                    Shelf::Backgrounds => "a picture to put it behind the birds.",
+                    Shelf::Backgrounds | Shelf::Scenes => "a picture to put it behind the birds.",
                     Shelf::Decorations => "something to put it into the picture.",
                 };
                 super::quiet(ui, &format!("{touch} {end}"));
@@ -648,7 +770,7 @@ impl Collages {
         ui.scope_builder(UiBuilder::new().max_rect(buttons), |ui| {
             row(ui, ("groups", shelf), 6.0, false, |row| {
                 let height = widgets::touch_height(row.ui).min(40.0);
-                if shelf == Shelf::Backgrounds {
+                if shelf != Shelf::Decorations {
                     let button = Button::new("Your photos").icon(Some(Icon::Photos));
                     let button = button.height(height).font(sans(BODY));
                     if row.item(false, |ui| button.show(ui)).clicked() {
@@ -681,7 +803,7 @@ impl Collages {
         });
         self.library.page = Some(page);
         if let Some(what) = chosen {
-            self.take(what);
+            self.take(shelf, what);
         }
     }
 
@@ -699,12 +821,12 @@ impl Collages {
         let shape = match page.shelf {
             Shelf::Decorations => 1.0,
             Shelf::Backgrounds if page.has_birds => shape.clamp(0.8, 1.5),
-            Shelf::Backgrounds => 1.5,
+            Shelf::Backgrounds | Shelf::Scenes => 1.5,
         };
         let size = vec2(width, (width / shape).round());
         let taken = self.taken(page.shelf);
         let previews = match page.shelf {
-            Shelf::Backgrounds => None,
+            Shelf::Backgrounds | Shelf::Scenes => None,
             Shelf::Decorations => self.decor.previews(ui.ctx()).cloned(),
         };
         let (start, mut may_load) = (ui.cursor().top(), true);
@@ -776,7 +898,9 @@ fn groups(page: &Page, across: usize) -> Vec<(String, Vec<What>)> {
     let best = Vec::from_iter(page.suiting.iter().copied().take(rows * across));
     let mut groups = vec![("For these birds".to_string(), best)];
     let names = match page.shelf {
-        Shelf::Backgrounds => backdrop::Group::ALL.map(backdrop::Group::name).to_vec(),
+        Shelf::Backgrounds | Shelf::Scenes => {
+            backdrop::Group::ALL.map(backdrop::Group::name).to_vec()
+        }
         Shelf::Decorations => decor::Group::ALL.map(decor::Group::name).to_vec(),
     };
     for name in names {
@@ -811,7 +935,7 @@ fn caption(painter: &Painter, place: Rect, what: What, note: &str) {
 fn your_photo(ui: &mut Ui, side: f32) -> bool {
     let paint = |painter: &Painter, place: Rect| {
         painter.rect_filled(place, 6.0, field());
-        let has_text = place.height() > 44.0;
+        let has_text = place.height() >= 44.0;
         let up = if has_text { 7.0 } else { 0.0 };
         Icon::Photos.paint(painter, place.center() - vec2(0.0, up), ink(), false);
         if has_text {
@@ -822,8 +946,8 @@ fn your_photo(ui: &mut Ui, side: f32) -> bool {
     swatch(ui, "Your photo", side, Role::Button, false, paint)
 }
 
-fn all_of_them(ui: &mut Ui, text: &str, side: f32) -> bool {
-    let size = vec2(ALL, widgets::touch_height(ui).max(side));
+fn all_of_them(ui: &mut Ui, text: &str, size: Vec2) -> bool {
+    let size = vec2(size.x, widgets::touch_height(ui).max(size.y));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let place = rect.shrink2(vec2(0.0, 4.0));
     let fill = if response.hovered() { hair() } else { field() };

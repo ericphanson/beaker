@@ -24,14 +24,13 @@ use std::ops::Range;
 
 use beaker_collage::bough::Planted;
 use beaker_collage::geometry::{Point, Rect};
-use beaker_collage::{Bird, Perch};
+use beaker_collage::{Bird, Perch, Scenery};
 use serde::{Deserialize, Serialize};
 
 use air::Air;
 pub use brief::{At, Brief, Deed, Does, To, Toward, Where, Who};
 pub use habit::{Role, View};
 pub use light::Light;
-pub use plan::MARKED;
 pub use reel::Reel;
 pub use stage::{Needs, Stage};
 pub use surfaces::CELLS;
@@ -148,6 +147,8 @@ pub struct Scene {
     /// The moment of the routes at which it begins.
     begin: f32,
     pub stage: Stage,
+    /// The pictures among which beaker chooses, from the one that suits these birds best, also if somebody has chosen the stage.
+    pub suiting: Vec<Scenery>,
     /// The light in which the birds are. Every picture of a bird goes through [`Light::shine`].
     pub light: Light,
     /// The part of the stage's picture that is behind the birds, in fractions of the picture.

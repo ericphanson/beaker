@@ -729,7 +729,7 @@ pub fn drawer(
     let name = format!("{} {}", tabs.first().map_or("", |tab| tab.name), cx.visit);
     if cx.frame.is_desk() {
         return within(ui, rect, "drawer", |ui| {
-            widgets::scroll(ui, &name, None, true, |ui, _| {
+            let _height = widgets::scroll(ui, &name, None, true, |ui, _| {
                 let margin = egui::Margin::symmetric(20, 14);
                 egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
                     ui.set_width(rect.width() - 40.0);
@@ -745,6 +745,8 @@ pub fn drawer(
                     }
                 });
             });
+            #[cfg(test)]
+            TOO_HIGH.set(_height - rect.height());
         });
     }
     let painter = ui.painter().clone();
@@ -832,7 +834,7 @@ pub fn drawer(
 
 #[cfg(test)]
 thread_local! {
-    /// By how much the content of the drawer is higher than its place, when it was last shown on a phone.
+    /// By how much the content of the drawer is higher than its place, when it was last shown.
     pub static TOO_HIGH: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
 }
 
