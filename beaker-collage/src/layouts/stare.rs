@@ -5,9 +5,10 @@ use anyhow::Result;
 use super::packed::fill;
 use super::{Arranged, Task};
 use crate::bird::Bird;
-use crate::geometry::Point;
+use crate::geometry::{median, Point};
 use crate::packing::{pack, settle, Room};
 use crate::place::{Place, Posed};
+use crate::reason::{Reason, Source, SAME_SIZE};
 use crate::setting::Setting;
 use crate::traits::drawn_sizes;
 use crate::Dial;
@@ -25,10 +26,14 @@ const NEAR: f32 = 0.12;
 const ROUNDS: usize = 3;
 
 pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
+    let is_chosen = star.is_some();
     let star = star.unwrap_or_else(|| most_striking(&task.birds));
     let middle = Point::new(0.5 * task.canvas.x, LOW * task.canvas.y);
     if task.birds.is_empty() {
-        return Ok((Vec::new(), middle, Setting::default()));
+        return Ok(Arranged {
+            center: middle,
+            ..Arranged::default()
+        });
     }
     // The star stays as it was photographed, wherever it looks.
     let as_photographed = Bird::joined(&[(task.birds[star], Place::new(0, Point::default(), 1.0))]);
@@ -95,7 +100,41 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
     }
     fill(task, &mut places);
     let face = places[star].frame().to_canvas(head);
-    Ok((places, face, Setting::default()))
+    let look = |place: &Place| {
+        let look = task.look(face, (place.at - face).angle() + 90.0);
+        (place.bird != star).then_some(look)
+    };
+    let others = places.iter().filter(|place| place.bird != star);
+    let usual = median(others.map(|place| place.size));
+    let is_larger = usual.is_some_and(|usual| places[star].size > SAME_SIZE.end() * usual);
+    let reason = || (star, why(&task.birds, star, is_chosen, is_larger));
+    Ok(Arranged {
+        looks: places.iter().map(look).collect(),
+        reasons: usual.map(|_| reason()).into_iter().collect(),
+        center: face,
+        setting: Setting::default(),
+        places,
+    })
+}
+
+/// Why this bird is the star.
+fn why(birds: &[&Bird], star: usize, is_chosen: bool, is_larger: bool) -> Reason {
+    let so = match is_larger {
+        true => "In the middle and larger than the others",
+        false => "In the middle",
+    };
+    if is_chosen {
+        return Reason::new("Your choice", Source::Person, so).because("you chose it");
+    }
+    if !birds[star].looks_at_us() {
+        return Reason::new("Sharpest bird", Source::Photo, so).because("it is the sharpest one");
+    }
+    let reason = Reason::new("Looks at the camera", Source::Photo, so);
+    let reason = reason.because("it looks at the camera in your photo");
+    match birds.iter().filter(|bird| bird.looks_at_us()).count() {
+        1 => reason,
+        _ => reason.and("is the sharpest of those that do"),
+    }
 }
 
 /// A bird that looks at us, and of several the one with the most detail.

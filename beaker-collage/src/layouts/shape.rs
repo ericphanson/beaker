@@ -10,6 +10,7 @@ use crate::geometry::{Point, Rect};
 use crate::packing::{grow, Room};
 use crate::pattern::sprawl;
 use crate::place::Place;
+use crate::reason::{Reason, Source};
 use crate::setting::Setting;
 use crate::text::Line;
 use crate::typeface::Typeface;
@@ -111,7 +112,14 @@ pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
         limits: vec![(Dial::Times, [1.0, most as f32])],
         ..Setting::default()
     };
-    Ok((places, center, setting))
+    let looks = places.iter().map(|place| Some(look(place.at))).collect();
+    Ok(Arranged {
+        places,
+        center,
+        setting,
+        looks,
+        ..Arranged::default()
+    })
 }
 
 /// The size at which something with these bounds fills the canvas.
@@ -223,6 +231,16 @@ pub(crate) fn clearest(birds: &[&Bird]) -> usize {
     let unclear = birds.iter().map(|bird| unclear(bird)).enumerate();
     let best = unclear.reduce(|a, b| if b.1 < a.1 { b } else { a });
     best.map_or(0, |(bird, _)| bird)
+}
+
+/// Why the collage has the shape of a bird.
+pub(crate) fn why(is_chosen: bool) -> Reason {
+    let so = "Gives the collage its shape";
+    if is_chosen {
+        return Reason::new("Your choice", Source::Person, so).because("you chose it");
+    }
+    let reason = Reason::new("Clear outline", Source::Outline, so);
+    reason.because("it is the easiest one to recognize by its outline")
 }
 
 /// The font that a person has chosen for a word, or the usual one.

@@ -1,6 +1,7 @@
 //! The third step: how large birds are, compared with each other and with the picture.
 
 use beaker_collage::geometry::{median, Point};
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::traits::together;
 
 use super::real::Larger;
@@ -8,7 +9,6 @@ use super::{
     chosen, shared_by, Planner, Player, BLURRED, DIFFERENT, FULL_SKY, HIGHEST, LARGEST, SMALLER,
     SPECK, WIDEST,
 };
-use crate::reason::{Reason, Source};
 use crate::scene::habit::Role;
 
 /// What the sizes of all birds depend on. Those that come later are measured in the same way.

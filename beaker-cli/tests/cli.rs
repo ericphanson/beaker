@@ -1519,6 +1519,37 @@ fn patterns_can_have_several_chosen_birds() {
     }
 }
 
+/// The output always has the reasons, and with `--explain`, the picture also has them.
+#[test]
+fn collage_says_why_birds_are_there() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-no-bg.png", "b.png")]);
+    let make = |extra: &[&str]| {
+        let photos = ["collage", "a.jpg", "b.png", "--size=600x400"];
+        let told = folder.json(&[&photos[..], extra].concat());
+        (told, fs::read(folder.path("collage.png")).unwrap())
+    };
+    for layout in [&["--layout=stare", "--main=a.jpg"][..], &["--layout=scene"]] {
+        let (told, plain) = make(layout);
+        let (same, explained) = make(&[layout, &["--explain"]].concat());
+        assert_eq!(told, same);
+        assert!(plain != explained, "{layout:?}");
+        for photo in &told {
+            let its = &photo["collage"];
+            let why = match its["places"].get(0) {
+                Some(place) => &place["reasons"][0],
+                None => &its["left_out"][0],
+            };
+            assert!(why["known"].is_string() && why["so"].is_string(), "{its}");
+            let is_chosen = why["from"] == "person";
+            assert_eq!(is_chosen, its.get("main").is_some(), "{its}");
+        }
+    }
+    for wrong in ["--layout=rosette", "--output=collage.svg"] {
+        let told = folder.beaker(&["collage", "a.jpg", "--explain", wrong]);
+        assert_eq!(told.status.code(), Some(2), "{wrong}");
+    }
+}
+
 #[test]
 fn collage_has_dials_and_a_special_bird() {
     let folder = Folder::with(&[(ONE, "a.jpg"), ("example-no-bg.png", "b.png")]);

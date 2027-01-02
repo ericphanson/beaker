@@ -7,12 +7,12 @@ use beaker_collage::credit;
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::RgbaImage;
 use beaker_collage::pose::Habitat;
+use beaker_collage::reason::{capitalized, number, Reason, Source};
 use beaker_collage::traits::Traits;
 use beaker_collage::{Bird, Perch, Scenery};
 use serde::{Deserialize, Serialize};
 
 use super::{Light, Tones};
-use crate::reason::{capitalized, number, Reason, Source};
 
 /// A picture in which birds can move. Heights are fractions of the height of the upright picture from the top, and widths are
 /// fractions of its width.

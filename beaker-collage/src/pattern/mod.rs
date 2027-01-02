@@ -18,6 +18,7 @@ pub mod mosaic;
 pub mod rosette;
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 
 use anyhow::{ensure, Context, Result};
 use image::{Rgba, RgbaImage};
@@ -31,9 +32,11 @@ use self::rosette::Rosette;
 use crate::bird::Bird;
 use crate::dial::{Dial, Dials};
 use crate::draw::Finish;
+use crate::flaw::LEFT_OUT;
 use crate::geometry::{Point, Rect};
 use crate::ground::{liveliness, suiting};
 use crate::place::Place;
+use crate::reason::{self, number, Reason};
 pub use rosette::Around;
 
 /// The patterns, for programs that offer them by name.
@@ -133,6 +136,8 @@ pub struct Drawn {
     pub layers: Vec<Layer>,
     /// How these birds look.
     pub finish: Finish,
+    /// For each bird, why it isn't there, or why the others are made of it. Empty for others that the pattern has chosen.
+    pub reasons: Vec<Vec<Reason>>,
 }
 
 /// Some birds of a pattern.
@@ -343,7 +348,10 @@ impl Pattern {
             }
         };
         ensure!(progress(1.0), "stopped");
+        let reason = |k: usize| self.why(k, large, &chosen, &stars);
+        let reasons = (0..birds.len()).map(|k| Vec::from_iter(reason(k)));
         Ok(Drawn {
+            reasons: reasons.collect(),
             picture,
             birds: chosen,
             ring: decided,
@@ -351,6 +359,55 @@ impl Pattern {
             layers,
             finish: look,
         })
+    }
+
+    /// Why a bird is in a pattern of the `shown` ones or not. A person has chosen the `stars`.
+    fn why(
+        self,
+        bird: usize,
+        large: Option<usize>,
+        shown: &[usize],
+        stars: &[usize],
+    ) -> Option<Reason> {
+        let own = |so: &str| Reason::new("Your choice", reason::Source::Person, so);
+        if large == Some(bird) {
+            let so = "Is made of the others";
+            return Some(match stars.contains(&bird) {
+                true => own(so).because("you chose it"),
+                false => {
+                    let known = "Clear head and colors that others have";
+                    let reason = Reason::new(known, reason::Source::Photo, so);
+                    reason.because("they can show its head best")
+                }
+            });
+        }
+        if shown.contains(&bird) {
+            return stars
+                .contains(&bird)
+                .then(|| own("In the pattern").because("you chose it"));
+        }
+        if self == Self::Mosaic {
+            let reason = Reason::new(
+                "Colors don't suit the large bird",
+                reason::Source::Photo,
+                LEFT_OUT,
+            );
+            return Some(reason.because("the large bird has no place for its colors"));
+        }
+        if !stars.is_empty() {
+            return Some(own(LEFT_OUT).because("you chose others"));
+        }
+        let different = BTreeSet::from_iter(shown).len();
+        let birds = if different == 1 { "bird" } else { "birds" };
+        let only = format!("this pattern only repeats {} {birds}", number(different));
+        let reason = Reason::new(
+            "Others suit the pattern better",
+            reason::Source::Photo,
+            LEFT_OUT,
+        );
+        Some(reason.because(&format!(
+            "{only}, and beaker prefers sharp and colorful ones"
+        )))
     }
 
     /// The search for how birds interlock, for a program that does other things between its steps. The best arrangement goes
@@ -495,7 +552,7 @@ mod tests {
 
     #[test]
     fn every_pattern_is_drawn_and_stays_the_same() -> Result<()> {
-        let birds = made_up::birds(3);
+        let birds = made_up::birds(5);
         for pattern in Pattern::ALL {
             let choices = Choices {
                 ground: Ground::Plain([250, 240, 230]),
@@ -509,6 +566,11 @@ mod tests {
             let ground = first.picture.get_pixel(0, 0);
             assert!(first.picture.pixels().any(|pixel| pixel != ground));
             assert!(first.birds.iter().all(|bird| *bird < birds.len()));
+            for (k, reasons) in first.reasons.iter().enumerate() {
+                let is_left_out = reasons.iter().any(|why| why.so == LEFT_OUT);
+                assert_eq!(is_left_out, !first.birds.contains(&k), "{pattern:?}");
+                assert!(reasons.iter().all(|why| why.from != reason::Source::Person));
+            }
         }
         Ok(())
     }

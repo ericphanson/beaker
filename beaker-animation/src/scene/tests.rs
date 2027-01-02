@@ -5,6 +5,7 @@ use beaker_collage::decor::Decoration;
 use beaker_collage::geometry::Dice;
 use beaker_collage::image::RgbImage;
 use beaker_collage::pose::Pose::{self as Seen, Flying, InVegetation, InWater, OnGround};
+use beaker_collage::reason::{sentences, Source};
 use beaker_collage::text::missing;
 use beaker_collage::traits::{Flight, Gait, Life, Traits};
 use beaker_collage::{made_up, Names, Place, Scenery};
@@ -16,7 +17,6 @@ use super::paint::{skin, Layer, Look};
 use super::route::Route;
 use super::*;
 use crate::pace::{Side, SECONDS};
-use crate::reason::{sentences, Source};
 use crate::state::{Goes, State};
 
 #[path = "../../tests/common/mod.rs"]

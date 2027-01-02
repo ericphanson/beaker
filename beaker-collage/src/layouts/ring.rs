@@ -12,7 +12,6 @@ use crate::bird::Bird;
 use crate::geometry::{Dice, Point, Rect};
 use crate::place::{Place, Posed};
 use crate::seats::{assign, seat};
-use crate::setting::Setting;
 use crate::{Dial, Gaze};
 
 /// The free space in the middle, from its center to its edge, and the space at the edges of the
@@ -89,7 +88,11 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
             .iter()
             .enumerate()
             .map(|(k, bird)| alone(task, k, bird));
-        return Ok((alone.collect(), middle, Setting::default()));
+        return Ok(Arranged {
+            places: alone.collect(),
+            center: middle,
+            ..Arranged::default()
+        });
     }
     let short = task.canvas.x.min(task.canvas.y);
     let inset = (-task.style.spacing / 2.0).max(0.0);
@@ -186,8 +189,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         }
     }
     let (_, ring) = best.expect("there was a last seating");
-    let (places, center) = ring.fitted();
-    Ok((places, center, Setting::default()))
+    Ok(ring.fitted())
 }
 
 /// A single bird, as large as the canvas allows.
@@ -282,9 +284,13 @@ impl Ring<'_> {
 
     /// Where a bird at this angle of an oval looks.
     fn look(&self, radii: Point, angle: f32) -> Look {
+        self.task.look(self.focus(), self.along(radii, angle))
+    }
+
+    /// The direction of an oval at this angle.
+    fn along(&self, radii: Point, angle: f32) -> f32 {
         let Point { x: cos, y: sin } = Point::toward(angle);
-        let along = Point::new(-radii.x * sin, radii.y * cos);
-        self.task.look(self.focus(), along.angle())
+        Point::new(-radii.x * sin, radii.y * cos).angle()
     }
 
     /// The point at which the birds look.
@@ -648,8 +654,8 @@ impl Ring<'_> {
         gaps.fold(f32::INFINITY, f32::min)
     }
 
-    /// The places, scaled so that they fill the canvas exactly, and the center.
-    fn fitted(self) -> (Vec<Place>, Point) {
+    /// The places, scaled so that they fill the canvas exactly.
+    fn fitted(self) -> Arranged {
         let corners = self
             .birds
             .iter()
@@ -664,7 +670,18 @@ impl Ring<'_> {
             size: posed.place.size * zoom,
             ..posed.place
         };
-        (self.birds.iter().map(fit).collect(), moved(self.focus()))
+        let center = moved(self.focus());
+        let mut looks = vec![None; self.order.len()];
+        for (position, (&bird, &angle)) in self.order.iter().zip(&self.angles).enumerate() {
+            let along = self.along(self.oval_of(position).radii, angle);
+            looks[bird] = Some(self.task.look(center, along));
+        }
+        Arranged {
+            places: self.birds.iter().map(fit).collect(),
+            center,
+            looks,
+            ..Arranged::default()
+        }
     }
 }
 

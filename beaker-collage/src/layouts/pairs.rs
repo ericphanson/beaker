@@ -14,6 +14,7 @@ use crate::bird::Bird;
 use crate::geometry::{elevation, Dice, Point};
 use crate::packing::{pack, Room};
 use crate::place::{Place, Posed};
+use crate::reason::{Reason, Source};
 use crate::setting::Setting;
 use crate::Gaze;
 
@@ -68,7 +69,48 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     }
     places.sort_by_key(|place| place.bird);
     fill(task, &mut places);
-    Ok((places, center, Setting::default()))
+    let partner = |bird: usize| {
+        let pair = couples.iter().filter(|couple| couple.len() > 1).flatten();
+        let mut pairs = pair.clone().zip(pair.skip(1)).step_by(2);
+        let (one, two) = pairs.find(|(one, two)| [one.bird, two.bird].contains(&bird))?;
+        Some(if one.bird == bird { two.bird } else { one.bird })
+    };
+    let look = |place: &Place| {
+        let is_to_partner = matches!(task.style.gaze, Gaze::In | Gaze::Out);
+        if !is_to_partner {
+            return Some(task.look(center, 0.0));
+        }
+        let other = &places[partner(place.bird)?];
+        let (head, _) = task.birds[other.bird].head.unwrap_or_default();
+        Some(task.look(other.frame().to_canvas(head), 0.0))
+    };
+    let looks = places.iter().map(look).collect();
+    let alone = couples.iter().filter(|couple| couple.len() == 1).flatten();
+    let alone = alone.filter(|_| task.birds.len() > 1);
+    let reasons = alone.map(|place| (place.bird, why_alone(task.birds[place.bird])));
+    Ok(Arranged {
+        reasons: reasons.collect(),
+        setting: Setting::default(),
+        places,
+        center,
+        looks,
+    })
+}
+
+/// Why a bird has no partner, as in [`partners`].
+fn why_alone(bird: &Bird) -> Reason {
+    let so = "Has no partner";
+    match bird.looks_at_us() {
+        true => {
+            let reason = Reason::new("Looks at the camera", Source::Photo, so);
+            let reason = reason.because("the number of birds is odd");
+            reason.and("it looks at the camera in your photo")
+        }
+        false => {
+            let reason = Reason::new("Odd number of birds", Source::Photo, so);
+            reason.because("the number of birds is odd")
+        }
+    }
 }
 
 /// Gives each bird the partner that suits it best. If one is left over, it is one that looks at us, or

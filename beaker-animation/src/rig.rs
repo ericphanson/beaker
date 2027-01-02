@@ -7,12 +7,12 @@ use std::f32::consts::PI;
 
 use beaker_collage::geometry::{wrap, Point, Rect};
 use beaker_collage::pose::Pose;
+use beaker_collage::reason::{weight, Reason, Source};
 use beaker_collage::{Bird, Part};
 use serde::{Deserialize, Serialize};
 
 use crate::grid::Grid;
 use crate::limbs::{Leg, Limbs, Wing};
-use crate::reason::{weight, Reason, Source};
 use crate::spread;
 
 /// An eye with less confidence is often a dark spot on the plumage.

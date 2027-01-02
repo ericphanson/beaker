@@ -1,13 +1,13 @@
 //! How a bird of a scene looks in a [`State`]. Nothing here knows why the bird does that, or what it does next.
 
 use beaker_collage::geometry::{wrap, Point};
+use beaker_collage::reason::Reason;
 use beaker_collage::traits::Gait;
 use beaker_collage::Place;
 
 use super::habit::View;
 use super::{Shown, IN_FRONT};
 use crate::manner::{bends, Manner, Wave};
-use crate::reason::Reason;
 use crate::skin::{smooth, Pose, Skin};
 use crate::state::{Camera, Goes, On, State, USUAL};
 use crate::takeoff::Takeoff;

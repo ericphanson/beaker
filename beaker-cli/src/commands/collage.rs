@@ -7,15 +7,15 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Context, Result};
-use beaker::animation::scene::{canvas, Stage};
+use beaker::animation::scene::{canvas, explain, Stage};
 use beaker::animation::Scene as Landscape;
 use beaker::collage::pattern::{self, Choices, Drawn, Ground};
 use beaker::collage::print::{self, Inks, Print, Scene, Technique};
 use beaker::collage::svg::{self, Sheet};
 use beaker::collage::{
     arrange, backdrop, credit, credits, decor, from_photo, ground, save_memory, text, Arrangement,
-    Backdrop, Bird, Credit, Decoration, Design, Dial, Finish, Flaw, FromPhoto, Layout, Pattern,
-    Place, Point, Shape, Style,
+    Backdrop, Bird, Credit, Decoration, Design, Dial, Finish, FromPhoto, Layout, Pattern, Place,
+    Point, Reason, Shape, Source, Style, LEFT_OUT,
 };
 use beaker::count;
 use beaker::geometry::PixelRect;
@@ -26,17 +26,13 @@ use beaker::record::{InCollage, PlaceInCollage};
 use beaker::watch::Event;
 use image::{DynamicImage, RgbaImage};
 
-use super::cast::{Cast, Scissors, Told, HIDDEN};
+use super::cast::{hidden, Cast, Scissors, Told};
 use super::page::{Aside, Before, Finished};
 use super::scene::{self, Ready, Set, Wanted};
 use super::{check_usage, find, real, save_as, standard_input, Job};
 use crate::cli::{hold_birds, Background, Collage, Decorations, General, PageOfCredits, Target};
 use crate::progress;
 
-/// Why a good bird isn't there.
-const SPARE: &str = "this layout has room for a few birds only";
-/// The same in a scene, in which some birds fly past.
-const ELSEWHERE: &str = "flies past at another moment";
 /// A scene has at most this many birds, as in `beaker animate --birds`.
 const MOST: usize = 50;
 
@@ -217,7 +213,17 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
         }
     };
     watch.check()?;
-    let saved = made.and_then(|(picture, shown)| {
+    let saved = made.and_then(|(mut picture, shown)| {
+        if let (true, Shown::Layout(arrangement, _)) = (args.explain, &shown) {
+            let is_transparent = picture.pixels.color().has_alpha();
+            let mut pixels = picture.pixels.into_rgba8();
+            explain::on_birds(&mut pixels, &birds, arrangement);
+            let pixels = DynamicImage::from(pixels);
+            picture.pixels = match is_transparent {
+                true => pixels,
+                false => pixels.into_rgb8().into(),
+            };
+        }
         if args.output.is_svg() && !picture.has_objects {
             log::warn!(
                 "this design has no separate objects, so the SVG contains it as one picture"
@@ -397,6 +403,14 @@ fn check(args: &Collage) -> Result<()> {
                 .as_ref()
                 .is_none_or(|title| !title.text.trim().is_empty()),
             "--title has no letters",
+        ),
+        (
+            !args.explain || !is_pattern,
+            "--explain needs birds with a place of their own, and a pattern has none: use another --layout",
+        ),
+        (
+            !args.explain || !args.output.is_svg(),
+            "--explain writes on the pixels of a picture: end the name of the --output in .png",
         ),
         (
             title.is_none() || !args.output.is_svg() || !has_vectors,
@@ -581,9 +595,10 @@ struct Moment {
     places: Vec<Place>,
     /// What is wrong with some of them, although they are there.
     flaws: Vec<(usize, String)>,
+    reasons: BTreeMap<usize, Vec<Reason>>,
     plants: Vec<Decoration>,
     /// The others, and why they aren't there.
-    left_out: Vec<(usize, String)>,
+    left_out: Vec<(usize, Reason)>,
 }
 
 /// The scene that `beaker animate` makes of these birds. `set` is somebody's own photo as the background.
@@ -622,20 +637,27 @@ fn draw(ready: &Ready, birds: &[Bird], of_photos: &[Credit], args: &Collage) -> 
     let places = Vec::from_iter(places.filter(is_seen));
     let is_there = |bird: usize| places.iter().any(|place| place.bird == bird);
     let away = scene.actors.iter().filter(|actor| !is_there(actor.bird));
-    let away = away.map(|actor| (actor.bird, ELSEWHERE.to_string()));
-    let others = scene.left_out.iter();
-    let others = others.map(|(bird, why)| (*bird, why.known.to_lowercase()));
+    let elsewhere = Reason::new("Flies past at another moment", Source::Chance, LEFT_OUT);
+    let elsewhere = elsewhere.because("it flies past at another moment of the scene");
+    let away = away.map(|actor| (actor.bird, elsewhere.clone()));
+    let others = scene.left_out.iter().cloned();
     let flaws = scene.actors.iter();
-    let flaws = flaws.filter_map(|actor| Some((actor.bird, actor.flaw.as_ref()?.to_lowercase())));
+    let flaws = flaws.filter_map(|actor| Some((actor.bird, actor.flaw.clone()?)));
+    let reasons = scene.actors.iter();
+    let reasons = reasons.map(|actor| (actor.bird, actor.reasons.clone()));
     let moment = Moment {
         size,
         flaws: flaws.collect(),
+        reasons: reasons.collect(),
         plants: scene::decorations(scene).collect(),
         left_out: others.chain(away).collect(),
         places,
     };
-    let pixels = DynamicImage::from(ready.picture(birds, time, size));
-    let pixels = pixels.into_rgb8().into();
+    let mut pixels = ready.picture(birds, time, size);
+    if args.explain {
+        scene.explain(&mut pixels, skins, time);
+    }
+    let pixels = DynamicImage::from(pixels).into_rgb8().into();
     let svg = args.output.is_svg().then(|| {
         let credits = credits(ready.credits().into_iter().chain(of_photos.iter().cloned()));
         let sheet = Sheet {
@@ -960,7 +982,7 @@ impl Shown {
         photo: &Told,
         birds: &[Bird],
         number: usize,
-    ) -> Option<(Vec<PlaceInCollage>, Vec<String>)> {
+    ) -> Option<(Vec<PlaceInCollage>, Vec<Reason>)> {
         let Told {
             record,
             birds: mine,
@@ -985,25 +1007,25 @@ impl Shown {
                     turned_degrees: (10.0 * place.turn).round() / 10.0,
                     mirrored: place.is_mirrored,
                     flaw: flaws.get(&place.bird).cloned(),
+                    reasons: moment.reasons.get(&place.bird).cloned().unwrap_or_default(),
                 }));
                 places.sort_by_key(|place| (place.bounds.x, place.bounds.y));
                 let others = moment.left_out.iter();
                 let others = others.filter(|(bird, _)| mine.contains(bird));
                 left_out.extend(others.map(|(_, why)| why.clone()));
-                left_out.extend(repeat_n(HIDDEN.to_string(), *unclear));
+                left_out.extend(repeat_n(hidden(LEFT_OUT), *unclear));
             }
             Self::Pattern(shown) => {
-                let others = mine
-                    .clone()
-                    .filter(|bird| !shown.birds.contains(bird))
-                    .count();
-                left_out.extend(repeat_n("not needed for the pattern".to_string(), others));
-                left_out.extend(repeat_n(HIDDEN.to_string(), *unclear));
+                let others = mine.clone().filter(|bird| !shown.birds.contains(bird));
+                left_out.extend(others.flat_map(|bird| shown.reasons[bird].clone()));
+                left_out.extend(repeat_n(hidden(LEFT_OUT), *unclear));
             }
             Self::Photo(its) if *its == number => {}
             Self::Photo(_) if record.birds().is_empty() => return None,
             Self::Photo(_) => {
-                left_out.push("the pattern repeats a piece of another photo".to_string())
+                let known = "Another photo suits the pattern better";
+                let reason = Reason::new(known, Source::Photo, LEFT_OUT);
+                left_out.push(reason.because("this pattern only repeats a piece of one photo"));
             }
         }
         Some((places, left_out))
@@ -1016,26 +1038,27 @@ pub fn in_collage(
     arrangement: &Arrangement,
     photo: Range<usize>,
     unclear: usize,
-) -> (Vec<PlaceInCollage>, Vec<String>) {
+) -> (Vec<PlaceInCollage>, Vec<Reason>) {
     let flaw_of = |bird: usize| {
         let mut flawed = arrangement.flawed.iter();
-        flawed.find_map(|(k, flaw)| (*k == bird).then(|| flaw.to_string()))
+        flawed.find_map(|(k, flaw)| (*k == bird).then(|| flaw.known().to_string()))
     };
+    let reasons = |bird: usize| arrangement.reasons[bird].clone();
     let place = |place: &Place| PlaceInCollage {
         bounds: pixels(place, &birds[place.bird], arrangement.size),
         turned_degrees: place.turn,
         mirrored: place.is_mirrored,
         flaw: flaw_of(place.bird),
+        reasons: reasons(place.bird),
     };
     let shown = arrangement.places.iter();
     let mut shown = Vec::from_iter(shown.filter(|place| photo.contains(&place.bird)));
     shown.sort_by_key(|place| place.bird);
-    let left_out = arrangement.left_out.iter();
-    let left_out = left_out.filter(|(bird, _)| photo.contains(bird));
-    let left_out = left_out.map(|(_, flaw): &(usize, Flaw)| flaw.to_string());
-    let spare = arrangement.spare.iter().filter(|bird| photo.contains(bird));
-    let left_out = left_out.chain(spare.map(|_| SPARE.to_string()));
-    let left_out = left_out.chain(repeat_n(HIDDEN.to_string(), unclear));
+    let left_out = arrangement.left_out.iter().map(|(bird, _)| bird);
+    let left_out = left_out.chain(&arrangement.spare);
+    let left_out = left_out.filter(|bird| photo.contains(bird));
+    let left_out = left_out.flat_map(|bird| reasons(*bird));
+    let left_out = left_out.chain(repeat_n(hidden(LEFT_OUT), unclear));
     (shown.into_iter().map(place).collect(), left_out.collect())
 }
 
@@ -1065,10 +1088,12 @@ pub fn line(
 ) -> String {
     let shown = places.iter().map(|place| {
         let PixelRect { width, height, .. } = place.bounds;
-        let flaw = place.flaw.iter().map(|flaw| format!(", although {flaw}"));
+        let flaw = place.flaw.iter();
+        let flaw = flaw.map(|flaw| format!(", although {}", flaw.to_lowercase()));
         format!("{width} x {height} pixels{}", String::from_iter(flaw))
     });
-    let left = left_out.iter().map(|why| format!("left out: {why}"));
+    let left = left_out.iter();
+    let left = left.map(|why| format!("left out: {}", why.known.to_lowercase()));
     let parts = Vec::from_iter(shown.chain(left));
     if parts.is_empty() {
         "in the pattern".to_string()

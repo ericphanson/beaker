@@ -1,5 +1,5 @@
 //! The layouts, one module each. Each has a function that takes the birds that were chosen, and
-//! returns their places from back to front, the center, and what is drawn besides the birds. What they share is in [`aim`](crate::aim),
+//! returns what it has [decided](Arranged). What they share is in [`aim`](crate::aim),
 //! [`seats`](crate::seats), [`packing`](crate::packing) and here.
 
 pub(crate) mod branch;
@@ -22,10 +22,24 @@ use crate::aim::Look;
 use crate::bird::Bird;
 use crate::geometry::{median, Point};
 use crate::place::Place;
+use crate::reason::Reason;
 use crate::setting::Setting;
-use crate::Gaze;
+use crate::{Gaze, Layout, Style};
 
-pub(crate) type Arranged = (Vec<Place>, Point, Setting);
+/// What a layout has decided about the birds of a [`Task`].
+#[derive(Default)]
+pub(crate) struct Arranged {
+    /// From back to front.
+    pub places: Vec<Place>,
+    /// The point around which the birds are arranged.
+    pub center: Point,
+    /// What is drawn besides the birds.
+    pub setting: Setting,
+    /// Where the bird in each of these places should look. `None` if nobody decided that, or chance did.
+    pub looks: Vec<Option<Look>>,
+    /// Why some birds have their places, by their positions in the task.
+    pub reasons: Vec<(usize, Reason)>,
+}
 
 /// What it costs, in square degrees, if a bird that should stay near its place moves as far as it is large.
 const AWAY: f32 = 2000.0;
@@ -45,7 +59,7 @@ pub(crate) struct Task<'a> {
     pub canvas: Point,
     /// Where the birds were before, if they should stay near these places.
     pub near: Option<Vec<Place>>,
-    pub style: crate::Style,
+    pub style: Style,
     /// Called with the fraction that is done. Fails if the caller wants to stop.
     pub progress: &'a (dyn Fn(f32) -> anyhow::Result<()> + Sync),
 }
@@ -71,6 +85,33 @@ impl Task<'_> {
         let near = self.near.iter().map(|near| near[bird]);
         let sizes = near.map(|place| (place.at - at).length() / place.size);
         sizes.map(|sizes| AWAY * sizes * sizes).sum()
+    }
+}
+
+/// Where a bird looks that should `look` there, in words.
+pub(crate) fn there(style: &Style, look: Look) -> &'static str {
+    let to_side = match look {
+        Look::Toward(angle) if Point::toward(angle).x < 0.0 => "to the left",
+        _ => "to the right",
+    };
+    match (style.gaze, &style.layout) {
+        (Gaze::At(_), Layout::Plate) => to_side,
+        (Gaze::At(_), _) => "to the point that you chose",
+        (Gaze::Left | Gaze::Right | Gaze::OneWay | Gaze::AsPhotographed, _) => to_side,
+        (_, Layout::Plate | Layout::Repeat) => to_side,
+        (Gaze::In, Layout::Stare(_)) => "at the bird in the middle",
+        (Gaze::In, Layout::Pairs) => "at its partner",
+        (Gaze::Out, Layout::Pairs) => "away from its partner",
+        (Gaze::Around, Layout::Pairs) => to_side,
+        (Gaze::In | Gaze::Around, Layout::Wires) => "to the others",
+        (Gaze::Out, Layout::Wires) => "away from the others",
+        (Gaze::In | Gaze::Around, Layout::Branch) => "into the picture",
+        (Gaze::Out, Layout::Branch) => "out of the picture",
+        (Gaze::Around, Layout::Group) => to_side,
+        (Gaze::In, _) | (Gaze::Around, Layout::Class) => "to the middle",
+        (Gaze::Out, _) => "away from the middle",
+        (Gaze::Around, Layout::Flock(_)) => "where the flock goes",
+        (Gaze::Around, _) => "around the middle",
     }
 }
 

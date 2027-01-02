@@ -9,10 +9,9 @@ use rayon::prelude::*;
 
 use super::crowd::{Front, Stamp};
 use super::{Arranged, Task};
-use crate::aim::Aiming;
+use crate::aim::{Aiming, Look};
 use crate::geometry::{median, wrap, Dice, Point, Rect};
 use crate::place::Place;
-use crate::setting::Setting;
 use crate::Gaze;
 
 /// Cells per size of the usual bird.
@@ -53,6 +52,8 @@ struct Member {
     bounds: Rect,
     /// How much its feet seem to hang in the air.
     air: f32,
+    /// The direction in which it should look.
+    look: Option<f32>,
 }
 
 struct Group<'a> {
@@ -106,7 +107,10 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         }
     }
     let Some((_, zoom, bounds, extent, members)) = best else {
-        return Ok((Vec::new(), canvas / 2.0, Setting::default()));
+        return Ok(Arranged {
+            center: canvas / 2.0,
+            ..Arranged::default()
+        });
     };
     let origin = Point::new(canvas.x / 2.0 - bounds.center().x * zoom, canvas.y);
     let place = |member: &Member| Place {
@@ -114,9 +118,13 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         size: member.place.size * zoom,
         ..member.place
     };
-    let places = members.iter().rev().map(place).collect();
-    let center = origin + Point::new(0.0, -FOCUS * extent.high) * zoom;
-    Ok((places, center, Setting::default()))
+    let looks = members.iter().rev().map(|member| member.look);
+    Ok(Arranged {
+        places: members.iter().rev().map(place).collect(),
+        center: origin + Point::new(0.0, -FOCUS * extent.high) * zoom,
+        looks: looks.map(|look| look.map(Look::Toward)).collect(),
+        ..Arranged::default()
+    })
 }
 
 impl Group<'_> {
@@ -318,7 +326,8 @@ impl Group<'_> {
         let (_, mut place, air) = best;
         let head = bird.head.map_or(Point::default(), |(center, _)| center);
         let held = place.frame().to_canvas(head);
-        if let Some((gaze, target)) = gaze.zip(self.target(held, extent)) {
+        let look = self.target(held, extent);
+        if let Some((gaze, target)) = gaze.zip(look) {
             place.turn = self.aiming.turn(bird, target - place.direction(gaze));
             // The head stays where it is.
             place.at += held - place.frame().to_canvas(head);
@@ -328,6 +337,7 @@ impl Group<'_> {
             place,
             bounds: place.bounds(bird),
             air,
+            look,
         };
         (member, Stamp::new(bird, place))
     }

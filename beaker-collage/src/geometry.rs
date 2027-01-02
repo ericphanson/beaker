@@ -236,7 +236,8 @@ impl Rect {
         ]
     }
 
-    pub(crate) fn map(&self, f: impl Fn(Point) -> Point) -> Self {
+    /// The box around its corners after they moved.
+    pub fn map(&self, f: impl Fn(Point) -> Point) -> Self {
         Self::around([
             f(Point::new(self.left, self.top)),
             f(Point::new(self.right, self.bottom)),

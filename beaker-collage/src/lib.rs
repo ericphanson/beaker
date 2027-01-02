@@ -62,7 +62,7 @@
 //!
 //! A layout is a module in `layouts` with a function that gets a `Task` (the birds, their relative sizes,
 //! the canvas, the [`Style`] and a function to report progress) and returns places, the point around which
-//! they are arranged, and a [`Setting`]. Add it to [`Layout`], with its defaults in [`Style::of`]. These
+//! they are arranged, a [`Setting`], where each bird should look, and a [`Reason`] for each place that wasn't chance. Add it to [`Layout`], with its defaults in [`Style::of`]. These
 //! parts do most of the work:
 //!
 //! * [`aim::Aiming::aim`] mirrors and turns a bird so that it looks at a point, away from it or in a
@@ -113,6 +113,7 @@ pub mod perch;
 pub mod place;
 pub mod pose;
 pub mod print;
+pub mod reason;
 pub mod seats;
 pub mod setting;
 pub mod svg;
@@ -120,6 +121,7 @@ pub mod text;
 pub mod title;
 pub mod traits;
 pub mod typeface;
+mod why;
 
 use anyhow::{ensure, Result};
 pub use image;
@@ -133,12 +135,13 @@ pub use decor::Decoration;
 pub use dial::{Dial, Dials};
 pub use draw::{draw, Finish};
 pub use favorites::Favorites;
-pub use flaw::Flaw;
+pub use flaw::{Flaw, LEFT_OUT};
 pub use geometry::{Point, Rect};
 pub use layouts::foot::foot;
 pub use pattern::Pattern;
 pub use perch::Perch;
 pub use place::{Place, Stance};
+pub use reason::{sentences, Reason, Sentence, Source};
 pub use setting::Setting;
 pub use title::Title;
 pub use typeface::Typeface;
@@ -148,7 +151,8 @@ use image::{Rgba, RgbaImage};
 use faces::uncover;
 use geometry::median;
 use layouts::{
-    branch, class, flock, group, packed, pairs, plate, repeat, ring, shape, stare, wires, Task,
+    branch, class, flock, group, packed, pairs, plate, repeat, ring, shape, stare, wires, Arranged,
+    Task,
 };
 
 /// The longer side of the canvas in pixels, below which birds may be enlarged to twice their size.
@@ -359,6 +363,9 @@ pub struct Arrangement {
     pub spare: Vec<usize>,
     /// Birds that have a place in spite of a flaw, because there are only a few birds or a person wants them.
     pub flawed: Vec<(usize, Flaw)>,
+    /// For each bird, why it is there, so large, and turned like that, or why it has no place. The most important reason comes first,
+    /// and there is none for what chance decided. A program that changes places afterwards also has to change their reasons.
+    pub reasons: Vec<Vec<Reason>>,
     /// The point around which the birds are arranged.
     pub center: Point,
     pub setting: Setting,
@@ -548,12 +555,21 @@ fn arrange_all(
     let is_chosen = |k: &usize| left_out.iter().all(|(other, _)| other != k);
     let mut chosen = Vec::from_iter((0..birds.len()).filter(is_chosen));
     let mut spare = Vec::new();
+    let mut reasons = vec![Vec::new(); birds.len()];
+    for (k, flaw) in &left_out {
+        reasons[*k].push(flaw.why_not());
+    }
     if layout == Layout::Branch {
         let some = chosen.iter().map(|&k| (&birds[k], wanted.contains(&k)));
         let some = branch::some(&Vec::from_iter(some), chosen.len(), style.seed);
         let some = Vec::from_iter(some.into_iter().map(|k| chosen[k]));
         spare = std::mem::replace(&mut chosen, some);
         spare.retain(|k| !chosen.contains(k));
+        for k in chosen.iter().chain(&spare).filter(|_| !spare.is_empty()) {
+            let (is_there, is_wanted) = (chosen.contains(k), wanted.contains(k));
+            let why = branch::why_some(&birds[*k], is_there, is_wanted, chosen.len());
+            reasons[*k].extend(why);
+        }
     }
     if let Some(special) = layout.star() {
         *special = chosen.binary_search(special).unwrap_or(0);
@@ -563,6 +579,7 @@ fn arrange_all(
     let mut leaders = &shown[..];
     if let Layout::Shape(Shape::Bird(shape)) = &mut layout {
         let bird = shape.unwrap_or_else(|| shape::clearest(&shown));
+        reasons[chosen[bird]].push(shape::why(shape.is_some()));
         *shape = Some(bird);
         leaders = &shown[bird..=bird];
     }
@@ -618,7 +635,13 @@ fn arrange_all(
         },
         progress: &progress,
     };
-    let (mut places, center, mut setting) = match &task.style.layout {
+    let Arranged {
+        mut places,
+        center,
+        mut setting,
+        looks,
+        reasons: of_places,
+    } = match &task.style.layout {
         Layout::Packed => packed::arrange(&task)?,
         Layout::Ring => ring::arrange(&task)?,
         Layout::Stare(star) => stare::arrange(&task, *star)?,
@@ -632,6 +655,59 @@ fn arrange_all(
         Layout::Repeat => repeat::arrange(&task)?,
         Layout::Flock(curve) => flock::arrange(&task, curve)?,
     };
+    for (k, why) in of_places {
+        reasons[chosen[k]].push(why);
+    }
+    let flawed = chosen.iter().filter_map(|&k| Some((k, flaws[k]?)));
+    let flawed = Vec::from_iter(flawed);
+    for (k, flaw) in &flawed {
+        reasons[*k].push(flaw.why_shown(wanted.contains(k)));
+    }
+    let defaults = Style::of(style.layout.clone());
+    let own = aim::Chosen {
+        gaze: style.gaze != defaults.gaze,
+        max_turn: style.max_turn != defaults.max_turn,
+    };
+    let head = |place: &Place| Some(task.birds[place.bird].head?.1 * place.size);
+    let typical = median(places.iter().map(|place| place.size)).unwrap_or(1.0);
+    let typical_head = median(places.iter().filter_map(head)).unwrap_or(1.0);
+    let seen = |place: &Place| {
+        // Where others hide the bodies, people compare heads.
+        let by_head = head(place).filter(|_| hides_feet);
+        let by_head = by_head.map(|head| head / typical_head);
+        [Some(place.size / typical), by_head].into_iter().flatten()
+    };
+    for (k, bird) in task.birds.iter().enumerate() {
+        let its = (places.iter().enumerate()).filter(|(_, place)| place.bird == k);
+        let times = its.clone().flat_map(|(_, place)| seen(place));
+        let size = why::Size {
+            species: sizes[k],
+            photo: task.weights[k] / sizes[k],
+            seen: [
+                times.clone().fold(f32::MAX, f32::min),
+                times.fold(0.0, f32::max),
+            ],
+            others: task.birds.len() - 1,
+        };
+        let its = its.map(|(number, place)| {
+            let look = looks.get(number).copied().flatten();
+            let looks = look.and_then(|look| why::it_looks(&task, &places, place, look, own));
+            Vec::from_iter(looks.into_iter().chain(why::it_leans(&task, place)))
+        });
+        let why = &mut reasons[chosen[k]];
+        // In a flock, the size depends on the place.
+        let has_flaw = flawed.iter().any(|(bird, _)| *bird == chosen[k]);
+        if !has_flaw && !matches!(task.style.layout, Layout::Flock(_)) {
+            why.extend(size.why(bird));
+        }
+        why.extend(why::everywhere(its));
+    }
+    // One that is still to come has none.
+    for (reasons, bird) in reasons.iter_mut().zip(birds) {
+        if bird.is_stand_in {
+            reasons.clear();
+        }
+    }
     for place in &mut places {
         place.bird = chosen[place.bird];
     }
@@ -644,10 +720,10 @@ fn arrange_all(
     }
     uncover(birds, &mut places);
 
-    let flawed = chosen.iter().filter_map(|&k| Some((k, flaws[k]?)));
     let arrangement = Arrangement {
         size,
-        flawed: flawed.collect(),
+        flawed,
+        reasons,
         places,
         left_out,
         spare,
@@ -992,37 +1068,11 @@ mod tests {
         }
     }
 
-    /// The same birds as species of these masses in grams.
-    fn of_masses(birds: Vec<Bird>, masses: &[f32]) -> Vec<Bird> {
-        let traits = |mass: f32| traits::Traits {
-            mass,
-            wing: 100.0,
-            company: 0.0,
-            life: traits::Life::Percher,
-            gait: traits::Gait::Hops,
-            flight: traits::Flight::Flaps,
-            is_nocturnal: false,
-            diet: None,
-            foraging: None,
-            habitat: None,
-            migration: None,
-        };
-        let mut birds = birds;
-        for (bird, mass) in birds.iter_mut().zip(masses.iter().cycle()) {
-            bird.about.names = Some(bird::Names {
-                scientific: "Avis".into(),
-                traits: (*mass > 0.0).then(|| traits(*mass)),
-                ..Default::default()
-            });
-        }
-        birds
-    }
-
     #[test]
     fn large_species_are_larger_if_somebody_wants_true_sizes() {
         // The same bird as a wren, a crow, an eagle, and without a name.
         let nameless = vec![made_up::birds(1).remove(0); 8];
-        let birds = of_masses(nameless.clone(), &[10.0, 500.0, 5000.0, 0.0]);
+        let birds = made_up::of_masses(nameless.clone(), &[10.0, 500.0, 5000.0, 0.0]);
         for layout in Layout::ALL {
             let style = Style::of(layout.clone());
             let sized = Style {
@@ -1052,7 +1102,7 @@ mod tests {
 
     #[test]
     fn a_large_bird_covers_no_other_on_a_wire() {
-        let birds = of_masses(made_up::birds(7), &[20.0, 20.0, 20.0, 20.0, 9000.0]);
+        let birds = made_up::of_masses(made_up::birds(7), &[20.0, 20.0, 20.0, 20.0, 9000.0]);
         for seed in 0..12 {
             let style = Style {
                 dials: [(Dial::Sizes, 1.0)].into_iter().collect(),

@@ -4,7 +4,8 @@ use std::ops::Range;
 
 use anyhow::Result;
 use beaker::animation::{distinct, key};
-use beaker::collage::{cut_out, Bird};
+use beaker::collage::reason::capitalized;
+use beaker::collage::{cut_out, Bird, Reason, Source};
 use beaker::cutout::Cutter;
 use beaker::joints;
 use beaker::models::{Choice, Role};
@@ -150,3 +151,9 @@ impl Cast {
 
 /// Why a bird isn't there, if it has no cutout.
 pub const HIDDEN: &str = "does not stand out from the background";
+
+/// The same as a reason, for example for being `Not in the collage`.
+pub fn hidden(so: &str) -> Reason {
+    let why = format!("it {HIDDEN} in your photo");
+    Reason::new(capitalized(HIDDEN), Source::Photo, so).because(&why)
+}

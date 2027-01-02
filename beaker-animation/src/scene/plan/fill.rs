@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 
 use beaker_collage::bird::{About, Outline};
 use beaker_collage::geometry::Point;
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::Bird;
 
 use super::cast::Cast;
 use super::{full, once, Plan, Planner, Player, LEFT_OUT, MOMENTS};
 use crate::dice::{distinct, For};
 use crate::pace::{Way, Wish};
-use crate::reason::{Reason, Source};
 use crate::rig::Rig;
 use crate::scene::body::Flight;
 use crate::scene::habit::Role;

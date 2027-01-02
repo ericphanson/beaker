@@ -6,9 +6,9 @@
 //! the plane of the picture.
 
 use beaker_collage::geometry::Point;
+use beaker_collage::reason::{Reason, Source};
 
 use crate::limbs::Wing;
-use crate::reason::{Reason, Source};
 use crate::rig::{Rig, Shape, WINGS_STILL};
 use crate::skin::smooth;
 use crate::spread::Trunk;

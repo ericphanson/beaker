@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::bird::Bird;
+use crate::reason::{Reason, Source};
 
 /// A bird is left out if it would have to be shown at less than this fraction of the usual size, or only looks sharp at less
 /// than this fraction of the size at which most others do.
@@ -18,6 +19,8 @@ pub(crate) const WHOLE: f32 = 0.8;
 pub(crate) const CUT_AT_EDGE: f32 = 0.05;
 /// Elsewhere, a straight side of this fraction is needed: the cutout model did not see the rest.
 pub(crate) const CUT_ELSEWHERE: f32 = 0.35;
+/// What people see of a bird without a place.
+pub const LEFT_OUT: &str = "Not in the collage";
 /// Blurred and small birds are shown anyway if fewer than this many, or than half of all, would remain.
 const FEW: usize = 6;
 
@@ -38,17 +41,49 @@ impl Flaw {
     pub fn is_missing_part(self) -> bool {
         matches!(self, Flaw::Torn | Flaw::Headless | Flaw::CutOff)
     }
-}
 
-impl std::fmt::Display for Flaw {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str(match self {
-            Flaw::Torn => "partly hidden in the photo",
-            Flaw::Headless => "its head cannot be seen",
-            Flaw::Blurred => "too blurred",
-            Flaw::TooSmall => "too small",
-            Flaw::CutOff => "cut off",
-        })
+    /// In few words, for a label.
+    pub fn known(self) -> &'static str {
+        match self {
+            Flaw::Torn => "Partly hidden",
+            Flaw::Headless => "Hidden head",
+            Flaw::Blurred => "Blurred",
+            Flaw::TooSmall => "Too small",
+            Flaw::CutOff => "Cut off",
+        }
+    }
+
+    /// The end of a sentence that begins with `Not in the collage, because`.
+    pub fn because(self) -> &'static str {
+        match self {
+            Flaw::Torn => "something hides a part of it in your photo",
+            Flaw::Headless => "its head can't be seen in your photo",
+            Flaw::Blurred => "it is too blurred in your photo",
+            Flaw::TooSmall => "it is too small in your photo",
+            Flaw::CutOff => "the edge of your photo cuts it off",
+        }
+    }
+
+    pub fn source(self) -> Source {
+        match self {
+            Flaw::Torn | Flaw::CutOff => Source::Outline,
+            Flaw::Headless | Flaw::Blurred | Flaw::TooSmall => Source::Photo,
+        }
+    }
+
+    /// Why such a bird is not in a collage.
+    pub(crate) fn why_not(self) -> Reason {
+        Reason::new(self.known(), self.source(), LEFT_OUT).because(self.because())
+    }
+
+    /// Why it is there nevertheless.
+    pub(crate) fn why_shown(self, is_wanted: bool) -> Reason {
+        let from = if is_wanted {
+            Source::Person
+        } else {
+            self.source()
+        };
+        Reason::flawed(self.known(), from, "collage", is_wanted)
     }
 }
 

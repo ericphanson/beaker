@@ -1,14 +1,20 @@
-//! Why a bird moves as it does, for people who want to see how beaker does it. A [`Reason`] is written down where the decision
-//! is made, and not worked out again for the screen, so what people read is what really happened.
+//! Why a bird is where it is, or moves as it does, for people who want to see how beaker does it. A [`Reason`] is written down
+//! where the decision is made, and not worked out again for the screen, so what people read is what really happened.
 //!
-//! A sentence begins with what one sees in the animation, and then says why. "Your photo" is always the photo of the bird, and
-//! "the background" is the picture of the scene.
+//! A sentence begins with what one sees in the picture, and then says why. "Your photo" is always the photo of the bird, and
+//! "the background" is the picture of a scene.
 
-use beaker_collage::pose::Pose;
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
+
+use crate::bird::Names;
+use crate::pose::Pose;
 
 /// People read at most so many sentences about a bird.
 const MOST: usize = 3;
+/// How much larger than others a bird can be before people see it.
+pub const SAME_SIZE: RangeInclusive<f32> = 0.87..=1.15;
 
 /// Something that beaker knows about a bird, and what follows from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,7 +52,7 @@ pub enum Source {
     Outline,
     /// It is typical of the species that the model has recognized.
     Species,
-    /// The picture behind the birds has water, ground or sky there.
+    /// The picture behind the birds has water, ground or sky there, or a plant on which they can sit.
     Stage,
     /// Somebody has chosen it.
     Person,
@@ -71,7 +77,7 @@ impl Reason {
     }
 
     /// What the bird does in its photo. `sure` is how sure the detector is, and `so` what follows from it.
-    pub(crate) fn of_pose(pose: Pose, sure: Option<f32>, so: &str) -> Self {
+    pub fn of_pose(pose: Pose, sure: Option<f32>, so: &str) -> Self {
         let (known, why) = match pose {
             Pose::Flying => ("Flying", "it flies in your photo"),
             Pose::InWater => ("In the water", "it is in the water in your photo"),
@@ -92,14 +98,58 @@ impl Reason {
         reason.because(why)
     }
 
+    /// Something that is typical of the species, genus or family of a bird, for example that it `soars`.
+    pub fn typical(names: Option<&Names>, what: &str, so: impl Into<String>) -> Self {
+        let known = match names {
+            Some(names) if names.traits.is_some() => format!("{}: {what}", names.usual()),
+            Some(names) => format!("{}, about which nothing is known", names.usual()),
+            None => "Unknown species".into(),
+        };
+        Self::new(known, Source::Species, so)
+    }
+
+    /// Why a bird is as large as it is. `times` is how large it is compared with the others, as far as its species is the cause,
+    /// and `others` is how many there are.
+    pub fn of_size(names: Option<&Names>, is_flying: bool, times: f32, others: usize) -> Self {
+        let Some((names, traits)) = names.and_then(|names| Some((names, names.traits?))) else {
+            return Self::typical(names, "", compared(1.0, others));
+        };
+        let so = compared(times, others);
+        let only = if times < 1.0 { "only " } else { "" };
+        let (what, why) = if is_flying {
+            let wingspan = format!("{:.0} cm", rough(traits.wingspan()));
+            let has = names.they("has", "have");
+            let why = format!("{has} a wingspan of {only}about {wingspan}");
+            (format!("wingspan about {wingspan}"), why)
+        } else {
+            let mass = weight(traits.mass);
+            let weighs = names.they("weighs", "weigh");
+            (mass.clone(), format!("{weighs} {only}about {mass}"))
+        };
+        let reason = Self::typical(Some(names), &what, so);
+        match SAME_SIZE.contains(&times) {
+            true => reason,
+            false => reason.because(&why),
+        }
+    }
+
+    /// For a bird that is in a `picture`, such as a `collage`, although something is wrong with it, which is `known`.
+    pub fn flawed(known: &str, from: Source, picture: &str, is_wanted: bool) -> Self {
+        let but = match is_wanted {
+            true => "because you chose it",
+            false => "because there are few other birds to choose from",
+        };
+        Self::new(known, from, known).says(&format!(" in your photo, but in the {picture}, {but}."))
+    }
+
     /// Adds a sentence. `rest` is what follows after `so`.
-    pub(crate) fn says(self, rest: &str) -> Self {
+    pub fn says(self, rest: &str) -> Self {
         let text = Some(format!("{}{rest}", self.so));
         Self { text, ..self }
     }
 
     /// Adds the sentence `so, because why`, and how sure beaker is about that.
-    pub(crate) fn because(self, why: &str) -> Self {
+    pub fn because(self, why: &str) -> Self {
         let sure = self.how_sure();
         self.says(&format!(", because {why}{sure}."))
     }
@@ -110,13 +160,13 @@ impl Reason {
     }
 
     /// For a bird that does the same as in its photo.
-    pub(crate) fn same_in_photo(self) -> Self {
+    pub fn same_in_photo(self) -> Self {
         let sure = self.how_sure();
         self.says(&format!(", as it does in your photo{sure}."))
     }
 
     /// Continues the sentence.
-    pub(crate) fn and(mut self, more: &str) -> Self {
+    pub fn and(mut self, more: &str) -> Self {
         if let Some(text) = &mut self.text {
             let end = text.trim_end_matches('.').len();
             text.truncate(end);
@@ -126,7 +176,7 @@ impl Reason {
     }
 
     /// The same cause with another effect.
-    pub(crate) fn so(mut self, so: impl Into<String>) -> Self {
+    pub fn so(mut self, so: impl Into<String>) -> Self {
         let so = so.into();
         if let Some(text) = &mut self.text {
             text.replace_range(..self.so.len(), &so);
@@ -149,25 +199,36 @@ pub fn sentences(reasons: &[Reason]) -> Vec<Sentence> {
     all.take(MOST).collect()
 }
 
+/// What people see of a bird that is so many times as large as the others, of which there are so many.
+pub fn compared(times: f32, others: usize) -> &'static str {
+    match (times < 1.0, others) {
+        _ if SAME_SIZE.contains(&times) => "As large as most others",
+        (true, 1) => "Smaller than the other bird",
+        (false, 1) => "Larger than the other bird",
+        (true, _) => "Smaller than most others",
+        (false, _) => "Larger than most others",
+    }
+}
+
 /// Nothing is certain.
-pub(crate) fn percent(sure: f32) -> String {
+pub fn percent(sure: f32) -> String {
     format!("{:.0}%", (100.0 * sure).round().min(99.0))
 }
 
 /// The same text with a capital letter.
-pub(crate) fn capitalized(text: &str) -> String {
+pub fn capitalized(text: &str) -> String {
     let mut letters = text.chars();
     let first = letters.next().map(|letter| letter.to_ascii_uppercase());
     String::from_iter(first.into_iter().chain(letters))
 }
 
 /// With two digits, because nobody knows more about a species.
-pub(crate) fn rough(value: f32) -> f32 {
+pub fn rough(value: f32) -> f32 {
     let step = libm::powf(10.0, 1.0 - libm::log10f(value).floor());
     (value * step).round() / step
 }
 
-pub(crate) fn weight(grams: f32) -> String {
+pub fn weight(grams: f32) -> String {
     match rough(grams) {
         grams @ ..1000.0 => format!("{grams:.0} g"),
         grams @ ..10000.0 => format!("{:.1} kg", grams / 1000.0),
@@ -176,7 +237,7 @@ pub(crate) fn weight(grams: f32) -> String {
 }
 
 /// Small numbers as words.
-pub(crate) fn number(count: usize) -> String {
+pub fn number(count: usize) -> String {
     const WORDS: [&str; 10] = [
         "no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
     ];

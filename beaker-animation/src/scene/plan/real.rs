@@ -3,12 +3,12 @@
 //! Only if they would be hard to see, they are somewhat larger.
 
 use beaker_collage::geometry::median;
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::traits::{together, Life};
 use beaker_collage::Perch;
 
 use super::{Planner, Player, Sizes};
 use crate::pace::Way;
-use crate::reason::{Reason, Source};
 use crate::scene::habit::{Role, ON_GROUND};
 use crate::scene::stage::{name_of, Stage, CLEAR};
 

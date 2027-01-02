@@ -643,6 +643,11 @@ pub struct Collage {
     #[arg(long, value_name = "N", default_value_t = 0)]
     pub seed: u64,
 
+    /// Also write beside the birds why they are there, so large and turned like that, as far as there is room. The output of
+    /// --json has all reasons, also without this option, and those of the birds that are left out
+    #[arg(long)]
+    pub explain: bool,
+
     #[command(flatten)]
     pub page: PageOfCredits,
 

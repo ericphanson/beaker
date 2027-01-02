@@ -7,9 +7,9 @@
 //! All lengths are in units of the sitting bird, and all times are in seconds from the moment at which the photo changes.
 
 use beaker_collage::geometry::{elevation, Point};
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::Place;
 
-use crate::reason::{Reason, Source};
 use crate::rhythm::Rhythm;
 use crate::rig::Rig;
 use crate::skin::{smooth, Pose, Skin};

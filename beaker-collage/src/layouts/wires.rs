@@ -74,7 +74,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     // Following the outline of a bird takes much longer than moving it.
     let posed = |bird| Posed::new(bird, Place::new(0, Point::default(), 1.0), 0.0);
     let mut posed = Vec::from_iter(task.birds.iter().map(|bird| posed(bird)));
-    let mut best: Option<(f32, Vec<Place>, Vec<Wire>)> = None;
+    let mut best: Option<(f32, Perched, Vec<Wire>)> = None;
     for k in 0..ROUNDS * TRIES {
         let (round, k) = (k / TRIES, k % TRIES);
         (task.progress)(k as f32 / TRIES as f32)?;
@@ -98,19 +98,25 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         let wires = Vec::from_iter((0..count).map(wire));
         let sizes = Vec::from_iter(even.iter().map(|even| even * size));
         let places = perched(task, &sizes, &feet, &wires, &mut dice);
-        let bad = badness(canvas, &mut posed, &places);
+        let bad = badness(canvas, &mut posed, &places.0);
         if best.as_ref().is_none_or(|(least, ..)| bad < *least) {
             best = Some((bad, places, wires));
         }
     }
-    let (_, places, wires) = best.expect("there are some tries");
+    let (_, (places, looks), wires) = best.expect("there are some tries");
     let setting = Setting {
         wires,
         dials: Dials::from_iter([(Dial::Wires, count as f32)]),
         limits: vec![(Dial::Wires, [1.0, most as f32])],
         ..Setting::default()
     };
-    Ok((places, canvas / 2.0, setting))
+    Ok(Arranged {
+        places,
+        center: canvas / 2.0,
+        setting,
+        looks,
+        ..Arranged::default()
+    })
 }
 
 /// The value below which there is this part of the others.
@@ -124,14 +130,11 @@ fn part(values: impl Iterator<Item = f32>, part: f32) -> f32 {
         .unwrap_or(1.0)
 }
 
+/// The birds on the wires, and where they should look.
+type Perched = (Vec<Place>, Vec<Option<Look>>);
+
 /// Distributes the birds over the wires, in parties with random gaps between them.
-fn perched(
-    task: &Task,
-    sizes: &[f32],
-    feet: &[Point],
-    wires: &[Wire],
-    dice: &mut Dice,
-) -> Vec<Place> {
+fn perched(task: &Task, sizes: &[f32], feet: &[Point], wires: &[Wire], dice: &mut Dice) -> Perched {
     let length = task.canvas.x;
     let count = sizes.len();
     let across = |k: usize| {
@@ -155,7 +158,7 @@ fn perched(
     let aiming = task.style.aiming();
     let usual = part(sizes.iter().copied(), 0.5);
     let near = task.style.spacing.max(-0.5) * usual;
-    let mut places = Vec::new();
+    let (mut places, mut looks) = (Vec::new(), Vec::new());
     for (wire, birds) in wires.iter().zip(&mut on) {
         for k in (1..birds.len()).rev() {
             birds.swap(k, dice.below(k + 1));
@@ -200,11 +203,12 @@ fn perched(
                 place.at.y += on_wire.y - feet.y + wire.1;
                 x += wide(k) + near;
                 places.push(place);
+                looks.push(Some(look));
             }
             x += spare * share / all - near;
         }
     }
-    places
+    (places, looks)
 }
 
 /// How much birds touch each other or leave the canvas, in sizes (of the smaller one).

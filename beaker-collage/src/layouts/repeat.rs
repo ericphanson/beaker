@@ -8,7 +8,6 @@ use crate::aim::Look;
 use crate::geometry::Point;
 use crate::packing::{pack, Room};
 use crate::place::Place;
-use crate::setting::Setting;
 use crate::Gaze;
 
 /// The height of a row, compared with the side of the square that each bird has on average.
@@ -50,5 +49,11 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
             }
         }
     }
-    Ok((places, canvas / 2.0, Setting::default()))
+    let looks = places.iter().map(|place| Some(look(place.at))).collect();
+    Ok(Arranged {
+        places,
+        center: canvas / 2.0,
+        looks,
+        ..Arranged::default()
+    })
 }

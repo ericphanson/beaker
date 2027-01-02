@@ -195,7 +195,13 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     if setting.captions.is_empty() {
         setting.rows.clear();
     }
-    Ok((places, canvas / 2.0, setting))
+    Ok(Arranged {
+        center: canvas / 2.0,
+        looks: vec![Some(sideways(task)); places.len()],
+        places,
+        setting,
+        ..Arranged::default()
+    })
 }
 
 impl Cell {
@@ -205,16 +211,20 @@ impl Cell {
     }
 }
 
+/// All look the same way, as nobody has a place yet.
+fn sideways(task: &Task) -> Look {
+    match task.look(task.canvas / 2.0, 180.0) {
+        Look::At(_) | Look::AwayFrom(_) => Look::Toward(180.0),
+        look => look,
+    }
+}
+
 /// A bird with its caption, which is broken where it would be wider than `long`. The bird isn't longer than `longest`.
 fn cell(task: &Task, k: usize, longest: f32, text: f32, long: f32) -> Cell {
     let bird: &Bird = task.birds[k];
     let place = Place::new(k, Point::default(), task.even(HEADS)[k]);
-    let look = match task.look(task.canvas / 2.0, 180.0) {
-        // All look the same way, as nobody has a place yet.
-        Look::At(_) | Look::AwayFrom(_) => Look::Toward(180.0),
-        look => look,
-    };
-    let mut place = task.style.aiming().aim(bird, place, look, 0.0).place;
+    let aimed = (task.style.aiming()).aim(bird, place, sideways(task), 0.0);
+    let mut place = aimed.place;
     let size = place.bounds(bird).size();
     place.size *= (longest / (WIDE * size.x).max(size.y)).min(1.0);
 

@@ -3,12 +3,14 @@
 //! font of its own.
 
 use beaker_collage::geometry::{Point, Rect};
-use beaker_collage::Bird;
+use beaker_collage::image::RgbaImage;
+use beaker_collage::reason::{percent, Reason, Source};
+use beaker_collage::setting::Caption;
+use beaker_collage::{Arrangement, Bird, Place};
 
 use super::paint::Layer;
 use super::text::{plate, Writer};
 use super::{Actor, Scene};
-use crate::reason::{percent, Reason, Source};
 use crate::skin::{smooth, Skin};
 
 /// Moments of the loop in a second at which the places of the tags are worked out. In between, they move evenly.
@@ -475,6 +477,21 @@ pub fn texts(reasons: &[Reason]) -> Vec<String> {
 }
 
 impl Scene {
+    /// Writes the tags of a moment on a picture of it, which can have any size.
+    pub fn explain(&self, picture: &mut RgbaImage, skins: &[Skin], time: f32) {
+        let times = picture.width() as f32 / self.size[0] as f32;
+        let writer = Writer::new(picture.height() as f32);
+        let tags = Tags::new(self, skins, |lines| writer.size(lines) / times);
+        for tag in tags.at(time) {
+            writer.plate(
+                picture,
+                &tag.lines,
+                &tag.area.map(|p| p * times),
+                tag.opacity,
+            );
+        }
+    }
+
     /// Writes why they move beside the birds of a collage, on what is above them.
     pub fn label(&mut self, birds: &[Bird], skins: &[Skin]) {
         /// The room that beating wings need, in units.
@@ -506,6 +523,112 @@ impl Scene {
             }
         }
     }
+}
+
+/// Writes on the picture of a collage why its birds are there, so large and turned like that: the two most important reasons.
+/// Most birds have no room for a tag beside them, so it can lie on its own bird, but not on a face. Some birds may have none.
+pub fn on_birds(picture: &mut RgbaImage, birds: &[Bird], arrangement: &Arrangement) {
+    /// The letters, compared with those of a scene, in which birds are smaller.
+    const LETTERS: f32 = 0.7;
+    /// So many places are tried from side to side of a bird, and from top to bottom.
+    const TRIES: i32 = 12;
+    /// So many points of a tag are compared with the birds.
+    const ACROSS: usize = 6;
+    const DOWN: usize = 4;
+    /// What it costs to cover heads and texts, other birds and its own bird, compared with being as far from the middle of its bird
+    /// as that is large.
+    const KEPT: f32 = 20.0;
+    const OTHER: f32 = 4.0;
+    const OWN: f32 = 0.5;
+    /// A tag that costs more would hide too much, or nobody would know which bird it belongs to.
+    const MOST: f32 = 2.5;
+    let Arrangement {
+        places,
+        reasons,
+        setting,
+        ..
+    } = arrangement;
+    let canvas = Point::new(picture.width() as f32, picture.height() as f32);
+    let writer = Writer::new(LETTERS * canvas.y);
+    let heads = places.iter().filter_map(|place| {
+        let (middle, size) = birds[place.bird].head?;
+        let (at, reach) = (place.frame().to_canvas(middle), 0.5 * size * place.size);
+        Some(Rect::around([at]).grown(reach))
+    });
+    let texts = setting.captions.iter().map(Caption::bounds);
+    let kept = Vec::from_iter(heads.chain(texts));
+    let mut tags: Vec<Rect> = Vec::new();
+    for (k, place) in places.iter().enumerate() {
+        let is_first = places[..k].iter().all(|other| other.bird != place.bird);
+        let bounds = place.bounds(&birds[place.bird]);
+        // A tag that is larger than its bird could belong to any bird.
+        let area = |size: Point| size.x * size.y;
+        let lines = Some(facts(&reasons[place.bird], 2));
+        let lines = lines.filter(|lines| area(writer.size(lines)) < area(bounds.size()));
+        let lines = lines.unwrap_or_else(|| facts(&reasons[place.bird], 1));
+        if !is_first || lines.is_empty() {
+            continue;
+        }
+        let size = writer.size(&lines);
+        // At the ends, the tag is beside its bird.
+        let room = (bounds.size() + size) / TRIES as f32;
+        // How much of this area a bird fills.
+        let filled = |other: &Place, area: &Rect| {
+            let outline = &birds[other.bird].outline;
+            let points = (0..ACROSS * DOWN).map(|k| {
+                let [x, y] = [k % ACROSS, k / ACROSS].map(|k| k as f32);
+                let at = Point::new(x / (ACROSS - 1) as f32, y / (DOWN - 1) as f32);
+                Point::new(area.left + at.x * size.x, area.top + at.y * size.y)
+            });
+            let filled = points.filter(|at| outline.distance(other.frame().to_bird(*at)) < 0.0);
+            filled.count() as f32 / (ACROSS * DOWN) as f32
+        };
+        let cost = |area: &Rect| {
+            let hidden = kept.iter().map(|one| shared(area, one)).sum::<f32>();
+            let birds = places.iter().map(|other| match other.bird == place.bird {
+                true => OWN * filled(other, area),
+                false => OTHER * filled(other, area),
+            });
+            let far = (area.center() - place.at).length() / place.size;
+            KEPT * hidden + birds.sum::<f32>() + far
+        };
+        let areas = (-TRIES..=TRIES).flat_map(|y| (-TRIES..=TRIES).map(move |x| (x, y)));
+        let areas = areas.map(|(x, y)| {
+            let at = place.at + Point::new(x as f32 * room.x, y as f32 * room.y) / 2.0;
+            Rect::around([at - size / 2.0, at + size / 2.0])
+        });
+        let is_free = |area: &Rect| {
+            let is_in = area.left >= 0.0 && area.top >= 0.0;
+            let is_in = is_in && area.right <= canvas.x && area.bottom <= canvas.y;
+            is_in && tags.iter().all(|other| shared(area, other) == 0.0)
+        };
+        let areas = areas.filter(is_free).map(|area| (cost(&area), area));
+        let best = areas.min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, area)) = best.filter(|(cost, _)| *cost < MOST) {
+            writer.plate(picture, &lines, &area, 1.0);
+            tags.push(area);
+        }
+    }
+}
+
+/// The most important reasons of a bird in a collage in few words, in short lines.
+fn facts(reasons: &[Reason], most: usize) -> Vec<String> {
+    const LONG: usize = 24;
+    let told = reasons.iter().filter(|why| why.text.is_some()).take(most);
+    let wrapped = told.flat_map(|why| {
+        let fact = format!("{} → {}", why.known, why.so.to_lowercase());
+        let mut lines = vec![String::new()];
+        for word in fact.split(' ') {
+            let line = lines.last_mut().expect("there is a line");
+            match line.chars().count() + word.chars().count() {
+                0..LONG if line.is_empty() => *line += word,
+                0..LONG => *line += &format!(" {word}"),
+                _ => lines.push(word.into()),
+            }
+        }
+        lines
+    });
+    wrapped.collect()
 }
 
 /// Places for a tag of this size at a bird, the best one first, and how far each is from the bird. That is below its middle if

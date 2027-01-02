@@ -1735,13 +1735,7 @@ impl Detail {
 
 /// Why beaker leaves a bird out, in words for a label.
 pub fn reason(flaw: Flaw) -> &'static str {
-    match flaw {
-        Flaw::Torn => "Partly hidden",
-        Flaw::Headless => "No head",
-        Flaw::Blurred => "Blurred",
-        Flaw::TooSmall => "Too small",
-        Flaw::CutOff => "Cut off",
-    }
+    flaw.known()
 }
 
 /// Plain papers that suit everything.

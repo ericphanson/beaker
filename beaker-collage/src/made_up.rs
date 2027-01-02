@@ -17,6 +17,33 @@ pub fn birds(count: usize) -> Vec<Bird> {
     (0..count).map(|number| bird(number, SIDE)).collect()
 }
 
+/// The same birds as species of these masses in grams, one after the other. For a mass of 0, nothing is known about the species.
+#[cfg(test)]
+pub fn of_masses(mut birds: Vec<Bird>, masses: &[f32]) -> Vec<Bird> {
+    use crate::traits::{Flight, Gait, Life, Traits};
+    let traits = |mass: f32| Traits {
+        mass,
+        wing: 100.0,
+        company: 0.0,
+        life: Life::Percher,
+        gait: Gait::Hops,
+        flight: Flight::Flaps,
+        is_nocturnal: false,
+        diet: None,
+        foraging: None,
+        habitat: None,
+        migration: None,
+    };
+    for (bird, mass) in birds.iter_mut().zip(masses.iter().cycle()) {
+        bird.about.names = Some(crate::bird::Names {
+            scientific: "Avis".into(),
+            traits: (*mass > 0.0).then(|| traits(*mass)),
+            ..Default::default()
+        });
+    }
+    birds
+}
+
 /// One of these birds for the place of one that is still to come. It has few pixels, so it is made quickly.
 pub fn stand_in(number: u32) -> Bird {
     let mut bird = bird(number as usize, SMALL);

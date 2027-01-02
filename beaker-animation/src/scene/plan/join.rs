@@ -1,13 +1,13 @@
 //! Birds that come later, one by one, while all others keep their places.
 
 use beaker_collage::geometry::Rect;
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::Perch;
 
 use super::perch::{Place, MARGIN};
 use super::{drop_misfits, fault, has_heads, Planner, Player, LEFT_OUT};
 use crate::dice::For;
 use crate::pace::{Side, TURNS};
-use crate::reason::{Reason, Source};
 use crate::scene::habit::Role;
 use crate::scene::route::Route;
 

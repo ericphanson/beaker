@@ -25,7 +25,7 @@ use image::{GrayImage, RgbImage, RgbaImage};
 
 pub use beaker_collage::*;
 
-use beaker_collage::pattern::kaleidoscope::{Head, Kaleidoscope, Layer, Source};
+use beaker_collage::pattern::kaleidoscope::{self, Head, Kaleidoscope, Layer};
 use beaker_collage::pattern::Choices;
 
 use crate::colors::to_srgb;
@@ -394,7 +394,7 @@ pub fn part_of(photo: &Photo, area: Rect, density: f32) -> (RgbImage, Rect) {
 
 /// A flower or wallpaper from a photo. It is drawn with `source.picture(&piece, size)`.
 pub struct FromPhoto {
-    pub source: Source,
+    pub source: kaleidoscope::Source,
     pub piece: Kaleidoscope,
     /// From 0 to 1, for choosing the best of several photos.
     pub score: f32,
@@ -416,7 +416,7 @@ pub fn from_photo(
     let head = head_in_photo(bird, photo.pixels.width());
     let source = |area: Rect, density: f32| {
         let (pixels, area) = part_of(photo, area, density);
-        Source::new(vec![Layer::new(pixels, area).into()], head)
+        kaleidoscope::Source::new(vec![Layer::new(pixels, area).into()], head)
     };
     let near = source(head.surroundings(), ENOUGH / head.reach);
     let piece = near.piece(pattern == Pattern::Tiles, choices);

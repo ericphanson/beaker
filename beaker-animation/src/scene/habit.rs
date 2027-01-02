@@ -1,15 +1,13 @@
 //! What a bird does in a scene. Its photo says whether it flies, swims, walks or sits, and its species says how: an eagle soars, a
 //! plover runs and stops, and a sparrow hops.
 
-use std::ops::RangeInclusive;
-
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::joints::Mark;
 use beaker_collage::pose::Pose as Seen;
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::traits::{together, Flight, Gait, Life, Traits};
 use beaker_collage::{Bird, Names};
 
-use crate::reason::{rough, weight, Reason, Source};
 use crate::rig::Rig;
 
 /// What birds do that don't walk.
@@ -33,41 +31,39 @@ pub enum Role {
 /// What is typical of the species of a bird, or of its genus or family.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Habit {
-    name: Option<String>,
-    /// Whether that is the name of a species, and not of a genus or a family.
-    pub is_species: bool,
-    traits: Option<Traits>,
+    names: Option<Names>,
     /// See [`About::others`](beaker_collage::About::others).
     pub others: usize,
 }
 
 impl Habit {
     pub fn of(bird: &Bird) -> Self {
-        let names = bird.about.names.as_ref();
-        let name = |names: &Names| names.english.as_ref().unwrap_or(&names.scientific).clone();
         Self {
-            name: names.map(name),
-            is_species: names.is_some_and(|names| names.scientific.contains(' ')),
-            traits: names.and_then(|names| names.traits),
+            names: bird.about.names.clone(),
             others: bird.about.others,
         }
     }
 
     pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
+        self.names.as_ref().map(Names::usual)
+    }
+
+    /// Whether its species is known, and not only its genus or family.
+    pub fn is_species(&self) -> bool {
+        self.names.as_ref().is_some_and(Names::is_species)
     }
 
     /// `None` is a bird without a name. It does nothing unusual.
     pub fn flight(&self) -> Option<Flight> {
-        self.traits.map(|traits| traits.flight)
+        self.traits().map(|traits| traits.flight)
     }
 
     pub fn traits(&self) -> Option<&Traits> {
-        self.traits.as_ref()
+        self.names.as_ref()?.traits.as_ref()
     }
 
     pub fn gait(&self) -> Gait {
-        self.traits.map_or(Gait::Walks, |traits| traits.gait)
+        self.traits().map_or(Gait::Walks, |traits| traits.gait)
     }
 
     /// Whether a bird in a collage can leave its place on its feet. People have to see them, or it would slide.
@@ -82,33 +78,26 @@ impl Habit {
 
     /// Whether it swims where its feet don't reach the ground, so that they are never seen in the water.
     fn swims(&self) -> bool {
-        let lives = self.traits.map(|traits| traits.life);
+        let lives = self.traits().map(|traits| traits.life);
         // Gulls and terns are flyers.
         matches!(lives, Some(Life::Swimmer | Life::Diver | Life::Flyer))
     }
 
     /// The true size to the eye, in centimeters, of all birds that are together in its picture.
     pub fn size(&self, is_flying: bool) -> Option<f32> {
-        let size = |traits: Traits| traits.size(is_flying) * together(self.others);
-        self.traits.map(size)
+        let size = |traits: &Traits| traits.size(is_flying) * together(self.others);
+        self.traits().map(size)
     }
 
     /// The reason for something that is typical of this species. `what` is that, for example `soars`.
     fn typical(&self, what: &str, so: impl Into<String>) -> Reason {
-        let known = match &self.name {
-            Some(name) if self.traits.is_some() => format!("{name}: {what}"),
-            Some(name) => format!("{name}, about which nothing is known"),
-            None => "Unknown species".into(),
-        };
-        Reason::new(known, Source::Species, so)
+        Reason::typical(self.names.as_ref(), what, so)
     }
 
     /// The end of a sentence about all birds of this kind, with one of two verbs.
     fn they(&self, one: &str, many: &str) -> String {
-        match self.is_species {
-            true => format!("this species {one}"),
-            false => format!("these birds {many}"),
-        }
+        let names = self.names.as_ref();
+        names.map_or(format!("these birds {many}"), |names| names.they(one, many))
     }
 
     pub fn why_flight(&self) -> Reason {
@@ -158,37 +147,9 @@ impl Habit {
         }
     }
 
-    /// Why it is as large as it is. `times` is how large it is compared with the others, as far as its species is the cause, and
-    /// `others` is how many there are.
+    /// Why it is as large as it is, see [`Reason::of_size`].
     pub fn why_size(&self, is_flying: bool, times: f32, others: usize) -> Reason {
-        /// Nobody can see smaller differences.
-        const SAME: RangeInclusive<f32> = 0.87..=1.15;
-        let same = "As large as most others";
-        let Some(traits) = self.traits else {
-            return self.typical("", same);
-        };
-        let (so, only) = match (times < 1.0, others) {
-            _ if SAME.contains(&times) => (same, ""),
-            (true, 1) => ("Smaller than the other bird", "only "),
-            (false, 1) => ("Larger than the other bird", ""),
-            (true, _) => ("Smaller than most others", "only "),
-            (false, _) => ("Larger than most others", ""),
-        };
-        let (what, why) = if is_flying {
-            let wingspan = format!("{:.0} cm", rough(traits.wingspan()));
-            let has = self.they("has", "have");
-            let why = format!("{has} a wingspan of {only}about {wingspan}");
-            (format!("wingspan about {wingspan}"), why)
-        } else {
-            let mass = weight(traits.mass);
-            let weighs = self.they("weighs", "weigh");
-            (mass.clone(), format!("{weighs} {only}about {mass}"))
-        };
-        let reason = self.typical(&what, so);
-        match so == same {
-            true => reason,
-            false => reason.because(&why),
-        }
+        Reason::of_size(self.names.as_ref(), is_flying, times, others)
     }
 }
 

@@ -9,6 +9,7 @@ use std::cmp::Ordering;
 use beaker_collage::bough;
 use beaker_collage::geometry::{Dice, Point};
 use beaker_collage::perch::Kind;
+use beaker_collage::reason::{capitalized, number, Reason, Source};
 use beaker_collage::traits::{Flight, Life};
 use beaker_collage::Perch;
 
@@ -16,7 +17,6 @@ use super::room::LEAST;
 use super::{Planner, Player, Why, LEFT_OUT, TOGETHER};
 use crate::dice::{shuffle, For};
 use crate::pace::{Side, Way, TURNS};
-use crate::reason::{capitalized, number, Reason, Source};
 use crate::scene::habit::Role;
 use crate::scene::route::{Route, Sit};
 use crate::scene::stage::name_of;

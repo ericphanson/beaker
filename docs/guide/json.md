@@ -79,7 +79,8 @@ The last column shows which commands add the field. If a field has no entry ther
 | `collage.places[].turned_degrees` | How far the bird is turned clockwise | |
 | `collage.places[].mirrored` | Whether left and right are swapped, which is done before turning | |
 | `collage.places[].flaw` | Why the bird would have been left out if there were enough others | |
-| `collage.left_out[]` | Why other birds from this photo are not in the collage. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
+| `collage.places[].reasons[]` | Why the bird is there, so large and turned like that, the most important reason first. Each one has the fields `known`, `from`, `sure`, `so` and `text`, which are [explained below](#reasons). Omitted if it only was chance | |
+| `collage.left_out[]` | For each other bird from this photo, the reason why it is not in the collage, also with `known`, `from`, `sure`, `so` and `text`. Patterns such as `--layout rosette` have no `places`, and most use only one to three birds | |
 | `animation.file` | Path of the animation. Omitted if it couldn't be made, for example because no bird has a place in the scene | `animate` |
 | `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
 | `animation.credits[]` | Where the background and the plants in front come from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known | |
@@ -90,7 +91,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.birds[].verb` | What the bird does in the scene, in one or two words, such as `swims` or `circles`. Omitted with `--layout` | |
 | `animation.birds[].way`, `animation.birds[].ways[]` | The same as a value of `--way`, such as `circle`, and all values that are possible for this bird in this scene. Omitted with `--layout` | |
 | `animation.birds[].flaw` | What is wrong with the bird in a scene, such as `Partly hidden`. It is there because there are few others. Omitted if nothing is wrong | |
-| `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored` and `flaw`, as in `collage.places[]` | |
+| `animation.birds[].place` | With `--layout`, where the bird is in the collage: `x`, `y`, `width`, `height`, `turned_degrees`, `mirrored`, `flaw` and `reasons`, as in `collage.places[]` | |
 | `animation.birds[].wish` | What you want of this bird: `often` and `much` (how often and how much it moves, where 1 is like the others), and `way` and `side`. Omitted if none of `--often`, `--much`, `--way` and `--side` names this photo | |
 | `animation.birds[].seed` | What chance decides about this bird depends on this number (below 2^32) and on `--seed`, and not on the other birds. It comes from the name of the photo and the position of the bird there. In a plan, it can be set | |
 | `animation.birds[].reasons[]` | Why the bird moves like this, the most important reason first. Each one has the fields `known`, `from`, `sure`, `so` and `text`, which are [explained below](#reasons) | |
@@ -104,7 +105,7 @@ The last column shows which commands add the field. If a field has no entry ther
 
 ### Reasons
 
-`beaker animate` writes down what each of its decisions is based on. A reason in the output looks like this:
+`beaker animate` and `beaker collage` write down what each of their decisions is based on. A reason in the output looks like this:
 
 ```json
 {"known":"In the water","from":"photo","sure":0.97,"so":"Swims with the others","text":"Swims with the others, because it is in the water in your photo (beaker is 97% sure of that), and its legs can't be seen."}
@@ -113,12 +114,12 @@ The last column shows which commands add the field. If a field has no entry ther
 | Field of a reason | Meaning |
 |:--|:--|
 | known | What beaker knows |
-| from | How it knows that: `photo` (one of its models has seen it in the photo), `outline` (worked out from the outline of the cutout), `species` (typical of the species), `stage` (the background), `person` (chosen by you) or `chance` (the random numbers of `--seed`) |
+| from | How it knows that: `photo` (one of its models has seen it in the photo), `outline` (worked out from the outline of the cutout), `species` (typical of the species), `stage` (the background, or the plant on which birds sit), `person` (chosen by you) or `chance` (the random numbers of `--seed`) |
 | sure | Confidence of the model from 0 to 1. Omitted if there is none |
 | so | What follows from it |
 | text | A sentence for people, which begins with `so`. Omitted if it would tell people little, for example because a random number decided. People read the first three of them |
 
-All of these texts can change in any version. `beaker animate --explain` shows the most important ones in the animation.
+All of these texts can change in any version. With `--explain`, the most important ones are also written in the picture or the animation.
 
 ### Joints
 

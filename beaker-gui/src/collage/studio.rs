@@ -434,6 +434,8 @@ impl Known {
         arrangement.left_out.retain_mut(|(bird, _)| has(bird));
         arrangement.spare.retain_mut(has);
         arrangement.flawed.retain_mut(|(bird, _)| has(bird));
+        let reasons = &arrangement.reasons;
+        arrangement.reasons = left.iter().map(|&k| reasons[k].clone()).collect();
         let captions = &mut arrangement.setting.captions;
         captions.retain_mut(|caption| caption.bird.as_mut().is_none_or(has));
         if let Some(star) = task.style.layout.star() {
@@ -1216,6 +1218,8 @@ impl Studio {
             if let Some((before, _)) = others.get(&k) {
                 let (before, after) = (self.birds.get(before)?.on(layout), &birds[k]);
                 let stands = has_captions || holds_on;
+                // They were about the old bird.
+                arrangement.reasons[k].clear();
                 *place = in_place_of(before, after, *place, &task.style, stands);
                 if !holds_on {
                     let (old, new) = (old_place.bounds(before), place.bounds(after));

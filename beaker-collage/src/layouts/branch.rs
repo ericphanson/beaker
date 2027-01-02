@@ -12,9 +12,11 @@ use crate::bird::Bird;
 use crate::bough::{Bough, Planted, Seat, Stand, Twig, MOST};
 use crate::decor::{Decoration, Site};
 use crate::dial::{Dial, Dials};
-use crate::geometry::{Dice, Point, Rect};
+use crate::flaw::LEFT_OUT;
+use crate::geometry::{wrap, Dice, Point, Rect};
 use crate::place::{Place, Posed};
 use crate::pose::{Habitat, Pose};
+use crate::reason::{number, Reason, Source};
 use crate::setting::Setting;
 use crate::{Gaze, Layout, Style};
 
@@ -157,7 +159,8 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         }
     }
     let Planting { places, boughs, .. } = found;
-    let places = places.into_iter().map(|(place, _)| place).collect();
+    let places = Vec::from_iter(places.into_iter().map(|(place, _)| place));
+    let looks = places.iter().map(|place| wanted(task, place));
     let boughs = boughs.into_iter().map(|(planted, _)| planted).collect();
     let number = |dial: Dial, plant: Option<&Plant>| {
         let name = plant.map_or("none", |(plant, _)| plant.name());
@@ -175,7 +178,62 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         dials: Dials::from_iter(chosen),
         ..Setting::default()
     };
-    Ok((places, task.canvas / 2.0, setting))
+    Ok(Arranged {
+        looks: looks.collect(),
+        places,
+        center: task.canvas / 2.0,
+        setting,
+        ..Arranged::default()
+    })
+}
+
+/// Where the bird in this place should look. `None` if it looks out of the picture by chance, see [`Seated::sitting`].
+fn wanted(task: &Task, place: &Place) -> Option<Look> {
+    let is_left = place.at.x < task.canvas.x / 2.0;
+    let inward = if is_left { 0.0 } else { 180.0 };
+    match task.style.gaze {
+        Gaze::In | Gaze::Around => {
+            let gaze = task.birds[place.bird].gaze;
+            let off = |gaze| wrap(place.direction(gaze) - inward).abs();
+            let is_in = gaze.is_none_or(|gaze| off(gaze) < 90.0);
+            is_in.then_some(Look::Toward(inward))
+        }
+        Gaze::Out => Some(Look::Toward(inward + 180.0)),
+        _ => Some(task.look(task.canvas / 2.0, 0.0)),
+    }
+}
+
+/// Why a bird isn't upright.
+pub(crate) fn why_leans(place: &Place) -> Option<Reason> {
+    /// Nobody asks about less, in degrees.
+    const LEANS: f32 = 6.0;
+    let reason = Reason::new("Slope of the twig", Source::Stage, "Leans to one side");
+    (place.turn.abs() > LEANS).then(|| reason.because("the twig slopes there"))
+}
+
+/// Why a bird is there, or not, if there is only room for `count` of them.
+pub(crate) fn why_some(
+    bird: &Bird,
+    is_there: bool,
+    is_wanted: bool,
+    count: usize,
+) -> Option<Reason> {
+    let so = "On the branch";
+    match (is_there, bird.about.pose) {
+        (false, _) => {
+            let birds = if count == 1 { "bird" } else { "birds" };
+            let room = format!("there is only room for {} {birds}", number(count));
+            let reason = Reason::new("Branch is full", Source::Chance, LEFT_OUT);
+            Some(reason.because(&format!("{room}, and chance decided")))
+        }
+        (true, _) if is_wanted => {
+            Some(Reason::new("Your choice", Source::Person, so).because("you chose it"))
+        }
+        (true, Some(pose @ Pose::InVegetation)) => {
+            Some(Reason::of_pose(pose, bird.about.pose_sure, so))
+        }
+        _ => None,
+    }
 }
 
 /// One or two plants: those that somebody has chosen, or others that suit most of the birds. And maybe one more in case that

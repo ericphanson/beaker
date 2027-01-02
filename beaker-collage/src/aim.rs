@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::bird::Bird;
 use crate::geometry::{wrap, Point};
 use crate::place::Place;
+use crate::reason::{Reason, Source};
 
 /// What a degree of turning costs, in degrees of looking past the target.
 const TURNING: f32 = 0.25;
@@ -23,6 +24,11 @@ const NEAR: f32 = 1.0;
 /// each time. All the way would swing back and forth if the target is near the head.
 const ROUNDS: usize = 6;
 const PACE: f32 = 0.65;
+/// People see that a bird looks at a point if it misses it by at most so many degrees, and to a side if it misses that by so many.
+const AT_POINT: f32 = 25.0;
+const TO_SIDE: f32 = 60.0;
+/// Nobody sees a smaller turn.
+const LEVEL: f32 = 3.0;
 
 /// Where birds look. Each layout has its own default.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -77,6 +83,13 @@ pub struct Aiming {
     /// Nobody notices when a bird looks past its target by this many degrees, but everybody notices a bird
     /// that leans. So it is turned only by what is more.
     pub slack: f32,
+}
+
+/// Which of these a person has chosen. A layout has its own defaults for the others.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Chosen {
+    pub gaze: bool,
+    pub max_turn: bool,
 }
 
 /// A bird that was aimed, and by how many degrees it looks past the target.
@@ -177,6 +190,105 @@ impl Aiming {
                 1.0
             })
         .min(180.0)
+    }
+
+    /// Why a bird looks where it does in its final place, in which it should `look` there, for example `to the middle`. `None` if it
+    /// should stay as it was, or if it had to make room for others.
+    pub(crate) fn why(
+        &self,
+        bird: &Bird,
+        place: &Place,
+        look: Look,
+        there: &str,
+        chosen: Chosen,
+    ) -> Option<Reason> {
+        let (head, _) = bird.head.unwrap_or_default();
+        let target = look.from(place.frame().to_canvas(head))?;
+        let turned = (place.turn.abs() >= LEVEL).then(|| format!("{:.0}°", place.turn.abs()));
+        let changed = match (place.is_mirrored, turned) {
+            (false, None) => None,
+            (true, None) => Some(("Mirrored".into(), "beaker has mirrored it".into())),
+            (false, Some(by)) => Some((
+                format!("Turned by {by}"),
+                format!("beaker has turned it by {by}"),
+            )),
+            (true, Some(by)) => Some((
+                format!("Mirrored, turned by {by}"),
+                format!("beaker has mirrored it and turned it by {by}"),
+            )),
+        };
+        let Some(gaze) = bird.gaze else {
+            let photo = |known: &str, so: &str| Reason::new(known, Source::Photo, so);
+            if bird.looks_at_us() {
+                let reason = photo("Looks at the camera", "Looks at you");
+                return Some(reason.because("it looks at the camera in your photo"));
+            }
+            if changed.is_some() {
+                return None;
+            }
+            let so = "Is turned as it was";
+            return Some(match bird.about.others {
+                0 => photo("Unclear where it looks", so)
+                    .because("beaker can't tell where it looks in your photo"),
+                // Nobody expects several birds to look to the same side.
+                _ => photo("Overlaps another bird", so),
+            });
+        };
+        let enough = match look {
+            Look::Toward(_) => TO_SIDE,
+            _ => AT_POINT,
+        };
+        // How far it looks past the target on each side without being turned.
+        let past = |is_mirrored: bool| {
+            let level = Place {
+                turn: 0.0,
+                is_mirrored,
+                ..*place
+            };
+            wrap(target - level.direction(gaze)).abs()
+        };
+        let off = wrap(target - place.direction(gaze)).abs();
+        if off <= enough {
+            let so = format!("Looks {there}");
+            return Some(match (chosen.gaze, changed) {
+                (true, None) => Reason::new("Your choice", Source::Person, so),
+                (true, Some((_, changed))) => {
+                    let reason = Reason::new("Your choice", Source::Person, so);
+                    reason.because("you chose this direction").and(&changed)
+                }
+                (false, None) => Reason::new("Looks there in your photo", Source::Photo, so),
+                (false, Some((known, changed))) => {
+                    Reason::new(known, Source::Photo, so).because(&changed)
+                }
+            });
+        }
+        if let Look::At(point) | Look::AwayFrom(point) = look {
+            // Nobody expects a bird to look at the place where it is itself.
+            if (point - place.at).length() < place.size {
+                return None;
+            }
+        }
+        let quite = if off < TO_SIDE { "quite " } else { "" };
+        let so = format!("Doesn't look {quite}{there}");
+        let (most, needed) = (self.max_turn_of(bird), past(place.is_mirrored));
+        if !self.may_mirror && past(true) <= most + enough {
+            let reason = Reason::new("Your choice", Source::Person, so);
+            return Some(reason.because("you don't want mirrored birds"));
+        }
+        if needed <= most + LEVEL {
+            return None;
+        }
+        Some(match chosen.max_turn {
+            true => {
+                let why = format!("you chose that beaker turns birds by at most {most:.0}°");
+                Reason::new("Your choice", Source::Person, so).because(&why)
+            }
+            false => {
+                let known = format!("Would have to be turned by {needed:.0}°");
+                let why = format!("it would have to lean by {needed:.0}° for that");
+                Reason::new(known, Source::Photo, so).because(&why)
+            }
+        })
     }
 
     /// How bad a result is, in degrees. On equal terms, a bird stays as it was photographed.
@@ -314,6 +426,49 @@ mod tests {
             let aimed = still.aim(bird, place, Look::Toward(direction), 0.0);
             assert_eq!(aimed.place, place);
         }
+    }
+
+    /// What people read about a bird agrees with where it looks, whatever a person has chosen.
+    #[test]
+    fn a_bird_looks_where_its_reason_says() {
+        const THERE: &str = "at the test";
+        let mut told = [0, 0];
+        for (k, bird) in made_up::birds(16).iter().enumerate() {
+            let place = Place::new(0, Point::default(), 100.0);
+            for (max_turn, may_mirror) in [(0.0, true), (20.0, true), (20.0, false), (180.0, true)]
+            {
+                let aiming = Aiming {
+                    may_mirror,
+                    ..aiming(max_turn)
+                };
+                let way = 45.0 * k as f32 + max_turn;
+                let looks = [
+                    Look::Toward(way),
+                    Look::At(Point::toward(way) * 500.0),
+                    Look::AsPhotographed,
+                ];
+                for (look, enough) in looks.into_iter().zip([TO_SIDE, AT_POINT, 0.0]) {
+                    let place = aiming.aim(bird, place, look, 0.0).place;
+                    for by_hand in [false, true] {
+                        let chosen = Chosen {
+                            gaze: by_hand,
+                            max_turn: by_hand,
+                        };
+                        let why = aiming.why(bird, &place, look, THERE, chosen);
+                        let Some(why) = why.filter(|why| why.so.ends_with(THERE)) else {
+                            continue;
+                        };
+                        let (head, _) = bird.head.unwrap();
+                        let target = look.from(place.frame().to_canvas(head)).unwrap();
+                        let off = wrap(target - gaze(bird, &place)).abs();
+                        let is_said = why.so == format!("Looks {THERE}");
+                        assert_eq!(is_said, off <= enough, "{off}: {why:?}");
+                        told[usize::from(is_said)] += 1;
+                    }
+                }
+            }
+        }
+        assert!(told.iter().all(|count| *count > 0), "{told:?}");
     }
 
     #[test]

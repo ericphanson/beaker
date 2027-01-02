@@ -198,6 +198,26 @@ pub struct Names {
     pub traits: Option<Traits>,
 }
 
+impl Names {
+    /// The one that most people use.
+    pub fn usual(&self) -> &str {
+        self.english.as_ref().unwrap_or(&self.scientific)
+    }
+
+    /// Whether this is a species, and not a genus or a family, which have names of one word.
+    pub fn is_species(&self) -> bool {
+        self.scientific.contains(' ')
+    }
+
+    /// The beginning of a sentence about all birds of this kind, with one of two verbs.
+    pub fn they(&self, one: &str, many: &str) -> String {
+        match self.is_species() {
+            true => format!("this species {one}"),
+            false => format!("these birds {many}"),
+        }
+    }
+}
+
 /// A bird to arrange. Use [`Bird::new`], which measures everything that layouts need. Clones share the picture,
 /// so a program can cheaply clone the birds that somebody has selected and send them to another thread.
 #[derive(Debug, Clone)]

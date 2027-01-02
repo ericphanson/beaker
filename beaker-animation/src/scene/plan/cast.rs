@@ -3,6 +3,7 @@
 use beaker_collage::geometry::{Dice, Rect};
 use beaker_collage::perch::Perch;
 use beaker_collage::pose::Habitat;
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::{foot, Bird, Scenery};
 
 use super::{
@@ -11,7 +12,6 @@ use super::{
 };
 use crate::dice::{For, Own};
 use crate::pace::Way;
-use crate::reason::{Reason, Source};
 use crate::scene::habit::{hidden_feet, Habit, Role, View};
 use crate::scene::stage::Stage;
 use crate::scene::{Choice, Plot};

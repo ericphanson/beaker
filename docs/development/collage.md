@@ -6,6 +6,7 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 |---|---|
 | `bird`, `place`, `geometry`, `distance` | A bird with its outline as a distance field, where it is on the canvas, and the gap between two birds |
 | `flaw` | Which birds are left out, and why |
+| `reason`, `why` | [Why a bird is there](#reasons), so large and turned like that |
 | `aim`, `seats` | Mirroring and turning a bird so that it looks somewhere, and who goes where (Hungarian algorithm), with birds of the same color apart |
 | `packing` | Growing birds on a grid of cells until there is no more room: on the canvas, in a shape, or on a tile without edges |
 | `layouts` | One module for each layout. `spread` finds the first places in a shape, and `crowd` knows what is hidden behind others |
@@ -24,6 +25,19 @@ The crate `beaker-collage` arranges and draws birds. It has no models and opens 
 `Design` is a layout or a pattern, and `Design::of` is the default for a number of birds. `arrange` leaves out bad birds, calls the layout, brings covered faces to the front, and shrinks the canvas until no bird is enlarged. Only if the longer side would be less than 2,000 pixels, birds are enlarged up to twice, because a collage of a few small birds would otherwise be a stamp. `Style::covered` estimates how large the birds of a layout will be, so that birds with few pixels are left out or get smaller beforehand. If a new layout often shrinks the canvas, check that number first.
 
 Birds that the detector reports as flying have this in `About::pose`. They may be turned twice as far as others, `Plate` puts them above the line on which the others stand, and `Pairs` avoids putting them next to a bird that isn't flying.
+
+## Reasons
+
+`Arrangement::reasons` has the reasons for each bird of the input, the most important one first: why it has its place, why it is larger or smaller than others, and why it looks where it does, or why it is left out. A `Reason` (`reason.rs`) is the same type that [scenes](scenes.md) use. It is written down where the decision is made:
+
+- `flaw.rs` has the words for birds that are left out, or that are only there because there are few others.
+- Each layout returns the reasons for its own places in `Arranged::reasons`, such as the back row of `Class`. In `Arranged::looks`, it returns where each bird should look.
+- `why.rs` compares the final places with that, so the reasons for the size and the direction are the same in all layouts. `Aiming::why` knows whether a bird looks where it should, what was changed for that, and what has prevented it.
+- `Pattern::picture` returns the reasons for its choice of birds in `Drawn::reasons`.
+
+What nobody would ask has no reason, and what only was chance has none either, for example where a bird is in `Packed`. Only what a person has chosen has `Source::Person`. The tests in `why.rs` compare the reasons of all layouts with their places. With `beaker collage --explain`, `scene::explain::on_birds` in `beaker-animation` writes the two most important reasons in the picture.
+
+A program that moves, turns or replaces birds afterwards, for example with `Arrangement::look`, also has to change their reasons.
 
 ## Patterns and prints
 
@@ -155,7 +169,7 @@ The museums have released their scans under CC0 1.0 or marked them with the Publ
 
 ## In a GUI
 
-- Clones of a `Bird` share its picture, so they are cheap. Keep all birds in one list, send clones of the selected ones to `arrange` in a thread, and then replace each `Place::bird` by the position in your list, because `Motion` recognizes birds by it. Do the same with `left_out` and `flawed`.
+- Clones of a `Bird` share its picture, so they are cheap. Keep all birds in one list, send clones of the selected ones to `arrange` in a thread, and then replace each `Place::bird` by the position in your list, because `Motion` recognizes birds by it. Do the same with `left_out` and `flawed`. `reasons` has one entry for each bird that you sent.
 - Draw `Setting::draw_below` once, then the birds as textures at the poses from `Motion::step`, then `Setting::draw_above`. Call `Motion::go` for a new arrangement. `Arrangement::scaled` converts an arrangement from the size on the screen to that of the exported picture, and enlarges birds for a print.
 - A bird can have several places in `Repeat`, and in `Shape::Text` if there are few birds. `Layout::Flock` has four control points that a person can drag, `Layout::Stare` and `Shape::Bird` the index of a bird, or `None` for a suitable one, and `Shape::Text` any text. `text::missing` returns the letters that it cannot show.
 - `arrange`, `Fit::search` and `print` can take a second or more, so call them in a thread or a worker. They report their progress and can be stopped.

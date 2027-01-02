@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use beaker_collage::geometry::{median, Point, Rect};
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::traits::{Foraging, Gait, Life, Offer};
 use beaker_collage::Bird;
 use beaker_world::kit::{self, Event};
@@ -12,7 +13,6 @@ use beaker_world::{Doing, Floor, Goes, Input, Mind, On, Record, Taste, Travel, W
 use super::body::Body;
 use super::route::rate;
 use super::{plan, Actor, Choice, Plant, Role, Scene, Shown};
-use crate::reason::{Reason, Source};
 use crate::skin::Skin;
 use crate::state::State;
 use crate::sway::{Load, Moved};

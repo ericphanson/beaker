@@ -22,7 +22,7 @@ The joints come from an addition to the detector ([Joints of birds](../../models
 | `grid.rs`, `fill.rs`, `skin.rs` | `Skin` is a mesh over the picture, in which each vertex has weights for the head, the tail, the legs and the wings. `Skin::bent` returns where the vertices are in a `Pose` |
 | `idle.rs`, `pace.rs` | What birds do in their places, and when, in collages and in scenes: turns of the head, blinks, flicks of the tail, shifts of weight, hops, and wing beats. See [Pace](scenes.md#pace) |
 | `state.rs`, `manner.rs` | `State` says in plain numbers what a bird does at a moment, and `Manner` turns the small movements of it into a pose, and adds its breath. See [Scenes](scenes.md#overview) |
-| `bones.rs`, `pins.rs`, `reason.rs` | What `--explain` and "Show why" show: the bones, which follow the mesh, and why the bird moves as it does. A `Reason` is recorded where the decision is made |
+| `bones.rs`, `pins.rs` | What `--explain` and "Show why" show: the bones, which follow the mesh. Why a bird moves as it does is a [`Reason`](collage.md#reasons), which is recorded where the decision is made |
 | `draw.rs` | Draws the mesh without a GPU, for files. The GUI paints the same triangles as a textured mesh |
 | `gif.rs` | Animated GIFs with one palette, in which each frame only has the pixels that changed. The palette comes from a few frames and, to the same extent, from the birds alone, so that a red head stays red in front of a painting. |
 | `scene/` | Birds that move through a picture ([scenes.md](scenes.md)). `scene/paper.rs` has [collages](#a-collage-is-a-scene-on-paper) |

@@ -6,12 +6,12 @@
 use std::collections::BTreeMap;
 
 use beaker_collage::geometry::{Point, Rect};
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::Bird;
 
 use crate::grid::Grid;
 use crate::limbs::Leg;
 use crate::pins::Pin;
-use crate::reason::{Reason, Source};
 use crate::rig::{is_beyond_neck, legs, Eye, Joint, Line, Rig, Shape};
 use crate::spread::from_line;
 use crate::wings::{fields, Beat, CALM, STRONG};

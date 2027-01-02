@@ -7,6 +7,7 @@ use beaker_collage::bough::Planted;
 use beaker_collage::draw::Finish;
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::RgbaImage;
+use beaker_collage::reason::{Reason, Source};
 use beaker_collage::{foot, Bird, Place};
 use beaker_world::Floor;
 
@@ -22,7 +23,6 @@ use crate::idle::{deal, Can, Idle, Member, SLOWLY};
 use crate::live::ALL;
 use crate::manner::{Manner, Moves};
 use crate::pace::{Lively, Moments, Way, Wish, GAP_IN_COLLAGE};
-use crate::reason::{Reason, Source};
 use crate::rig::{beats, Joint, Rig, WINGS_STILL};
 use crate::skin::{Pose, Skin};
 use crate::state::{Camera, On, State};
@@ -135,7 +135,7 @@ impl Scene {
                 bird: k,
                 key: keys[k],
                 name: habit.name().map(Into::into),
-                is_species: habit.is_species,
+                is_species: habit.is_species(),
                 lightness: 0.0,
                 role: Role::Perch,
                 way: Way::Stay,

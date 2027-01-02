@@ -7,8 +7,9 @@ use crate::bird::Bird;
 use crate::geometry::{Point, Rect};
 use crate::packing::{pack, settle, Room};
 use crate::place::Place;
+use crate::reason::Reason;
 use crate::setting::Setting;
-use crate::{Gaze, Style};
+use crate::{Flaw, Gaze, Style};
 
 /// Birds that are cut off take up at most this fraction of a side of the canvas.
 const FULL: f32 = 0.9;
@@ -24,7 +25,39 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     if task.sides.iter().all(Option::is_none) {
         fill(task, &mut places);
     }
-    Ok((places, center, Setting::default()))
+    let side = |place: &Place| task.sides[place.bird].as_ref();
+    let looks = places
+        .iter()
+        .map(|place| side(place).is_none().then(|| look(place.at)));
+    let reasons = places
+        .iter()
+        .filter_map(|place| Some((place.bird, side(place)?.why())));
+    Ok(Arranged {
+        center,
+        looks: looks.collect(),
+        reasons: reasons.collect(),
+        setting: Setting::default(),
+        places,
+    })
+}
+
+impl Side {
+    fn why(&self) -> Reason {
+        let name = |is_there: bool, name: &'static str| is_there.then_some(name);
+        let [left, top, right, bottom] = self.touches;
+        let high = name(top, "upper").or(name(bottom, "lower"));
+        let aside = name(left, "left").or(name(right, "right"));
+        let so = match (high, aside) {
+            (Some(high), Some(aside)) => format!("In the {high} {aside} corner"),
+            (high, aside) => format!("At the {} edge", high.or(aside).unwrap_or_default()),
+        };
+        let reason = Reason::new(Flaw::CutOff.known(), Flaw::CutOff.source(), so);
+        let reason = reason.because(Flaw::CutOff.because());
+        match self.is_mirrored {
+            true => reason.and("beaker has mirrored it"),
+            false => reason,
+        }
+    }
 }
 
 /// Enlarges a finished arrangement so that it reaches the edges of the canvas.

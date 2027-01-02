@@ -1,9 +1,9 @@
 //! The bones of a bird, for people who want to see how it is done.
 
 use beaker_collage::geometry::Point;
+use beaker_collage::reason::Source;
 use serde::{Deserialize, Serialize};
 
-use crate::reason::Source;
 use crate::rig::{Joint, Rig};
 
 /// What a bone belongs to.

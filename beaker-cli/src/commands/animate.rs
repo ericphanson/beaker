@@ -11,9 +11,12 @@ use beaker::animation::live::{About, Live, Staged};
 use beaker::animation::scene::{
     Actor, Brief, Choice, Does, Home, Input, Made, Paper, Reel, Role, Stage,
 };
-use beaker::animation::{Lively, Reason, Rig, Scene, Skin, Source, Way, Wish};
+use beaker::animation::{Lively, Rig, Scene, Skin, Way, Wish};
 use beaker::collage::geometry::median;
-use beaker::collage::{arrange, backdrop, save_memory, Bird, Decoration, Design, Layout, Shape};
+use beaker::collage::{
+    arrange, backdrop, save_memory, Bird, Decoration, Design, Layout, Names, Reason, Shape,
+    LEFT_OUT,
+};
 use beaker::count;
 use beaker::mark::may_replace;
 use beaker::outputs::{marked_gif, marked_script, save_bytes};
@@ -24,7 +27,7 @@ use image::{DynamicImage, Rgba, RgbaImage};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-use super::cast::{Cast, Scissors, Told, HIDDEN};
+use super::cast::{hidden, Cast, Scissors, Told};
 use super::page::{Aside, Finished};
 use super::plan::{self, Flying, Named};
 use super::scene::{self, Ready, Set, Wanted};
@@ -551,10 +554,6 @@ fn of_photos(cast: &Cast, of_photo: impl Fn(&Told) -> InAnimation) -> Vec<Option
     cast.photos.iter().map(its).collect()
 }
 
-fn left_out(why: impl Into<String>) -> Reason {
-    Reason::new(why, Source::Photo, "Not in the animation")
-}
-
 /// Draws a scene that moves.
 fn film(ready: Ready, birds: &[Bird], args: &Animate, watch: &Watch) -> Result<Vec<u8>> {
     let from_where = ready.credits();
@@ -695,7 +694,7 @@ fn in_scene(
         let others = scene.left_out.iter();
         let others = others.filter(|(bird, _)| photo.birds.contains(bird));
         let others = others.map(|(_, why)| why.clone());
-        let unclear = left_out(HIDDEN);
+        let unclear = hidden("Not in the scene");
         InAnimation {
             file: String::new(),
             background: from.as_ref().map(|from| from.name.to_string()),
@@ -805,9 +804,9 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
             let why_it_moves = actor.map_or_else(Vec::new, |actor| actor.reasons.clone());
             let events = actor.map_or_else(Vec::new, |actor| events_of(&scene, actor));
             let names = birds[bird].about.names.as_ref();
-            let name = names.map(|names| names.english.as_ref().unwrap_or(&names.scientific));
+            let name = names.map(Names::usual);
             moving.extend(places.into_iter().map(|place| Moving {
-                name: name.cloned(),
+                name: name.map(Into::into),
                 verb: None,
                 way: None,
                 ways: Vec::new(),
@@ -820,7 +819,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
             }));
             others.extend(why);
         }
-        others.extend(repeat_n(HIDDEN.to_string(), photo.unclear));
+        others.extend(repeat_n(hidden(LEFT_OUT), photo.unclear));
         InAnimation {
             file: String::new(),
             background: background.clone(),
@@ -828,7 +827,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
             credits_files: Vec::new(),
             stage: None,
             birds: moving,
-            left_out: others.into_iter().map(left_out).collect(),
+            left_out: others,
             reasons: Vec::new(),
         }
     };
@@ -868,6 +867,7 @@ fn like_collage(args: &Animate) -> Collage {
         print: None,
         inks: None,
         seed: args.seed,
+        explain: args.explain,
         page: args.page.clone(),
         search: args.search,
         photos: args.photos.clone(),

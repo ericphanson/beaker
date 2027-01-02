@@ -7,9 +7,11 @@ use anyhow::Result;
 
 use super::crowd::{Front, Stamp};
 use super::{Arranged, Task};
+use crate::aim::Look;
 use crate::bird::Bird;
 use crate::geometry::{median, Dice, Point, Rect};
 use crate::place::Place;
+use crate::reason::{Reason, Source};
 use crate::seats::assign;
 use crate::setting::{Caption, Lettering, Setting};
 use crate::text::{captions, Line};
@@ -118,7 +120,12 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
         photo.top += 0.45 * empty;
         photo.bottom -= 0.55 * empty;
     }
-    let (mut places, seats) = seated(task, &rows, photo)?;
+    let Seated {
+        mut places,
+        seats,
+        looks,
+        reasons,
+    } = seated(task, &rows, photo)?;
     whole_heads(task, &mut places, &mut photo, highest);
     let mut setting = Setting {
         dials: Dials::from_iter([(Dial::Rows, rows.len() as f32)]),
@@ -146,7 +153,13 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
                 look: Lettering::default(),
             }));
     }
-    Ok((places, photo.center(), setting))
+    Ok(Arranged {
+        places,
+        center: photo.center(),
+        setting,
+        looks,
+        reasons,
+    })
 }
 
 /// How many birds stand in each row, from the back, for a photo of this size. Rows differ by one bird if
@@ -202,8 +215,45 @@ fn whole_heads(task: &Task, places: &mut [Place], photo: &mut Rect, highest: f32
     }
 }
 
-/// The places from back to front, and the bird in each seat, row by row from the back.
-fn seated(task: &Task, rows: &[usize], photo: Rect) -> Result<(Vec<Place>, Vec<usize>)> {
+struct Seated {
+    /// From back to front, and where the birds there should look.
+    places: Vec<Place>,
+    looks: Vec<Option<Look>>,
+    /// The bird in each seat, row by row from the back.
+    seats: Vec<usize>,
+    /// Why some of them have their seats.
+    reasons: Vec<(usize, Reason)>,
+}
+
+/// Why a bird has its seat, for what counts in the costs of [`seated`]. `row` is counted from the back, of so many, and `aside` is 0
+/// in the middle and 1 at the sides.
+fn why_there(bird: &Bird, row: usize, rows: usize, aside: f32) -> Option<Reason> {
+    /// How much of the length of its body one sees in its height.
+    const UPRIGHT: f32 = 0.8;
+    const LEVEL: f32 = 0.5;
+    const MIDDLE: f32 = 0.35;
+    let (is_back, is_front) = (rows > 1 && row == 0, row + 1 == rows);
+    if bird.looks_at_us() && is_front && (rows > 1 || aside < MIDDLE) {
+        let so = match (aside < MIDDLE, rows) {
+            (true, 1) => "In the middle",
+            (true, _) => "In the middle of the front row",
+            (false, _) => "In the front row",
+        };
+        let reason = Reason::new("Looks at the camera", Source::Photo, so);
+        return Some(reason.because("it looks at the camera in your photo"));
+    }
+    let upright = Point::toward(bird.about.body_angle?).y.abs();
+    if is_back && upright > UPRIGHT {
+        let reason = Reason::new("Holds its body upright", Source::Photo, "In the back row");
+        return Some(reason.because("it holds its body upright"));
+    }
+    (is_front && rows > 1 && upright < LEVEL).then(|| {
+        let reason = Reason::new("Holds its body level", Source::Photo, "In the front row");
+        reason.because("it holds its body level, and others would hide it")
+    })
+}
+
+fn seated(task: &Task, rows: &[usize], photo: Rect) -> Result<Seated> {
     let behind = (rows.len() - 1) as f32;
     let Point { x: wide, y: high } = photo.size();
     let step = step(rows, photo.size());
@@ -296,17 +346,20 @@ fn seated(task: &Task, rows: &[usize], photo: Rect) -> Result<(Vec<Place>, Vec<u
     let cell = step / CELLS;
     let origin = Point::new(middle, photo.bottom);
     let mut front = Front::new(0.7 * wide / cell, 1.3 * high / cell);
-    let mut places = Vec::new();
+    let (mut places, mut looks, mut reasons) = (Vec::new(), Vec::new(), Vec::new());
     for (done, &seat) in order.iter().enumerate() {
         (task.progress)(done as f32 / order.len() as f32)?;
         let (k, at) = (seated[seat], seats[seat].1);
         let bird = task.birds[k];
         let mut place = Place::new(k, Point::default(), even[k] * size);
-        if let Some(toward) = toward(at.x) {
-            place = aiming
-                .aim(bird, place, crate::Look::Toward(toward), 0.0)
-                .place;
+        let look = toward(at.x).map(Look::Toward);
+        if let Some(look) = look {
+            place = aiming.aim(bird, place, look, 0.0).place;
         }
+        looks.push(look);
+        let aside = 2.0 * (at.x - middle).abs() / wide;
+        let why = why_there(bird, seats[seat].0, rows.len(), aside);
+        reasons.extend(why.map(|why| (k, why)));
         let small = Place {
             size: place.size / cell,
             ..place
@@ -334,7 +387,13 @@ fn seated(task: &Task, rows: &[usize], photo: Rect) -> Result<(Vec<Place>, Vec<u
         places.push(place);
     }
     places.reverse();
-    Ok((places, seated))
+    looks.reverse();
+    Ok(Seated {
+        places,
+        looks,
+        seats: seated,
+        reasons,
+    })
 }
 
 /// The lines that name everybody, row by row. `seats` has the birds row by row from the back.

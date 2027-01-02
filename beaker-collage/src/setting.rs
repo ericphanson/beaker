@@ -96,7 +96,7 @@ pub struct Lettering {
 
 impl Caption {
     /// Where its letters can be.
-    pub(crate) fn bounds(&self) -> Rect {
+    pub fn bounds(&self) -> Rect {
         let half = Line::new(&self.text, self.look.font).width * self.size / 2.0;
         Rect {
             left: self.at.x - half,

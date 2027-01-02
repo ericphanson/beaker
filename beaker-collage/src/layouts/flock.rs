@@ -68,5 +68,12 @@ pub(crate) fn arrange(task: &Task, curve: &[Point; 4]) -> Result<Arranged> {
         dials: Dials::from_iter([(Dial::Depth, (100.0 * (1.0 - small)).round())]),
         ..Setting::default()
     };
-    Ok((places, center, setting))
+    let looks = places.iter().map(|place| Some(look(place.at))).collect();
+    Ok(Arranged {
+        places,
+        center,
+        setting,
+        looks,
+        ..Arranged::default()
+    })
 }

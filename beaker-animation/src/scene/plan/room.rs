@@ -2,8 +2,9 @@
 //! that they still belong together. In a place whose scale is known, that would make dots of them, and everybody sees how large a bird
 //! is beside a bench. So only as many are there as have room.
 
+use beaker_collage::reason::{Reason, Source};
+
 use super::{shared_by, Planner, Player, LEFT_OUT};
-use crate::reason::{Reason, Source};
 use crate::scene::habit::Role;
 
 /// In a place whose scale is known, birds are at most so much smaller to make room for each other.

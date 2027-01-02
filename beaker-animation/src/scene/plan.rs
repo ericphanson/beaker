@@ -18,7 +18,7 @@ use beaker_collage::decor::{Origin, Site};
 use beaker_collage::geometry::{median, Dice, Point, Rect};
 use beaker_collage::perch::Kind;
 use beaker_collage::traits::{Flight, Gait, Traits};
-use beaker_collage::{Bird, Perch, Scenery};
+use beaker_collage::{Bird, Flaw, Perch, Scenery};
 use beaker_world::{Area, Floor, Surface};
 
 use super::body::{pitch, Body, Flight as InFlight};
@@ -37,13 +37,13 @@ use crate::manner::Moves;
 use crate::pace::{
     ahead, share, Moments, Side, Way, Wish, AWAY, GAP_IN_SCENE, PASSES, QUIET, TURNS, WALKS,
 };
-use crate::reason::{number, Reason, Source};
 use crate::rig::WINGS_STILL;
 use crate::skin::Skin;
 use crate::state::{Camera, On};
 use crate::sway::Swaying;
 use crate::takeoff::{Ascent, Takeoff};
 use crate::wind::Wind;
+use beaker_collage::reason::{number, Reason, Source};
 use cast::{has_heads, Cast};
 pub(super) use fill::{fill, rearrange};
 use fill::{Asked, Was};
@@ -809,12 +809,7 @@ struct Fault {
 impl Fault {
     /// Why such a bird is there nevertheless.
     fn but_shown(&self, is_wanted: bool) -> Reason {
-        let but = match is_wanted {
-            true => "but in the scene, because you chose it",
-            false => "but in the scene, because there are few other birds to choose from",
-        };
-        let why = Reason::new(self.known, self.from, self.known);
-        why.says(&format!(" in your photo, {but}."))
+        Reason::flawed(self.known, self.from, "scene", is_wanted)
     }
 }
 
@@ -824,7 +819,8 @@ fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
     let [left, top, right, bottom] = bird.is_cut;
     // In the water, the lower edge isn't seen.
     let is_cut = left || top || right || bottom && role != Role::Swim;
-    let hides = "something hides a part of it in your photo";
+    let flawed =
+        |flaw: Flaw, is_large: bool| (is_large, flaw.known(), flaw.because(), flaw.source());
     // Two or three birds look good together on the ground or in the water. On a bough, they would be at different heights, and in
     // the air, their wings don't move.
     let is_group = bird.about.others > 0;
@@ -838,18 +834,16 @@ fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
             Source::Photo,
         )
     } else if bird.is_torn() {
-        (true, "Partly hidden", hides, Source::Outline)
+        flawed(Flaw::Torn, true)
     } else if is_cut {
-        let because = "the edge of your photo cuts it off";
-        (true, "Cut off", because, Source::Outline)
+        flawed(Flaw::CutOff, true)
     } else if has_heads && bird.head.is_none() && !is_group {
-        let because = "its head can't be seen in your photo";
-        (true, "Hidden head", because, Source::Photo)
+        flawed(Flaw::Headless, true)
     } else if role == Role::Perch && has_open_wings(bird) {
         let because = "its wings are open in your photo, which looks odd on a wire";
         (true, "Open wings", because, Source::Photo)
     } else if bird.has_lost_part {
-        (false, "Partly hidden", hides, Source::Outline)
+        flawed(Flaw::Torn, false)
     } else if role == Role::Perch && bird.about.pose.is_none() {
         // A swimming pelican would look wrong on a wire.
         let because = "beaker can't tell from your photo what it does, and its feet can't be seen";
@@ -1374,7 +1368,7 @@ impl Planner {
             bird: player.bird,
             key: player.key,
             name: player.habit.name().map(Into::into),
-            is_species: player.habit.is_species,
+            is_species: player.habit.is_species(),
             lightness: self.lightness(player),
             role: player.role,
             way: why.way,

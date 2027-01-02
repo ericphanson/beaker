@@ -2,9 +2,9 @@
 
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::RgbaImage;
+use beaker_collage::reason::Source;
 
 use crate::bones::Bone;
-use crate::reason::Source;
 
 /// The picture has this many times the pixels of the canvas from side to side, so that bending does not blur it.
 pub(crate) const FINER: f32 = 1.5;
