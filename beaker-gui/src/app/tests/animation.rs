@@ -25,11 +25,23 @@ pub(super) fn go(gui: &mut Gui, place: Place) {
     }
 }
 
-/// Makes a file with the animation.
-pub(super) fn save(gui: &mut Gui, kind: FileKind) {
+/// Whether a button is there and not gray.
+fn can_click(gui: &Gui, label: &str) -> bool {
+    let button = gui.query_by_label(label);
+    button.is_some_and(|button| !button.accesskit_node().is_disabled())
+}
+
+/// Clicks "Save" as soon as that is possible. It is gray while something is still to come.
+fn open_sheet(gui: &mut Gui) {
+    wait_until(gui, |gui| can_click(gui, "Save"));
     click(gui, "Save");
     // The sheet comes from below.
     gui.run_steps(5);
+}
+
+/// Makes a file with the animation.
+pub(super) fn save(gui: &mut Gui, kind: FileKind) {
+    open_sheet(gui);
     click(gui, kind.title());
     click(gui, &format!("Make the {}", kind.noun()));
     // It goes away again.
@@ -561,12 +573,7 @@ fn a_website_gets_a_script_or_a_page() {
         let ctx = gui.ctx.clone();
         gui.state_mut().apply(Action::Go(Place::Animation), &ctx);
         settle(&mut gui);
-        wait_until(&mut gui, |gui| {
-            gui.state().views.collages.film_to_save().is_some()
-        });
-        gui.run_steps(2);
-        click(&mut gui, "Save");
-        gui.run_steps(5);
+        open_sheet(&mut gui);
         click(&mut gui, "Script");
         assert_sees(
             &gui,
