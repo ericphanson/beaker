@@ -159,7 +159,9 @@ impl Clip {
         if done < SAMPLES {
             self.samples.push(self.frame(done * self.frames / SAMPLES));
         } else {
-            let colors = Colors::of(&std::mem::take(&mut self.samples));
+            let birds = self.cast.iter().filter_map(|player| player.puppet.colors());
+            let birds = Vec::from_iter(birds);
+            let colors = Colors::with_birds(std::mem::take(&mut self.samples), birds);
             self.film = Some(Film::new(Vec::new(), self.size(), self.delay, colors)?);
         }
         Ok(Made::Share((done + 1) as f32 / steps))

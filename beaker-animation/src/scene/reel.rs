@@ -188,14 +188,10 @@ impl Reel {
         frame
     }
 
-    /// As many pixels with the colors of the birds as with those of the scene.
     fn colors(&self) -> Colors {
         let some = (0..SAMPLES).into_par_iter();
         let some = some.map(|k| self.frame(k * self.frames / SAMPLES));
-        let mut samples = Vec::from_par_iter(some);
-        let count = samples.iter().map(|frame| frame.pixels().len()).sum();
-        samples.push(self.stickers.colors(count));
-        Colors::of(&samples)
+        Colors::with_birds(Vec::from_par_iter(some), self.stickers.colors())
     }
 
     /// Chooses the colors, or draws as many frames as there are threads. Not to be called again after the whole file has come.

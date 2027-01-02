@@ -29,6 +29,13 @@ pub struct Puppet {
     pub bones: Option<f32>,
 }
 
+/// The colors of the opaque pixels, which are the same if they were multiplied by the opacity.
+pub(crate) fn opaque(pixels: &[[f32; 4]]) -> Vec<[u8; 3]> {
+    let opaque = pixels.iter().filter(|pixel| pixel[3] > 250.0);
+    let colors = opaque.map(|&[r, g, b, _]| [r, g, b].map(|value| value as u8));
+    colors.collect()
+}
+
 /// A picture whose colors were multiplied by the opacity, as others have it.
 pub(crate) fn unmultiplied(pixels: &[[f32; 4]], size: [usize; 2]) -> RgbaImage {
     let [width, height] = size.map(|side| side as u32);
@@ -88,6 +95,11 @@ impl Puppet {
             places: self.uv.clone(),
             triangles: self.skin.triangles.clone(),
         }
+    }
+
+    /// The opaque pixels of a bird, and nothing for a decoration.
+    pub(crate) fn colors(&self) -> Option<Vec<[u8; 3]>> {
+        self.foot.map(|_| opaque(&self.picture))
     }
 
     pub(crate) fn picture(&self) -> RgbaImage {

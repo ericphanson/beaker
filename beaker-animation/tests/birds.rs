@@ -2,11 +2,12 @@
 
 mod common;
 
+use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::{
-    Act, Bone, Fix, Joint, Limb, Lively, Moves, Part as Member, Pose, Rig, Skin, Source, Takeoff,
-    Wish, SECONDS,
+    Act, Bone, Clip, Fix, Joint, Limb, Lively, Moves, Part as Member, Pose, Rig, Skin, Source,
+    Takeoff, Wish, SECONDS,
 };
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
@@ -403,6 +404,60 @@ fn a_gif_shows_the_frames() {
     }
     // Two equal frames become one that is shown for longer.
     assert_eq!(delays, [5, 10, 5]);
+}
+
+#[test]
+fn a_collage_keeps_the_rare_colors_of_its_birds() {
+    let (red, blue) = (Rgba([190, 25, 30, 255]), Rgba([70, 120, 215, 255]));
+    let cutout = RgbaImage::from_fn(120, 80, |x, y| {
+        let off = Point::new((x as f32 - 60.0) / 60.0, (y as f32 - 40.0) / 40.0);
+        match (x, y) {
+            _ if off.length() > 1.0 => Rgba([0; 4]),
+            (20..32, 34..46) => red,
+            (80..92, 34..46) => blue,
+            _ => Rgba([50, 48, 45, 255]),
+        }
+    });
+    let bird = Bird::new(cutout, About::default()).unwrap();
+    // A painting has thousands of colors, but no bright ones.
+    let below = RgbaImage::from_fn(480, 320, |x, y| {
+        let grain = (x * 7 + y * 13) % 31;
+        let [x, y] = [x / 4, y / 3].map(|part| part as u8);
+        Rgba([90 + x + grain as u8, 110 + y, 130 + (x ^ y) / 2, 255])
+    });
+    let place = Place::new(0, Point::new(240.0, 160.0), 0.8 * bird.unit);
+    let puppet = Puppet::new(&bird, Rig::of(&bird), place, place.size, &Finish::PLAIN);
+    let part = Member {
+        key: 0,
+        skin: &puppet.skin,
+        place,
+        wish: Wish::default(),
+    };
+    let act = Act::all(&[part], Moves::default(), Lively::default(), 1.0, 0).remove(0);
+    let mut clip = Clip::new(below, None, 1.0, 10.0);
+    clip.add(puppet, act);
+    let frame = clip.frame(0);
+    let gif = loop {
+        if let Made::All(gif) = clip.step().unwrap() {
+            break gif;
+        }
+    };
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options.read_info(&gif[..]).unwrap();
+    let shown = decoder.read_next_frame().unwrap().unwrap();
+    // The pattern changes the color from pixel to pixel, so this compares their mean.
+    let off = [red, blue].map(|color| {
+        let pixels = frame.pixels().zip(shown.buffer.as_chunks::<4>().0);
+        let its = pixels.filter(|(pixel, _)| **pixel == color);
+        let its = Vec::from_iter(its.map(|(_, shown)| shown));
+        assert!(its.len() > 20, "{}", its.len());
+        [0, 1, 2].map(|k| {
+            let sum = its.iter().map(|shown| f32::from(shown[k])).sum::<f32>();
+            (sum / its.len() as f32 - f32::from(color.0[k])).abs()
+        })
+    });
+    assert!(off.iter().flatten().all(|off| *off < 12.0), "{off:?}");
 }
 
 #[test]

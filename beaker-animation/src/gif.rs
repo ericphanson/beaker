@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 
 use anyhow::Result;
-use beaker_collage::image::RgbaImage;
+use beaker_collage::image::{Rgba, RgbaImage};
 use gif::{DisposalMethod, Encoder, Frame, Repeat};
 
 /// The position in the palette that stands for "as before".
@@ -55,7 +55,45 @@ fn away(a: &[u8], b: &[u8]) -> i32 {
     weighted.sum::<i32>() / WEIGHTS.iter().sum::<i32>()
 }
 
+/// Some pixels with the colors of birds. Each bird has the same number of them, and rare colors, such as a green head, have more
+/// than their share.
+fn some_of(birds: Vec<Vec<[u8; 3]>>, pixels: usize) -> RgbaImage {
+    const WIDTH: usize = 256;
+    let each = pixels / birds.len().max(1);
+    let some = birds.into_iter().map(|bird| {
+        let mut kinds: BTreeMap<[u8; 3], Vec<[u8; 3]>> = BTreeMap::new();
+        for color in bird {
+            let kind = kinds.entry(color.map(|value| value >> 4));
+            kind.or_default().push(color);
+        }
+        let share = |colors: &Vec<_>| (colors.len() as f32).sqrt();
+        let whole = kinds.values().map(share).sum::<f32>().max(1.0);
+        let some = kinds.values().flat_map(|colors| {
+            let count = (each as f32 * share(colors) / whole).round() as usize;
+            (0..count).map(move |k| colors[k * colors.len() / count])
+        });
+        Vec::from_iter(some)
+    });
+    let mut some = Vec::from_iter(some);
+    // The palette also depends on the order of the pixels, and the order of the birds in the list shouldn't matter.
+    some.sort_unstable();
+    let all = some.concat();
+    let rows = (all.len() / WIDTH) as u32;
+    RgbaImage::from_fn(WIDTH as u32, rows, |x, y| {
+        let [r, g, b] = all[y as usize * WIDTH + x as usize];
+        Rgba([r, g, b, 255])
+    })
+}
+
 impl Colors {
+    /// The palette for a few frames, and for the opaque pixels of each bird in them. The birds are small, so most colors would go
+    /// to the background if only the frames counted. This way, the birds count as much as the frames.
+    pub(crate) fn with_birds(mut frames: Vec<RgbaImage>, birds: Vec<Vec<[u8; 3]>>) -> Self {
+        let pixels = frames.iter().map(|frame| frame.pixels().len()).sum();
+        frames.push(some_of(birds, pixels));
+        Self::of(&frames)
+    }
+
     /// Chooses the palette from a few frames, which should show everything that appears.
     pub fn of(frames: &[RgbaImage]) -> Self {
         /// More pixels do not improve the palette.
@@ -98,7 +136,7 @@ impl Colors {
     }
 
     fn numbers(&self, frame: &RgbaImage) -> Vec<u8> {
-        let number = |(x, y, pixel): (u32, u32, &beaker_collage::image::Rgba<u8>)| {
+        let number = |(x, y, pixel): (u32, u32, &Rgba<u8>)| {
             if let Some((_, at)) = self.plain.iter().find(|(color, _)| pixel.0[..3] == *color) {
                 return *at;
             }

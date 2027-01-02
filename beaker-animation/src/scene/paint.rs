@@ -1,8 +1,6 @@
 //! What has to be drawn in a frame, as meshes: birds with their pictures, and soft shapes in plain colors for shadows, ripples
 //! and reflections. A GUI can paint them with a GPU. [`Stickers`] paints them for files.
 
-use std::collections::BTreeMap;
-
 use beaker_collage::bough::Planted;
 use beaker_collage::draw::{Finish, Sticker};
 use beaker_collage::geometry::{Dice, Point, Rect};
@@ -13,7 +11,7 @@ use rayon::prelude::*;
 
 use super::air::Air;
 use super::{Light, Role, Scene, Shown, IN_FRONT};
-use crate::draw::unmultiplied;
+use crate::draw::{opaque, unmultiplied};
 use crate::live::Mesh;
 use crate::rig::{Fix, Rig};
 use crate::skin::{smooth, Skin};
@@ -611,46 +609,15 @@ impl Stickers {
         }
     }
 
-    /// The colors of the birds, for a palette with few colors such as that of a GIF. The birds are small, and without this, most
-    /// colors would go to the background. Each bird has the same number of pixels, and rare colors, such as a green head, have
-    /// more than their share of them.
-    pub fn colors(&self, pixels: usize) -> RgbaImage {
-        const WIDTH: usize = 256;
-        let pictures = self.pictures.iter().flatten().map(|picture| {
-            let opaque = picture.pixels.iter().filter(|pixel| pixel[3] > 250.0);
-            Vec::from_iter(opaque.map(|&[r, g, b, _]| [r, g, b].map(|value| value as u8)))
-        });
+    /// The opaque pixels of each bird, for the [palette](crate::gif::Colors::with_birds) of a GIF.
+    pub(super) fn colors(&self) -> Vec<Vec<[u8; 3]>> {
+        let pictures = self.pictures.iter().flatten();
+        let pictures = pictures.map(|picture| opaque(&picture.pixels));
         let own = self.own.iter().flatten().map(|(cutout, _)| {
             let opaque = cutout.pixels().filter(|pixel| pixel.0[3] > 250);
             Vec::from_iter(opaque.map(|&Rgba([r, g, b, _])| [r, g, b]))
         });
-        let pictures = Vec::from_iter(pictures.chain(own));
-        let each = pixels / pictures.len().max(1);
-        let some = pictures.into_iter().map(|picture| {
-            let mut kinds: BTreeMap<[u8; 3], Vec<[u8; 3]>> = BTreeMap::new();
-            for color in picture {
-                kinds
-                    .entry(color.map(|value| value >> 4))
-                    .or_default()
-                    .push(color);
-            }
-            let share = |colors: &Vec<_>| (colors.len() as f32).sqrt();
-            let whole = kinds.values().map(share).sum::<f32>().max(1.0);
-            let some = kinds.values().flat_map(|colors| {
-                let count = (each as f32 * share(colors) / whole).round() as usize;
-                (0..count).map(move |k| colors[k * colors.len() / count])
-            });
-            Vec::from_iter(some)
-        });
-        let mut some = Vec::from_iter(some);
-        // The palette also depends on the order of the pixels, and the order of the birds in the list shouldn't matter.
-        some.sort_unstable();
-        let all = some.concat();
-        let rows = (all.len() / WIDTH) as u32;
-        RgbaImage::from_fn(WIDTH as u32, rows, |x, y| {
-            let [r, g, b] = all[y as usize * WIDTH + x as usize];
-            Rgba([r, g, b, 255])
-        })
+        pictures.chain(own).collect()
     }
 
     /// Adds the cutouts of the birds that are in the picture of the stage, in the order of [`Scene::own`]. Each is as wide and as
