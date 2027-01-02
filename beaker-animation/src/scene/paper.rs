@@ -11,6 +11,7 @@ use beaker_collage::reason::{Reason, Source};
 use beaker_collage::{foot, Bird, Place};
 use beaker_world::Floor;
 
+use super::able::Able;
 use super::body::{pitch, Body};
 use super::habit::Habit;
 use super::paint::upright;
@@ -122,10 +123,16 @@ impl Scene {
         };
         let keys = Vec::from_iter(homes.iter().map(|home| home.key));
         let keys = distinct(&keys, homes.len());
+        let bodies = birds.iter().zip(skins).map(|(bird, skin)| {
+            let (view, _) = View::of(bird, &skin.rig);
+            let can = Able::of(skin, view, Role::Perch, foot(bird), bird.about.others);
+            (view, can)
+        });
+        let bodies = Vec::from_iter(bodies);
         let actor = |(k, (idle, manner, reasons)): (usize, Does)| {
             let (bird, skin, place) = (&birds[k], &skins[k], &homes[k].place);
             let (base, habit) = (foot(bird), Habit::of(bird));
-            let (view, _) = View::of(bird, &skin.rig);
+            let (view, can) = bodies[k];
             let goes_right = !matches!(view, View::Side { goes_right: false });
             let feet = place.frame().to_canvas(base);
             let size = place.size / height;
@@ -159,6 +166,7 @@ impl Scene {
                 body: Body {
                     size,
                     view,
+                    can,
                     pitch: pitch(skin.rig.axis, goes_right),
                     half,
                     hull: 0.62 * half.x,
@@ -173,13 +181,13 @@ impl Scene {
                 },
                 cannot: Vec::new(),
                 traits: bird.about.names.as_ref().and_then(|names| names.traits),
-                can_go: habit.goes_over_paper(bird, &skin.rig),
+                can_go: habit.goes_over_paper(&can, bird, &skin.rig),
                 is_hidden: false,
                 perch: None,
                 holds_on: holds_on.flatten(),
             }
         };
-        let does = idles(birds, skins, homes, &paper);
+        let does = idles(birds, skins, &bodies, homes, &paper);
         let plant = |planted: &Planted| Plant {
             planted: *planted,
             twigs: 0..0,
@@ -220,7 +228,13 @@ type Does = (Idle, Manner, Vec<Reason>);
 
 /// The same for all birds. Something begins every few seconds in the whole picture, no matter how
 /// many birds there are.
-fn idles(birds: &[Bird], skins: &[Skin], homes: &[Home], paper: &Paper) -> Vec<Does> {
+fn idles(
+    birds: &[Bird],
+    skins: &[Skin],
+    bodies: &[(View, Able)],
+    homes: &[Home],
+    paper: &Paper,
+) -> Vec<Does> {
     let long = paper.long();
     let Lively { often, much, .. } = paper.lively.possible();
     // Flowers and the moon stand still.
@@ -246,13 +260,12 @@ fn idles(birds: &[Bird], skins: &[Skin], homes: &[Home], paper: &Paper) -> Vec<D
             moves.nod *= IN_THE_AIR;
             moves.look *= IN_THE_AIR;
         }
-        let turns = rig.head.is_some();
-        let looks_at_us = rig.head.is_some_and(|head| head.looks_at_us);
+        let (_, body) = bodies[*k];
         let can = Can {
-            look: turns && moves.nod.max(moves.look) > 0.0,
-            looks_at_us,
-            preen: turns && !rig.is_flying && !looks_at_us && moves.nod > 0.0,
-            flick: !rig.is_flying && rig.tail.is_some() && moves.tail > 0.0,
+            look: body.looks && moves.nod.max(moves.look) > 0.0,
+            looks_at_us: body.looks_at_us,
+            preen: body.preens && !rig.is_flying && moves.nod > 0.0,
+            flick: body.flicks && !rig.is_flying && moves.tail > 0.0,
             hop: !rig.is_flying && !rig.is_cut && moves.hop > 0.0,
             beat: (rig.flaps && moves.wings > 0.0).then(|| rig.beats()),
             stays: true,

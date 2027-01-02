@@ -52,6 +52,8 @@ pub struct Pose {
     pub lean: f32,
     /// How far the body turns clockwise around the hips, in degrees. This lowers the front of a bird that looks to the right.
     pub bow: f32,
+    /// How far it bows toward the viewer or away. Everything above its hips gets lower in the picture by this part of its height.
+    pub stoop: f32,
     /// How far the body goes down while the feet stay, in units. If it is negative, the legs are stretched, at most by
     /// [`Skin::stretch`].
     pub crouch: f32,
@@ -91,6 +93,7 @@ impl Pose {
         breath: 0.0,
         lean: 0.0,
         bow: 0.0,
+        stoop: 0.0,
         crouch: 0.0,
         hop: 0.0,
         wings: [0.0; 2],
@@ -111,6 +114,7 @@ impl Pose {
             breath: self.breath * share,
             lean: self.lean * share,
             bow: self.bow * share,
+            stoop: self.stoop * share,
             crouch: self.crouch * share,
             hop: self.hop * share,
             wings: self.wings,
@@ -134,6 +138,7 @@ impl Pose {
             breath: self.breath + other.breath,
             lean: self.lean + other.lean,
             bow: self.bow + other.bow,
+            stoop: self.stoop + other.stoop,
             crouch: self.crouch + other.crouch,
             hop: self.hop + other.hop,
             wings: first.wings,
@@ -160,6 +165,7 @@ impl Pose {
             (self.breath - other.breath) / 0.005,
             (self.lean - other.lean) / 2.0,
             (self.bow - other.bow) / 2.0,
+            (self.stoop - other.stoop) / 0.03,
             (self.crouch - other.crouch) / 0.04,
             (self.hop - other.hop) / 0.06,
             (self.beat - other.beat) / 0.3,
@@ -202,6 +208,8 @@ pub struct Skin {
     /// How many of them belong to each of these parts.
     pub parts: [usize; 3],
     pub(crate) weights: Vec<Weights>,
+    /// The vertices that are on the bird and not beside it.
+    inside: Vec<usize>,
     /// Around this point the body leans.
     ground: Point,
     /// How much of their motion the head, the tail, the wings in a calm and in a strong beat, the ankles in a crouch and the
@@ -282,7 +290,9 @@ impl Skin {
             (0.92 * room).min(LIDS)
         });
         let (weights, hindrance) = weights(bird, &rig, &shape, &rest);
+        let inside = (0..rest.len()).filter(|k| distances[*k] < 0.0);
         let mut skin = Self {
+            inside: inside.collect(),
             parts: [triangles.len(), 0, 0],
             free: [1.0; 6],
             lids: lids.collect(),
@@ -602,6 +612,17 @@ impl Skin {
         best
     }
 
+    /// How far below its feet the lowest part of the bird is in this pose, as a part of its height. What is lower in the photo already,
+    /// such as the tail of a bird on a branch, doesn't count. `feet` is their height in units.
+    pub(crate) fn sinks(&self, pose: &Pose, feet: f32) -> f32 {
+        let range = |points: &[Point]| {
+            let heights = self.inside.iter().map(|k| points[*k].y);
+            heights.fold([f32::MAX, f32::MIN], |[a, b], y| [a.min(y), b.max(y)])
+        };
+        let ([top, bottom], [_, lowest]) = (range(&self.rest), range(&self.bent(pose)));
+        ((lowest - bottom.max(feet)) / (bottom - top).max(f32::MIN_POSITIVE)).max(0.0)
+    }
+
     /// Where the foot of a leg is in this pose, in units. A bird that walks has to be placed so that the foot that carries
     /// it stays where it is.
     pub fn foot(&self, leg: usize, pose: &Pose) -> Option<Point> {
@@ -714,6 +735,14 @@ impl Skin {
         p += across * ((rest - rig.body).dot(across) * pose.breath * weights.chest);
         if pose.bow != 0.0 {
             p = around(p, self.hips(), pose.bow * weights.carried);
+        }
+        if pose.stoop != 0.0 {
+            let from = if rig.legs.is_empty() {
+                self.ground
+            } else {
+                self.hips()
+            };
+            p.y += pose.stoop * (from.y - p.y).max(0.0) * weights.carried;
         }
         p = around(p, self.ground, side * pose.lean * weights.carried);
         p + Point::new(0.0, pose.crouch * weights.carried - pose.hop)

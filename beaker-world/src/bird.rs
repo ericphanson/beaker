@@ -20,7 +20,8 @@ pub struct Bird {
     pub half: f32,
     /// How high it is above its feet when it isn't turned, in units.
     pub high: f32,
-    /// How far its bill is in front of its feet when it picks something up, in units.
+    /// How far its bill is in front of its feet when it picks something up, in units. It is negative if the bill is behind them, as
+    /// for some birds that are seen from the front.
     pub reach: f32,
     pub travel: Travel,
     pub mind: Mind,

@@ -13,6 +13,7 @@ Three rules decided most of what follows:
 | File in `beaker-animation/src/scene/` | Task |
 |---|---|
 | `habit.rs` | `Role::of` decides what a bird does (fly, swim, wade, walk or perch), and `View::of` from which side the photo shows it. Both return their reasons |
+| `able.rs` | `Able::of` decides what the body of a bird can do and how, for example whether it can go to a side, and how it picks something up. The planner, collages and the [world](world.md) all ask here, and only decide what suits the moment |
 | `stage.rs` | `Stage` describes where the water, the ground and the sky are in a picture, and `Stage::choose` finds the one that suits the birds |
 | `plan.rs` | `Scene::new` leaves out bad birds, sets their sizes, and finds a route for each bird |
 | `plan/real.rs` | How large birds are in front of a photo whose scale is known |
@@ -125,6 +126,10 @@ We tried to let birds that are seen from directly below turn freely, like a pict
 The water line isn't the lower edge of the cutout, because photos show swimmers from a little above, and their lower edge is the side that is nearer to the camera. With the joints, the line is within 0.02 to 0.03 units of the one that we drew by hand, at the median.
 
 **On the ground.** A walking bird takes a few steps, pauses, looks or pecks, goes on, and comes back by the same way. The ground moves below it by exactly the length of its steps, so its feet don't slide. Plovers and other runners run a little and stop, and sparrows hop. A bird whose legs can't be separated in the picture takes small hops instead of steps, and one that is known to walk badly, such as a loon, stays where it is. Each bird has a soft shadow at its feet.
+
+**Picking something up.** A bird bends down around its hips until its bill is on the ground. Many photos don't allow that. If a bird looks toward the camera, its bill is above its feet, and its breast is in the ground before its bill. So beaker measures how deep the lowest part of the bird would be below its feet (`Skin::sinks`). The bird bows toward the viewer instead if that is more than 20% of its height, or more than 10% while its bill is still in the air: everything above its hips gets lower in the picture (`Pose::stoop`). Birds from the front also do so whenever their bill can't get to the ground. We also tried to move only the head, but it went down behind the breast, and the shoulders stayed up beside it. The view alone can't decide this. Some birds that count as seen from the front have their bill on one side and can bend down, and a dove that fell over counts as seen from the side.
+
+We chose the 20% on half of our free photos, where the dove sinks in by 38% and the other birds on land by at most 20%. On the other half, 69 birds from the side bend as before. By eye, 28 of the 40 others look better than before, 2 look worse, and the rest neither. One of the two is a stork, whose bill is longer than the detector thinks. We added the 10% later, because the detector sometimes finds only one leg of the dove and sometimes both, and with both it sinks in by only 14%. This changed two more birds, which had also fallen over.
 
 If the feet are hidden in the photo, for example by grass, a bird on bare sand would float. In the dunes, it stands behind the grass on the ridge, so beaker prefers this picture for such birds. In other pictures they are left out, unless the scene would otherwise be empty. At first, they stood in front of all others, and the lower edge of the picture hid their feet, but that looked like a mistake.
 

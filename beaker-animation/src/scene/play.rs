@@ -250,15 +250,13 @@ impl Scene {
 
     /// What the world has to know about a bird.
     fn bird(&self, actor: &Actor, skin: &Skin) -> beaker_world::Bird {
-        /// A bird whose bill is farther behind than this, in units, sleeps or looks back, so it can't eat.
-        const BEHIND: f32 = -0.2;
         let body = &actor.body;
         let side = if body.looks_right() { 1.0 } else { -1.0 };
-        let bill = skin.bill(&body.eats(skin));
+        let bill = body.can.picks.and_then(|picks| skin.bill(&picks.down));
         let reach = bill.map_or(body.half.x, |bill| (bill.x - body.base.x) * side);
         let travel = match actor.role {
             Role::Fly => Travel::Flies,
-            _ if !actor.can_go || reach < BEHIND => Travel::Stays,
+            _ if !actor.can_go || body.can.picks.is_none() => Travel::Stays,
             Role::Swim => Travel::Swims { speed: SWIMS },
             _ => {
                 let stands = body.stand(skin);
@@ -282,7 +280,7 @@ impl Scene {
             near: near / usual,
             half: body.half.x,
             high: body.base.y + body.half.y,
-            reach: reach.max(0.0),
+            reach,
             travel,
             mind: Mind::Food,
             home: at,

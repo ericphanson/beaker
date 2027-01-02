@@ -92,6 +92,17 @@ impl Wave {
     }
 }
 
+/// How the body of a bird picks something up.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Picks {
+    /// The pose in which it eats.
+    pub down: Pose,
+    /// Which part of the way it comes up between two picks.
+    pub rises: f32,
+    /// If it only picks at the ground now and then, it goes less far down.
+    pub pecks: Pose,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Manner {
     /// How much of each motion it shows.
@@ -178,6 +189,27 @@ impl Manner {
         pose
     }
 
+    /// What a bird that picks something up in this way adds to its pose.
+    pub fn picks(&self, picks: &Picks, begun: &[Begun]) -> Pose {
+        if self.is_cut {
+            return Pose::STILL;
+        }
+        let poses = begun.iter().map(|one| match one.gesture {
+            Gesture::Eat(times) => {
+                let up = libm::sinf(one.since / one.long * times * std::f32::consts::PI);
+                let down = share(one) * (1.0 - picks.rises * up * up);
+                picks.down.times(down)
+            }
+            Gesture::Peck(times) => {
+                let part = (one.since / one.long * times).fract();
+                let down = soft(part / 0.4) * (1.0 - soft((part - 0.55) / 0.45));
+                picks.pecks.times(down * self.moves.nod)
+            }
+            _ => Pose::STILL,
+        });
+        poses.fold(Pose::STILL, |sum, pose| sum.plus(&pose))
+    }
+
     fn add(&self, begun: &Begun, pose: &mut Pose) {
         let moves = &self.moves;
         let (since, share) = (begun.since, share(begun));
@@ -204,14 +236,8 @@ impl Manner {
                 pose.turn += 7.0 * share;
                 pose.reach -= 0.025 * share;
             }
-            Gesture::Peck(times) => {
-                let part = (since / begun.long * times).fract();
-                let down = soft(part / 0.4) * (1.0 - soft((part - 0.55) / 0.45));
-                pose.nod += 16.0 * down * moves.nod;
-                pose.lean += 13.0 * down * moves.nod;
-            }
-            // How far it has to bend depends on its body.
-            Gesture::Eat(_) => {}
+            // How it does that depends on its body, see `picks`.
+            Gesture::Peck(_) | Gesture::Eat(_) => {}
             Gesture::Flick => pose.tail += 7.0 * flick(since / FLICK) * moves.tail,
             Gesture::Hop => hop(pose, since / HOP, moves.hop),
             Gesture::HopAside => hop(pose, since / HOP, ASIDE),
@@ -243,16 +269,6 @@ impl Manner {
             Gesture::Blink => {}
         }
     }
-}
-
-/// How far down a bird is that eats, from 0 to 1. Between two picks, it comes up a little.
-pub(crate) fn bends(begun: &Begun) -> f32 {
-    const LESS: f32 = 0.16;
-    let Gesture::Eat(times) = begun.gesture else {
-        return 0.0;
-    };
-    let up = libm::sinf(begun.since / begun.long * times * std::f32::consts::PI);
-    share(begun) * (1.0 - LESS * up * up)
 }
 
 fn flick(part: f32) -> f32 {

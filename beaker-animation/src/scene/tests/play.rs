@@ -4,7 +4,9 @@ use beaker_collage::traits::Offer;
 use beaker_world::kit::{self, FEEDER, GARDEN};
 use beaker_world::{Input, STEPS};
 
+use super::super::able::Able;
 use super::*;
+use crate::state::{Begun, Gesture};
 
 /// Birds on a sheet of paper in some rows, turned a little. Every other photo is mirrored.
 fn on_paper(birds: &[Bird], skins: &[Skin], seed: u64) -> Scene {
@@ -105,6 +107,79 @@ fn visitors_come_eat_and_leave_in_every_scene() {
         eaten += birds.iter().map(|actor| actor.eaten).sum::<u32>();
     }
     assert!(eaten > 20, "{eaten}");
+}
+
+/// Birds stand on the ground, whatever they do there, and from wherever the photo shows them.
+#[test]
+fn no_bird_goes_into_the_ground() {
+    /// Of its height.
+    const DEEP: f32 = 0.22;
+    let (birds, mut skins) = birds(&[OnGround; 12]);
+    // Their heads are between where the picture shows them and above their feet, as if they looked more and more toward us.
+    for (k, skin) in skins.iter_mut().enumerate() {
+        let (body, toward) = (skin.rig.body, k as f32 / 11.0);
+        let head = skin.rig.head.as_mut().unwrap();
+        head.middle.x += toward * (body.x - head.middle.x);
+        head.facing += toward * (90.0 - head.facing);
+    }
+    let gestures = [
+        Gesture::Look {
+            nod: 12.0,
+            turn: 16.0,
+            reach: 0.03,
+        },
+        Gesture::Glance {
+            nod: -9.0,
+            turn: 10.0,
+        },
+        Gesture::Preen,
+        Gesture::Peck(3.0),
+        Gesture::Eat(3.0),
+        Gesture::Flick,
+        Gesture::Hop,
+        Gesture::HopAside,
+        Gesture::Lean(5.0),
+        Gesture::Blink,
+    ];
+    let scene = Scene::new(&birds, &skins, &choice(1, Plot::Rest));
+    assert!(!scene.actors.is_empty());
+    for actor in &scene.actors {
+        let skin = &skins[actor.bird];
+        for view in [
+            View::Front,
+            View::Side { goes_right: true },
+            View::Side { goes_right: false },
+        ] {
+            let can = Able::of(skin, view, Role::Walk, actor.body.base, 0);
+            let body = Body {
+                view,
+                can,
+                ..actor.body.clone()
+            };
+            for (gesture, part) in gestures
+                .iter()
+                .flat_map(|one| (0..30).map(move |k| (one, k)))
+            {
+                let begun = Begun {
+                    gesture: *gesture,
+                    since: part as f32 / 10.0,
+                    long: 3.0,
+                    ease: [0.4; 2],
+                };
+                let state = State {
+                    begun: vec![begun],
+                    ..State::new(Point::new(0.5, 0.5), 1.0)
+                };
+                let shown = body.show(actor.bird, &state, &scene.camera(), skin);
+                let deep = skin.sinks(&shown.pose, body.base.y);
+                assert!(
+                    deep < DEEP,
+                    "{} {view:?} {gesture:?}: {deep} of its height",
+                    actor.bird
+                );
+            }
+        }
+    }
 }
 
 /// The world moves the places of birds, and their bodies put the feet on the ground.

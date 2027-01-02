@@ -21,6 +21,7 @@ use beaker_collage::traits::{Flight, Gait, Traits};
 use beaker_collage::{Bird, Flaw, Perch, Scenery};
 use beaker_world::{Area, Floor, Surface};
 
+use super::able::Able;
 use super::body::{pitch, Body, Flight as InFlight};
 use super::explain::shared;
 use super::habit::{has_open_wings, Habit, Role, View, ON_GROUND, STANDS, UNCLEAR};
@@ -1091,8 +1092,7 @@ impl Player<'_> {
     /// itself.
     fn ways(&self, plot: Plot) -> (Vec<Way>, Option<Reason>) {
         let is_side = self.view != View::Front;
-        // The legs of birds that overlap don't move.
-        let walks = is_side && self.habit.others == 0;
+        let walks = self.can().goes;
         let can_walk = walks && self.habit.gait() != Gait::Barely;
         let mut ways = match self.role {
             Role::Fly => {
@@ -1137,6 +1137,11 @@ impl Player<'_> {
             _ => None,
         };
         (ways, why)
+    }
+
+    fn can(&self) -> Able {
+        let (view, role, others) = (self.view, self.role, self.habit.others);
+        Able::of(self.skin, view, role, self.base(), others)
     }
 
     /// Whether its bill points to where its tail is, because it looks over its back or sleeps.
@@ -1379,6 +1384,7 @@ impl Planner {
             body: Body {
                 size: player.size,
                 view: player.view,
+                can: player.can(),
                 pitch: pitch(player.skin.rig.axis, player.looks_right()),
                 half: player.half(),
                 hull: 0.62 * player.half().x,
@@ -1536,9 +1542,7 @@ impl Planner {
             let Some(player) = player.filter(|player| player.role != Role::Fly) else {
                 continue;
             };
-            let rig = &player.skin.rig;
-            let is_side = matches!(player.view, View::Side { .. });
-            let looks_at_us = rig.head.is_some_and(|head| head.looks_at_us);
+            let body = actor.body.can;
             let mut busy = match &actor.script.route {
                 Route::Ground(ground) => ground.busy(long),
                 Route::Paddle(paddle) => paddle.busy(long),
@@ -1557,11 +1561,11 @@ impl Planner {
             let is_in_front = actor.perch.and_then(|perch| self.plant_of(perch));
             let hops = hops && is_in_front.is_none();
             let can = Can {
-                look: rig.head.is_some(),
-                looks_at_us,
-                preen: is_side && rig.head.is_some() && !looks_at_us && actor.way != Way::Swim,
-                peck: is_side && is_alone && !player.hides_feet() && player.role == Role::Walk,
-                flick: rig.tail.is_some(),
+                look: body.looks,
+                looks_at_us: body.looks_at_us,
+                preen: body.preens && actor.way != Way::Swim,
+                peck: body.picks.is_some() && !player.hides_feet() && player.role == Role::Walk,
+                flick: body.flicks,
                 sidle: hops && much > 0.0 && is_alone && !player.hides_feet() && busy.is_empty(),
                 ..Can::default()
             };

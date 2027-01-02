@@ -8,6 +8,7 @@ use beaker_collage::reason::{Reason, Source};
 use beaker_collage::traits::{together, Flight, Gait, Life, Traits};
 use beaker_collage::{Bird, Names};
 
+use super::able::Able;
 use crate::rig::Rig;
 
 /// What birds do that don't walk.
@@ -67,10 +68,9 @@ impl Habit {
     }
 
     /// Whether a bird in a collage can leave its place on its feet. People have to see them, or it would slide.
-    pub fn goes_over_paper(&self, bird: &Bird, rig: &Rig) -> bool {
-        let is_side = View::of(bird, rig).0 != View::Front;
-        let is_whole = !bird.is_decoration && !rig.is_cut && !rig.is_flying && self.others == 0;
-        let has_feet = is_side && is_whole && legs(bird, rig).is_some();
+    pub fn goes_over_paper(&self, can: &Able, bird: &Bird, rig: &Rig) -> bool {
+        let is_whole = !bird.is_decoration && !rig.is_cut && !rig.is_flying;
+        let has_feet = can.goes && is_whole && legs(bird, rig).is_some();
         has_feet
             && self.gait() != Gait::Barely
             && !matches!(Role::of(bird, rig).0, Role::Fly | Role::Swim)
