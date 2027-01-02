@@ -1,7 +1,7 @@
 //! Plants in the wind. Each part of a plant is a bone that turns around the end of the one from which it grows, and these turns add
 //! up from the trunk to the tips. A bone is a damped spring that the wind pushes: a leaf overshoots when a gust ends and swings
 //! back, and wood answers later. The mesh over the picture follows the bones that are near it, so nothing tears.
-//! `docs/scenes.md` says where the numbers come from.
+//! `docs/development/scenes.md` says where the numbers come from.
 
 use beaker_collage::bough::{Limb, Planted};
 use beaker_collage::geometry::{Dice, Point};

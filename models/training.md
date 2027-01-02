@@ -11,7 +11,7 @@
 | [Cutouts](cutout/training/decisions.md) | HGNetV2 b0 | 30,000 | $2.50 |
 | [Quality](quality/training/decisions.md) | HGNetV2 b0 | 121,000 | $0.65 |
 
-The detector also has an addition that finds the [joints](detector/training/joints/README.md) of a bird. It was trained on 869 labeled birds and 1,000 that a larger model had marked, for about $1.50 for rented GPUs. Another one finds the [water, the ground and the sky](detector/training/stages/README.md) in a photo that becomes the background of a [scene](../docs/scenes.md). It was trained on 12,000 photos with labels for each pixel, on a server without a GPU.
+The detector also has an addition that finds the [joints](detector/training/joints/README.md) of a bird. It was trained on 869 labeled birds and 1,000 that a larger model had marked, for about $1.50 for rented GPUs. Another one finds the [water, the ground and the sky](detector/training/stages/README.md) in a photo that becomes the background of a [scene](../docs/development/scenes.md). It was trained on 12,000 photos with labels for each pixel, on a server without a GPU.
 
 [Smaller files](smaller-files/README.md) explains how we later reduced the downloads of all four models by a quarter, without training them again.
 

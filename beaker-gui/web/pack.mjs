@@ -12,7 +12,7 @@ await Promise.all(process.argv.slice(2).map(async file => {
   const small = await promisify(zstdCompress)(await readFile(file), { params });
   const size = `${basename(file)}: ${small.length.toLocaleString('en')} bytes when compressed`;
   console.log(size);
-  // On a slow connection, nobody can do anything before the page has its program. See docs/web-speed.md.
+  // On a slow connection, nobody can do anything before the page has its program. See evaluation/web/SPEED.md.
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary && basename(file) === 'beaker-gui_bg.wasm') await appendFile(summary, `${size}\n`);
   await writeFile(`${file}.zst`, small);

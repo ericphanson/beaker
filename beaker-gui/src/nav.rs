@@ -1,6 +1,6 @@
 //! Where one is: a place, how far one went into it, and what is open over it. The address in a browser says the same,
-//! so that the back button, the back gesture and a reload work. `docs/window.md` has the grammar and the rules for the
-//! history.
+//! so that the back button, the back gesture and a reload work. `docs/development/gui.md` has the grammar and the rules
+//! for the history.
 
 use crate::collection::{Collection, Item, Query, Within};
 use crate::view::collages::library::{Shelf, What};

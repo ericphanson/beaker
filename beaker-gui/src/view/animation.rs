@@ -1,6 +1,6 @@
 //! The animation: the same collage as in `collages`, whose birds move. It shares all of its state, so what is changed there
 //! shows here, and the other way round. The studio finds the joints, bends the birds ahead of time and makes the GIF, and this
-//! module draws them. `docs/animation.md` explains how.
+//! module draws them. `docs/development/animation.md` explains how.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};

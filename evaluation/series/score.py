@@ -78,7 +78,7 @@ def read_lines(path):
     with open(path) as lines:
         rows = [json.loads(line) for line in lines]
     for row in rows:
-        if "series" in row:  # the program before docs/json.md
+        if "series" in row:  # the program before docs/guide/json.md
             row["cull"] = {k: row.pop(k) for k in ("series", "rank", "of", "keep")}
             judged = row.pop("sharpness", None)
             row["birds"] = [{"sharpness": judged}] if judged else []

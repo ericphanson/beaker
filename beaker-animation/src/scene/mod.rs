@@ -1,8 +1,8 @@
 //! Birds that move through a scene: some circle in the sky or fly by, others swim in a pod, walk around or sit on a wire.
 //!
 //! [`Scene::new`] gives each bird a [`Role`] that suits what it does in its photo, chooses a [`Stage`], and plans a route for
-//! each bird. [`Scene::at`] says where all birds are at a moment, and [`paint::Stickers`] draws them. `docs/scenes.md`
-//! explains the choices.
+//! each bird. [`Scene::at`] says where all birds are at a moment, and [`paint::Stickers`] draws them.
+//! `docs/development/scenes.md` explains the choices.
 
 pub mod air;
 mod brief;

@@ -2573,7 +2573,7 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
         fields_of(&line, "", &mut printed);
     }
 
-    let page = fs::read_to_string("../docs/json.md").unwrap();
+    let page = fs::read_to_string("../docs/guide/json.md").unwrap();
     // The names in the first column, and what is said about them.
     let rows = page
         .lines()
@@ -2592,7 +2592,7 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
     };
     for field in &printed {
         let is_known = documented.iter().any(|row| is_about(row, field));
-        assert!(is_known, "docs/json.md does not say what {field} is");
+        assert!(is_known, "docs/guide/json.md does not say what {field} is");
     }
     for row in &documented {
         let is_printed = printed.iter().any(|field| field.starts_with(&row.0));
@@ -2600,12 +2600,12 @@ fn the_documentation_lists_exactly_the_fields_that_are_printed() {
     }
 }
 
-/// docs/reference.md has the same layouts, values and defaults for each setting as the help.
+/// docs/guide/reference.md has the same layouts, values and defaults for each setting as the help.
 #[test]
 fn every_setting_of_a_collage_is_documented() {
     let folder = Folder::new();
     let help = String::from_utf8(folder.beaker(&["collage", "--help"]).stdout).unwrap();
-    let page = fs::read_to_string("../docs/reference.md")
+    let page = fs::read_to_string("../docs/guide/reference.md")
         .unwrap()
         .replace('`', "");
     let (_, settings) = help.split_once("--adjust").unwrap();
@@ -2617,7 +2617,7 @@ fn every_setting_of_a_collage_is_documented() {
         let (layouts, rest) = rest.split_once("): ").unwrap();
         let mut rows = page.lines().map(|row| Vec::from_iter(row.split(" | ")));
         let row = rows.find(|row| row[0] == format!("| {name}"));
-        let row = row.unwrap_or_else(|| panic!("docs/reference.md does not have {name}"));
+        let row = row.unwrap_or_else(|| panic!("docs/guide/reference.md does not have {name}"));
         assert_eq!(row[1], layouts, "{name}");
         let (values, usual) = match rest.split_once(" [default: ") {
             Some((values, usual)) => (values, usual.trim_end_matches(']')),

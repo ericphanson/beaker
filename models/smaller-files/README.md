@@ -32,7 +32,7 @@ The new files had to meet these conditions, which we set before we tested:
 
 1. The answers are at least as close to those of the 32-bit model as the answers of the file before.
 2. No result on the validation photos gets worse by an amount that the interval separates from zero, compared to the file before.
-3. ONNX Runtime unpacks the weights to 32 bits when it opens the file, with operators that our [build for browsers](../../docs/web.md#our-own-build-of-onnx-runtime) contains, so the speed and memory stay the same.
+3. ONNX Runtime unpacks the weights to 32 bits when it opens the file, with operators that our [build for browsers](../../docs/development/web.md#our-own-build-of-onnx-runtime) contains, so the speed and memory stay the same.
 
 Some of the files that we chose [don't meet the first two conditions everywhere](#conditions-that-we-didnt-meet).
 

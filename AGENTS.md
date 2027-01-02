@@ -1,6 +1,6 @@
 # Working on beaker
 
-[docs/architecture.md](docs/architecture.md) describes the structure of the code and its design principles. Read [docs/writing.md](docs/writing.md) before you write documentation, help texts, messages, reports or comments. [docs/retrospectives](docs/retrospectives/README.md) explains why some of the rules on this page exist.
+[docs/development/architecture.md](docs/development/architecture.md) describes the structure of the code and its design principles. Read [docs/development/writing.md](docs/development/writing.md) before you write documentation, help texts, messages, reports or comments. [docs/development/retrospectives](docs/development/retrospectives/README.md) explains why some of the rules on this page exist.
 
 ## What beaker should be
 
@@ -78,7 +78,7 @@ cargo run --profile fast --bin beaker -- boxes example.jpg
 - Unit tests are in the module that they test. They don't use the network or any models.
 - The tests in `beaker-cli/tests/cli.rs` run the actual binary with the actual models in a temporary directory. They set environment variables only for that process, because other tests run at the same time.
 - Other tests that need a downloaded model are marked with `#[ignore]`. `just test` and `just gui-test` run them anyway.
-- One test compares the fields listed in `docs/json.md` with the JSON output of all commands, so update that file if you change a field.
+- One test compares the fields listed in `docs/guide/json.md` with the JSON output of all commands, so update that file if you change a field.
 
 ## Files that should not be committed
 

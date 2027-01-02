@@ -744,7 +744,8 @@ pub struct Said<T> {
 #[command(mut_arg("photos", |photos| photos.required(false).required_unless_present("plan")))]
 pub struct Animate {
     /// Save the animation here. A .gif can be used everywhere; `-` writes one to standard output. A .js is a script that draws the
-    /// animation on a website, which is smaller, smoother and sharper, and an .html is a page with it. See docs/website.md
+    /// animation on a website, which is smaller, smoother and sharper, and an .html is a page with it. See
+    /// docs/guide/website.md
     #[arg(
         short,
         long,
@@ -838,7 +839,7 @@ pub struct Animate {
     pub decorations: Option<Decorations>,
 
     /// A JSON file that describes where the water, the ground and the sky are in your own photo, if beaker does not find them.
-    /// docs/json.md explains its fields
+    /// docs/guide/json.md explains its fields
     #[arg(long, value_name = "FILE", conflicts_with = "layout")]
     pub stage: Option<PathBuf>,
 
@@ -849,7 +850,8 @@ pub struct Animate {
     pub light: Option<f32>,
 
     /// A plan: a JSON file that says the same as these options, and which birds are in the scene. An option that is typed has
-    /// priority over it, and PHOTOS are only needed if it names none. Use - to read it from stdin. docs/json.md explains its fields
+    /// priority over it, and PHOTOS are only needed if it names none. Use - to read it from stdin. docs/guide/json.md explains
+    /// its fields
     #[arg(long, value_name = "FILE", conflicts_with = "layout")]
     pub plan: Option<PathBuf>,
 
@@ -894,7 +896,7 @@ pub struct Models {
 
 #[derive(Args, Debug, Clone)]
 pub struct Pictures {
-    /// Print one line of JSON for each picture. docs/json.md explains the fields
+    /// Print one line of JSON for each picture. docs/guide/json.md explains the fields
     #[arg(long)]
     pub json: bool,
 }

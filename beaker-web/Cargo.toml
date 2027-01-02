@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# Run rayon on web workers. The page has to be cross-origin isolated: see docs/web.md.
+# Run rayon on web workers. The page has to be cross-origin isolated: see docs/development/web.md.
 threads = ["dep:wasm-bindgen-rayon"]
 
 [dependencies]

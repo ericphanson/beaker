@@ -224,7 +224,7 @@ def opacity_model(opacity: np.ndarray, path: Path):
 
 
 def results_of(command: list, env: dict[str, str]) -> Iterator[dict]:
-    """The JSON objects that beaker prints, those of a beaker before docs/json.md in the form of now."""
+    """The JSON objects that beaker prints, those of a beaker before docs/guide/json.md in the form of now."""
     count = 0
     with subprocess.Popen(
         list(map(str, command)), stdout=subprocess.PIPE, env=env, text=True

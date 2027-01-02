@@ -1,7 +1,7 @@
 //! What is on the screen. Each view is a module. A view reads the collection through `Cx`, keeps only what concerns
 //! its own looks, such as where it is scrolled to, and changes nothing itself: it adds an `Action`, and `App::apply`
 //! carries it out. A view draws only its main area. It returns its title, its buttons and its drawer, and `frame.rs`
-//! puts them where they belong on a phone or a computer. See docs/window.md for how to add a view.
+//! puts them where they belong on a phone or a computer. See docs/development/gui.md for how to add a view.
 
 pub mod all_series;
 pub mod collages;

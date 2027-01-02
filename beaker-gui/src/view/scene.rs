@@ -1,6 +1,6 @@
 //! Birds that move through a scene, on the page of the animation. The studio works out every frame ahead of time
 //! (`crate::collage::studio::scene`), and this module draws them. Between two frames, everything moves evenly, so that it is as
-//! smooth as the screen. `docs/scenes.md` explains the scenes.
+//! smooth as the screen. `docs/development/scenes.md` explains the scenes.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;

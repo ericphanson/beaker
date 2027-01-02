@@ -1,6 +1,6 @@
 # Beaker's models in a browser: scripts
 
-These scripts prepare the models for a web page and make the measurements in [docs/web.md](../../../docs/web.md).
+These scripts prepare the models for a web page and make the measurements in [docs/development/web.md](../../../docs/development/web.md).
 
 `setup.sh` prepares a work directory with the models, ONNX Runtime Web and the browsers, on an Ubuntu machine that you can throw away. Run
 everything else inside that directory, on a machine that does nothing else while you measure time:

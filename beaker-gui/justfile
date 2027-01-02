@@ -217,7 +217,7 @@ web-waits *options:
 web-visit *options:
     node evaluation/web/visit.mjs target/site {{ options }}
 
-# Measure how fast the website in target/site is, and add the result to the history in docs/web-speed.md (example: just web-speed 0.9.0)
+# Measure how fast the website in target/site is, and add it to the history in evaluation/web/SPEED.md (example: just web-speed 0.9.0)
 web-speed version *options:
     python3 scripts/pages.py models target/site
     node evaluation/web/speed.mjs {{ quote(version) }} {{ options }}

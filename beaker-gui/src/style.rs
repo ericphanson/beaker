@@ -1,6 +1,6 @@
 //! Colors, type and spacing. All grays are neutral, so that they do not tint the photos. There are two colors: blue for
 //! what the owner does, and red for what is rejected or failed. Two sets of the same few values follow the appearance of
-//! the system. [window.md](../../docs/window.md) says when to use which.
+//! the system. [gui.md](../../docs/development/gui.md) says when to use which.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

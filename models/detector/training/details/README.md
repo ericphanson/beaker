@@ -9,7 +9,7 @@
 
 We answered these questions by hand first, and compared scenes with and without the answers. The joints and the cutouts already contain most of what the scenes use.
 
-[scenes.md](../../../../docs/scenes.md) describes how scenes work without it.
+[scenes.md](../../../../docs/development/scenes.md) describes how scenes work without it.
 
 ## What the answers change in a scene
 

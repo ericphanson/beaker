@@ -1,5 +1,6 @@
 //! What a person can choose about a collage. This is plain data without egui or threads. A `Recipe` with some birds
-//! becomes a `Plan`, from which `studio` makes the picture. docs/window.md describes the whole maker.
+//! becomes a `Plan`, from which `studio` makes the picture. docs/development/collage.md
+//! describes the whole maker.
 
 pub mod animation;
 pub mod cutouts;

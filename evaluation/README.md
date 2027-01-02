@@ -13,7 +13,7 @@ comparison with simpler alternatives.
 | `collage/` | which birds a collage leaves out because they are cut off, hidden, blurred or too small, which of several birds of a species it shows, and where a bird without a visible eye or bill looks | [results](collage/RESULTS.md) |
 | `outline/` | whether the outlines of birds help to tell poses apart, measure blur or find birds that are cut off | [results](outline/RESULTS.md) |
 | `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
-| `web/` | whether beaker gives the same results in a browser as natively, and how long it takes | [report](../docs/web.md), [speed of the website](../docs/web-speed.md) |
+| `web/` | whether beaker gives the same results in a browser as natively, and how long it takes | [report](../docs/development/web.md), [speed of the website](web/SPEED.md) |
 
 The evaluations of a model, and of the rules around it, are in the directory of this model in [`models/`](../models/README.md):
 

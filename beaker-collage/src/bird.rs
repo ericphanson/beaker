@@ -57,7 +57,7 @@ const LEVEL: f32 = 10.0;
 /// Smaller specks than the rest of this fraction do not count as pieces.
 pub(crate) const IN_ONE_PIECE: f32 = 0.98;
 /// A piece is loose if it is smaller than this fraction of the largest one, and this far away from it. Distances are in
-/// square roots of the area of the largest piece. `docs/animation.md` has measurements.
+/// square roots of the area of the largest piece. `docs/development/animation.md` has measurements.
 const LOOSE: f32 = 0.15;
 const LOOSE_GAP: f32 = 0.1;
 /// The same for the distance to a joint. A twig can separate the bill, the end of the tail or a foot from the rest.

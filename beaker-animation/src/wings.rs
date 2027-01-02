@@ -24,7 +24,7 @@ const MIDDLE: f32 = 8.0;
 const INNER_SHARE: f32 = 0.85;
 
 /// How far wings can go before they look broken. The limits were chosen with the answers of people and models who judged
-/// frames of birds from the training photos (`docs/animation.md`).
+/// frames of birds from the training photos (`docs/development/animation.md`).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
     /// How far a wing goes up or down from the middle of its beat, in degrees.

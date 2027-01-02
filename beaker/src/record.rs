@@ -1,5 +1,5 @@
 //! The JSON record of a photo. Every command prints one record per line with `--json`, and accepts records as input in
-//! place of photos. The fields are described in `docs/json.md`.
+//! place of photos. The fields are described in `docs/guide/json.md`.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;

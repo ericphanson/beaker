@@ -184,7 +184,8 @@ impl Habit {
 
 /// Whether a bird holds a wing open. Then the detector sees its shoulder, which the feathers hide otherwise.
 pub(super) fn has_open_wings(bird: &Bird) -> bool {
-    /// Less than what makes the detector certain (0), because it is often too careful. `docs/scenes.md` has measurements.
+    /// Less than what makes the detector certain (0), because it is often too careful.
+    /// `docs/development/scenes.md` has measurements.
     const OPEN: f32 = -1.0;
     let wings = bird.about.joints.map(|joints| joints.wings);
     wings.is_some_and(|wings| wings.iter().any(|[shoulder, ..]| shoulder.seen > OPEN))

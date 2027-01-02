@@ -1,5 +1,5 @@
 // Measures how fast the website is for somebody with a slow phone, and keeps a history of it. speed.jsonl gets a line for
-// each run. docs/web-speed.md has tables of the medians, and explains what they mean. Needs Linux with at least 3 cores.
+// each run. SPEED.md has tables of the medians, and explains what they mean. Needs Linux with at least 3 cores.
 //
 //   node speed.mjs NAME [--site SITE] [--commit COMMIT] [--runs 3]
 //   node speed.mjs            # only writes the tables again
@@ -14,7 +14,7 @@ import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const HISTORY = join(import.meta.dirname, 'speed.jsonl'), PAGE = join(import.meta.dirname, '../../docs/web-speed.md');
+const HISTORY = join(import.meta.dirname, 'speed.jsonl'), PAGE = join(import.meta.dirname, 'SPEED.md');
 const LINES = ['poor', '4g'];
 
 // `waits` has three numbers for each step of a visit: its seconds, the longest time in them in which nothing on the screen

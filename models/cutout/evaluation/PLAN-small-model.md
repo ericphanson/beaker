@@ -84,7 +84,7 @@ The files have these SHA-256 sums:
 - `birefnet-lite-768-8-bit.onnx`: `ef6e3428b0bfba40b3b1fa02ba041df02a6934669c951cd086d02042e7226a36`
 
 Two properties are measured without the photos: the size of the file, and the time per bird in a browser on the machine of
-[docs/web.md](../../../docs/web.md), with one thread and with four. The aim is at most 6 MB, 0.5 s with one thread and 0.2 s with four,
+[docs/development/web.md](../../../docs/development/web.md), with one thread and with four. The aim is at most 6 MB, 0.5 s with one thread and 0.2 s with four,
 and at most 250 MB of memory.
 
 We also report, without a criterion: failures only where the detector found all birds, since most of the others are the detector's;

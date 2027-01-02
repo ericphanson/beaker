@@ -76,4 +76,4 @@ The GUI needs OpenGL. On Linux, the file dialogs need a desktop portal or `zenit
 
 ## Development
 
-See [docs/window.md](../docs/window.md) for how the GUI is built. Run `just gui-ci` to check the format and run clippy, the build and the tests. Two tests need the bird detector, but none of them needs a screen.
+See [docs/development/gui.md](../docs/development/gui.md) for how the GUI is built. Run `just gui-ci` to check the format and run clippy, the build and the tests. Two tests need the bird detector, but none of them needs a screen.

@@ -188,7 +188,7 @@ def ask_cull(beaker: Path, folder: Path, part: str, to: Path):
             for line in answer.stdout.splitlines():
                 row = json.loads(line)
                 pair, path = names[row["photo"]]
-                place = row.get("cull", row)  # as it was before docs/json.md
+                place = row.get("cull", row)  # as it was before docs/guide/json.md
                 rows[pair]["photos"][path] = {
                     key: place.get(key) for key in ("rank", "of", "keep")
                 }

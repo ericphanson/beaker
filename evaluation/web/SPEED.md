@@ -1,7 +1,7 @@
 # How fast the website is
 
 The website should be quick to open and easy to use on a slow connection and an old phone. This page defines what we measure,
-explains how, and has the results for each version. [web.md](web.md#fast-on-slow-connections) describes what made the website faster,
+explains how, and has the results for each version. [web.md](../../docs/development/web.md#fast-on-slow-connections) describes what made the website faster,
 and what is left to do.
 
 ## What we measure
@@ -98,7 +98,7 @@ just web-speed 0.9.0    # what the tables call this version
 ```
 
 It makes three visits on each of two simulated connections, which takes about 15 minutes. It adds the raw values of every run to
-[speed.jsonl](../evaluation/web/speed.jsonl), writes the medians into the tables above, and prints how the values differ from those of
+[speed.jsonl](speed.jsonl), writes the medians into the tables above, and prints how the values differ from those of
 the version before.
 
 - **When:** before every release, from a commit on `main`, and for a change that should make the website faster or could make it
@@ -120,7 +120,7 @@ the version before.
   summary of each run of the workflow Web. It matters most, because on a slow connection nearly all of the time to open is spent on
   this download. There is no limit, so look at it before a release.
 
-[waits.mjs](../evaluation/web/waits.mjs) makes the visit, in Chromium at the size of a phone. It stops with an error if a step fails,
+[waits.mjs](waits.mjs) makes the visit, in Chromium at the size of a phone. It stops with an error if a step fails,
 such as a model that doesn't start. `just web-waits` shows all steps of the visit. `just web-visit` measures the opening on more
 connections and processors. Its steps are defined a little differently, so only compare its results with each other.
 
@@ -130,7 +130,7 @@ The website itself can show how fast it is on a real device. Open its [settings]
 and scroll to "Speed on this device":
 
 - **Where the models run** switches between the graphics chip, where ONNX Runtime runs the models, and the CPU, where
-  [our own engine](../beaker-engine/README.md) does. If a browser has no WebGPU, both are the CPU.
+  [our own engine](../../beaker-engine/README.md) does. If a browser has no WebGPU, both are the CPU.
 - **Analyze the example photos here** runs all models on the 25 examples, instead of showing the results that come with the website.
   Afterwards it says how long that took and where the models ran. "Analyze again" does it without the download.
 - **Start like a first visit** deletes the models, the website's files, all results and all added photos from the browser, and loads the

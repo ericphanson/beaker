@@ -287,7 +287,7 @@ def directions(out: Rows, records: Path, tables: Path) -> None:
                 if angle is None:
                     off[k].append(np.nan)
                     continue
-                # The label of a body points from the crown to the tail, and beaker says the opposite (docs/json.md).
+                # The label of a body points from the crown to the tail, and beaker says the opposite (docs/guide/json.md).
                 gap = np.radians(angle + 180 * (kind == 0)) - r.orient[at[0]]
                 off[k].append(abs(np.degrees(np.arctan2(np.sin(gap), np.cos(gap)))))
         off = np.array(off)

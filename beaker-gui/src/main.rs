@@ -1,5 +1,5 @@
 //! beaker's GUI: name the birds in a set of photos, pick the best shots, cut the birds out and make collages. See
-//! docs/window.md for how it is built.
+//! docs/development/gui.md for how it is built.
 
 // Otherwise Windows opens a console beside it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

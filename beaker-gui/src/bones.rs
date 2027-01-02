@@ -31,7 +31,7 @@ pub struct Bone {
 
 impl Bones {
     /// The bones between joints that the detector has found. `Rig` can also guess some from the outline of a bird, but that is
-    /// not good enough to be shown as a fact (docs/window.md).
+    /// not good enough to be shown as a fact (docs/development/gui.md).
     pub fn of(cutout: Cutout) -> Self {
         let Some((part, bird)) = cutout.about.part.zip(cutout.bird()) else {
             return Self::default();

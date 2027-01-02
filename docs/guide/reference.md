@@ -1,6 +1,6 @@
 # Reference
 
-This page has the details that are too long for the [README](../README.md). The options of each command are listed by `beaker help <command>`, and the JSON format is described in [json.md](json.md).
+This page has the details that are too long for the [README](../../README.md). The options of each command are listed by `beaker help <command>`, and the JSON format is described in [json.md](json.md).
 
 - [Input files](#input-files)
 - [Output files](#output-files)
@@ -77,7 +77,7 @@ With `--xmp`, beaker saves its results where photo editors can read them:
 
 The file for `photo.jpg` is `photo.xmp`. If there is another photo with the same name but a different extension, it is `photo.jpg.xmp`. A RAW file and its JPEG share one sidecar file.
 
-Beaker never changes a sidecar file that was written or edited by another program. It reports an error for that photo instead. Ratings that you chose yourself in [`beaker-gui`](../beaker-gui/README.md) are also kept.
+Beaker never changes a sidecar file that was written or edited by another program. It reports an error for that photo instead. Ratings that you chose yourself in [`beaker-gui`](../../beaker-gui/README.md) are also kept.
 
 Not all photo editors read these files automatically:
 
@@ -97,9 +97,9 @@ In photos with birds, about half of the doubtful birds are false positives, and 
 
 Orientations are given as angles in degrees, measured clockwise from the positive horizontal axis: 0 means facing right, 90 facing down, 180 facing left, and 270 facing up. For a bird, this is the direction from the tail to the head, and for a head, the direction from the eye to the beak.
 
-The pose of a bird is reported if its confidence is at least 0.502, or 0.72 for flying birds. For the habitat, the threshold is 0.322. These thresholds can't be changed, but you can filter the [JSON output](json.md#recipes) if you need a higher confidence. We evaluated both without the options above ([results](../models/detector/evaluation/PLAN-small.md#thresholds-for-poses-and-habitats)). With `--close-ups`, a bird keeps the pose from the full photo. With `--small-birds`, the pose of a bird that was found in a tile is based on that tile. The habitat always comes from the full photo.
+The pose of a bird is reported if its confidence is at least 0.502, or 0.72 for flying birds. For the habitat, the threshold is 0.322. These thresholds can't be changed, but you can filter the [JSON output](json.md#recipes) if you need a higher confidence. We evaluated both without the options above ([results](../../models/detector/evaluation/PLAN-small.md#thresholds-for-poses-and-habitats)). With `--close-ups`, a bird keeps the pose from the full photo. With `--small-birds`, the pose of a bird that was found in a tile is based on that tile. The habitat always comes from the full photo.
 
-The [evaluation of the rules](../models/detector/evaluation/RESULTS.md) explains how we chose them and how well they worked with the detector of beaker 0.7. We chose the thresholds again for the [present detector](../models/detector/evaluation/PLAN-small.md).
+The [evaluation of the rules](../../models/detector/evaluation/RESULTS.md) explains how we chose them and how well they worked with the detector of beaker 0.7. We chose the thresholds again for the [present detector](../../models/detector/evaluation/PLAN-small.md).
 
 ## Flowers and wallpaper
 
@@ -140,7 +140,7 @@ In the GUI, choose the photo or a color under Paper.
 | `times` | `heart`, `text`, `silhouette` | 1 to 10 | 1, or more in `text` with few birds | How often each bird appears. With more birds, the shape is easier to recognize |
 | `depth` | `flock` | 0 to 90 | Depends on the number of birds | How much smaller the birds far away are, in percent |
 | `sizes` | `packed`, `ring`, `stare`, `pairs`, `plate`, `wires`, `branch`, `repeat` | `yes` or `no` | `no`, or `yes` in `branch` | Large species are larger than small ones. The differences are smaller than in nature, so that a wren next to an eagle can still be seen. In `stare`, `middle` multiplies the size of the species |
-| `bough` | `branch` | `auto`, `log`, `stump`, `rock`, `larch`, `jessamine`, `winterberry`, `alder`, `ardisia`, `nutmeg` or `apple` | Depends on the birds and `--seed` | The [plant](collage.md#decorations) on which the birds sit |
+| `bough` | `branch` | `auto`, `log`, `stump`, `rock`, `larch`, `jessamine`, `winterberry`, `alder`, `ardisia`, `nutmeg` or `apple` | Depends on the birds and `--seed` | The [plant](../development/collage.md#decorations) on which the birds sit |
 | `second` | `branch` | `auto`, `none`, or the same plants as for `bough` | Depends on the birds and `--seed` | Another plant |
 | `right` | `branch` | `yes` or `no` | Depends on `--seed` | The bough comes in from the right. A second plant is on the other side |
 | `plant-size` | `branch` | 60 to 180 | 100 | Size of the plants, in percent of the usual size |
@@ -178,7 +178,7 @@ By default, beaker uses the fastest device that is available for each model:
 
 On the same computer, beaker gives identical results every time. Between devices, there are small differences: bounding boxes usually move by less than a pixel, and birds with nearly the same confidence can swap places in the output. If you need the results on a Mac to match other platforms, use `--device cpu`.
 
-The [README](../README.md#performance) has timings for a MacBook Pro and for a server without a GPU. [`evaluation/speed`](../evaluation/speed/RESULTS.md) explains how we measured them and compares the results of CPU and GPU. To time beaker on your own photos, use [`tools/bench.py`](../tools/bench.py).
+The [README](../../README.md#performance) has timings for a MacBook Pro and for a server without a GPU. [`evaluation/speed`](../../evaluation/speed/RESULTS.md) explains how we measured them and compares the results of CPU and GPU. To time beaker on your own photos, use [`tools/bench.py`](../../tools/bench.py).
 
 ## Models
 
@@ -197,7 +197,7 @@ You can replace each model with your own ONNX file. `detect`, `identify`, `cull`
 
 The options and variables for the cutout model also apply to `cutout --any-subject`, which otherwise uses a model of its own.
 
-The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The models for joints and for water and ground are additions to the detector and only work with the version for which they were made, so `animate` and `detect --joints` can't be used with another detector. [`models/species/training/README.md`](../models/species/training/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
+The model has to have the same inputs and outputs as the one it replaces, but a cutout model without the input for the bounding box works as well. The models for joints and for water and ground are additions to the detector and only work with the version for which they were made, so `animate` and `detect --joints` can't be used with another detector. [`models/species/training/README.md`](../../models/species/training/README.md#onnx-file) documents them for the species model. Beaker refuses species models that were made for version 0.8.0 or earlier, because they expect another value for an unknown location. `tools/finish.py identify OLD.onnx --name NAME --out DIR` in [beaker's repository](../../tools/finish.py) converts them. `beaker version` shows which models and environment variables are in use, and the [JSON output](json.md) says which version, model and options each result comes from.
 
 ## Upgrading from 0.8
 
@@ -207,7 +207,7 @@ The model has to have the same inputs and outputs as the one it replaces, but a 
 ## Upgrading from 0.7
 
 - **Results:** The detector, the species model and the quality model are new, so you will get slightly different bounding boxes, names, confidences and scores. Beaker downloads the new models the first time it needs them. Each record in the [JSON output](json.md) now says in `made_by` which version and model it comes from.
-- **Sharpness:** Beaker only calls a head "sharp" or "blurred" if this is clear, and no longer calls any head "soft". The limits are new, too, and depend on the [detail](../README.md#what-the-results-mean) instead of the blur score. Most heads get neither label. In that case, the output only shows the numbers, as in `head (blur 43, detail 8.7)`, and the `verdict` in the [JSON output](json.md) is `uncertain`. The blur score and the detail are calculated as before, but can differ a little, because the new detector draws slightly different boxes around the heads. `cull` and `collage` can therefore choose other photos, too. Scripts that select sharp birds by the `verdict` will find fewer of them, so use a limit for the `detail` instead, such as 11.5.
+- **Sharpness:** Beaker only calls a head "sharp" or "blurred" if this is clear, and no longer calls any head "soft". The limits are new, too, and depend on the [detail](../../README.md#what-the-results-mean) instead of the blur score. Most heads get neither label. In that case, the output only shows the numbers, as in `head (blur 43, detail 8.7)`, and the `verdict` in the [JSON output](json.md) is `uncertain`. The blur score and the detail are calculated as before, but can differ a little, because the new detector draws slightly different boxes around the heads. `cull` and `collage` can therefore choose other photos, too. Scripts that select sharp birds by the `verdict` will find fewer of them, so use a limit for the `detail` instead, such as 11.5.
 
 ## Upgrading from 0.6
 

@@ -53,7 +53,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `birds[].species.scientific`, `birds[].species.english` | The name at that rank. Some genera have no English name | |
 | `birds[].species.probability` | Probability of that name, from 0 to 1 | |
 | `birds[].species.family` | Family of that species or genus, with its `scientific` and `english` name and its `order`, such as `Strigiformes`. Omitted if the `rank` is `bird`. It is ignored in the input, because beaker looks it up by the scientific name | |
-| `birds[].species.traits` | What is typical of that species, genus or family: `mass_grams`, `wing_mm` (length of the folded wing), `life` (where it spends most of its time: `swimmer`, `diver`, `wader`, `ground`, `percher`, `flyer` or `mixed`), `gait` (`walks`, `runs`, `hops`, `climbs` or `barely`), `flight` (`flaps`, `bounds`, `glides`, `soars`, `hovers` or `never`), `social` (often seen in groups) and `nocturnal`. These values come from a [table](../models/species/training/README.md#size-and-way-of-life), not from the photo. Omitted if the `rank` is `bird`, and ignored in the input | |
+| `birds[].species.traits` | What is typical of that species, genus or family: `mass_grams`, `wing_mm` (length of the folded wing), `life` (where it spends most of its time: `swimmer`, `diver`, `wader`, `ground`, `percher`, `flyer` or `mixed`), `gait` (`walks`, `runs`, `hops`, `climbs` or `barely`), `flight` (`flaps`, `bounds`, `glides`, `soars`, `hovers` or `never`), `social` (often seen in groups) and `nocturnal`. These values come from a [table](../../models/species/training/README.md#size-and-way-of-life), not from the photo. Omitted if the `rank` is `bird`, and ignored in the input | |
 | `birds[].species.guesses[]` | The five most likely species, regardless of how certain they are, each with `scientific`, `english` and `probability` | |
 | `birds[].joints` | Where the `bill`, the `neck`, the `tail_base`, the `tail`, the `legs` and the `wings` are, see [Joints](#joints) | `detect --joints`, `animate` |
 | `habitat.name` | The surroundings: `open_water` (sea, lake or river), `wetland` (marsh, reedbed or flooded trees), `shore`, `forest`, `open_land` (scrub, grassland, farmland or desert), `rock_or_snow`, or `town_or_garden` (also parks and feeders). If it is uncertain, if the photo only shows the sky, or if no bird was detected, the record has no `habitat` | all but `quality` |
@@ -121,7 +121,7 @@ All of these texts can change in any version. `beaker animate --explain` shows t
 
 ### Joints
 
-With `beaker detect --json --joints` and `beaker animate --json`, each bird also has `birds[].joints`, unless the detector doesn't find the bird a second time. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [Joints of birds](../models/detector/training/joints/README.md) describes the joints in detail. Each joint looks like this:
+With `beaker detect --json --joints` and `beaker animate --json`, each bird also has `birds[].joints`, unless the detector doesn't find the bird a second time. This has the fields `bill` (its tip), `neck` (its base), `tail_base`, `tail` (its tip), `legs` and `wings`. Each of the two `legs` is a list of three joints: where the leg leaves the feathers, the ankle and the foot. Each of the two `wings` has the shoulder, the wrist and the tip. Which leg or wing is the left one is a guess. [Joints of birds](../../models/detector/training/joints/README.md) describes the joints in detail. Each joint looks like this:
 
 ```json
 {"at":{"x":131.5,"y":165.3},"seen":7.1,"sure":0.89}
@@ -276,7 +276,7 @@ If beaker can't follow the plan, for example because a bird stands on the ground
 
 ## Your own photo as the background of a scene
 
-With `beaker animate --background PHOTO`, birds move through a photo of your own. Beaker finds the water, the ground and the sky in it ([how well this works](../models/README.md#water-and-ground)), and prints where the water and the ground are:
+With `beaker animate --background PHOTO`, birds move through a photo of your own. Beaker finds the water, the ground and the sky in it ([how well this works](../../models/README.md#water-and-ground)), and prints where the water and the ground are:
 
 ```console
 $ beaker animate photos/ --background lake.jpg
@@ -427,4 +427,4 @@ beaker.stdin.close()  # beaker exits when its input ends
 
 Beaker also prints errors to stderr. Pass `stderr=subprocess.DEVNULL` if you don't want to see them. This example waits for each result before it sends the next photo. To let beaker process several photos in parallel, write to its input in one thread and read the results in another.
 
-In Rust, you can use the [library](../beaker/src/lib.rs) directly.
+In Rust, you can use the [library](../../beaker/src/lib.rs) directly.

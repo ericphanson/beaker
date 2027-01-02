@@ -6,10 +6,10 @@ Beaker consists of six packages:
 - **`beaker-collage/`** arranges and draws cutouts of birds. It has no models and opens no files, so the library, the command-line tool and the GUI all use it ([collage.md](collage.md)).
 - **`beaker-animation/`** finds the bones of these cutouts, from the joints that an addition to the detector has found and from the outline, and moves them, in a collage ([animation.md](animation.md)) or through a scene ([scenes.md](scenes.md)). It doesn't have models and doesn't open files either.
 - **`beaker-cli/`** is the command-line tool `beaker`. It handles arguments, text output and the progress bar, and has one file per command.
-- **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [window.md](window.md) describes how it is built.
-- **`beaker-engine/`** runs the models on the CPU in browsers, in place of ONNX Runtime ([README](../beaker-engine/README.md)).
+- **`beaker-gui/`** is the GUI, which uses the same library and runs natively and in browsers. [gui.md](gui.md) describes how it is built.
+- **`beaker-engine/`** runs the models on the CPU in browsers, in place of ONNX Runtime ([README](../../beaker-engine/README.md)).
 
-[models/README.md](../models/README.md) describes the models that the library runs, how we trained them, and how accurate they are.
+[models/README.md](../../models/README.md) describes the models that the library runs, how we trained them, and how accurate they are.
 
 ## Design principles
 
@@ -19,11 +19,11 @@ Beaker consists of six packages:
 
    XMP sidecar files have no mark. Beaker only changes a sidecar file if its content is exactly what beaker itself would have written. Star ratings that the user chose in the GUI are recorded as such in the file, and only the GUI changes them.
 2. **An error in one photo doesn't stop the run.** Beaker reports the error, continues with the other photos, and exits with status 1 at the end. With `--permissive`, it only does so if every photo failed. Commands that save files also keep running if stdout is closed, for example by `| head`.
-3. **Report results and progress.** Each photo produces one line on stdout, or one [JSON record](json.md) with `--json`, unless `identify --only` filters it out. Diagnostics and the summary at the end go to stderr. Every operation that can take a second or more reports its progress to a `Watch`, and stops soon after the `Watch` is canceled. The library only sends these events. The CLI and the GUI decide how to display them.
+3. **Report results and progress.** Each photo produces one line on stdout, or one [JSON record](../guide/json.md) with `--json`, unless `identify --only` filters it out. Diagnostics and the summary at the end go to stderr. Every operation that can take a second or more reports its progress to a `Watch`, and stops soon after the `Watch` is canceled. The library only sends these events. The CLI and the GUI decide how to display them.
 4. **Coordinates are in pixels, after applying the EXIF orientation.** Beaker rotates each photo when it reads it, and every bounding box refers to the result at full resolution.
 5. **Decode each photo only once.** All steps of a command share the decoded photo, and only a few photos are in memory at the same time.
 6. **Commands can be combined.** Every command accepts the JSON records of the others, reuses the results in them, and only computes what is missing. For example, `beaker cull photos/` prints the same as `beaker detect --json photos/ | beaker cull`. A command prints one record for each record it reads, in the same order, and as soon as possible. The exceptions are `identify --only`, which skips photos, and `cull`, which sorts them by series and rank. A command reads at most 1,000 records ahead. Commands that need all photos at once, such as `cull`, read their whole input first (`photo::find` instead of `photo::lines`).
-7. **Results are deterministic.** They don't depend on which photo finishes first or on how busy the machine is. Photos are reported in the order of the arguments, and sorted by name within a directory. Beaker selects a device for each model when it loads the model, and makes the same choice in every run. Results on another device differ slightly, usually by less than a pixel ([measurements](../evaluation/speed/RESULTS.md)).
+7. **Results are deterministic.** They don't depend on which photo finishes first or on how busy the machine is. Photos are reported in the order of the arguments, and sorted by name within a directory. Beaker selects a device for each model when it loads the model, and makes the same choice in every run. Results on another device differ slightly, usually by less than a pixel ([measurements](../../evaluation/speed/RESULTS.md)).
 
 ## Modules of the library
 
@@ -36,7 +36,7 @@ Beaker consists of six packages:
 | `watch` | Progress events with their descriptions, cancellation, speed and remaining time | names of steps and models |
 | `pipeline` | Processing several photos in parallel while keeping them in order, handling errors and cancellation | `watch` |
 | `models` | Selecting, downloading and verifying model files | `watch` |
-| `session` | Running a model on a device, with ONNX Runtime or one of the `engines`; [in a browser](web.md), with ONNX Runtime Web on the GPU or [beaker-engine](../beaker-engine/README.md) on the CPU (`session_web.rs`) | `engines`, `watch` |
+| `session` | Running a model on a device, with ONNX Runtime or one of the `engines`; [in a browser](web.md), with ONNX Runtime Web on the GPU or [beaker-engine](../../beaker-engine/README.md) on the CPU (`session_web.rs`) | `engines`, `watch` |
 | `engines` | Faster ways to run beaker's own models on Macs, and checking that their output is correct | plans created by `tools/coreml.py`, `watch` |
 | `sharpness` | Measuring the sharpness of a region, and deciding whether a head is sharp | |
 | `detector` | Detecting birds and their parts, and measuring their sharpness | `session`, `scene`, `sharpness`, types from `photo` and `species` |

@@ -2,8 +2,8 @@
 //! it, but what it is made of: each picture once, a mesh over each picture, and how the vertices move. So it is as smooth as the
 //! screen, sharp on a phone, and a longer animation is hardly larger.
 //!
-//! [`Live`] makes the file from a [`Source`], in small steps. `player.js` is the other half, which draws it. `docs/scenes.md`
-//! explains the format, and `docs/website.md` how to use the file.
+//! [`Live`] makes the file from a [`Source`], in small steps. `player.js` is the other half, which draws it.
+//! `docs/development/scenes.md` explains the format, and `docs/guide/website.md` how to use the file.
 
 mod collage;
 mod curves;

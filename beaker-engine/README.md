@@ -1,11 +1,11 @@
 # Beaker's engine
 
 This runs beaker's models on the CPU in a browser, for visitors whose browser has no WebGPU. It takes the place of ONNX Runtime
-Web there, and only knows what beaker's models need. [docs/web.md](../docs/web.md#our-own-engine) has the measurements.
+Web there, and only knows what beaker's models need. [docs/development/web.md](../docs/development/web.md#our-own-engine) has the measurements.
 
 | File | What it does |
 |---|---|
-| `convert.py` | turns ONNX files into files for the engine, and compares the results with those of ONNX Runtime. An [add-on](../docs/web.md#the-files-for-browsers) gets a file without the weights of its base |
+| `convert.py` | turns ONNX files into files for the engine, and compares the results with those of ONNX Runtime. An [add-on](../docs/development/web.md#the-files-for-browsers) gets a file without the weights of its base |
 | `src/` | the engine, in Rust without a standard library: `product.rs` multiplies matrices, `ops.rs` does everything else, `steps.rs` goes from one to the other, and `lib.rs` opens models and has the threads |
 | `engine.js`, `helper.js` | what a web worker needs: `open(module, file, threads)` and `run(inputs)`, for one model in each worker, and `join(base, file)` for an add-on. They neither download the program nor unpack the file |
 | `build.sh` | compiles the engine four times: with several threads or one, and with relaxed SIMD or without |

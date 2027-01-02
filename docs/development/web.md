@@ -15,7 +15,7 @@ it takes, and what is missing. The [last chapter](#the-site-on-github-pages) des
   host the files.
 - Nearly all of the time is spent in the models. Without a GPU, beaker's own engine runs them. It needs several threads, and a host
   such as GitHub Pages needs a small service worker for that.
-- The GUI decodes the photos in a web worker and keeps everything in the browser (see [window.md](window.md#the-web-worker)).
+- The GUI decodes the photos in a web worker and keeps everything in the browser (see [gui.md](gui.md#the-web-worker)).
   Screen readers can't read it yet.
 
 ### What to build
@@ -159,7 +159,7 @@ and RAF were not tested.
 
 ### How long it takes
 
-The times of the species model on this page are for version 1, which browsers used until version 0.7. [Version 2](../models/species/training/README.md#small-model)
+The times of the species model on this page are for version 1, which browsers used until version 0.7. [Version 2](../../models/species/training/README.md#small-model)
 takes less than half the time in WebAssembly. All times are from a rented server with an EPYC 9575F and no GPU, of which we had 16 cores and which ran nothing else. The
 browsers are those of Playwright 1.66.1 on Linux: Chromium 161, Firefox 162 and WebKit 27.2, which is not quite Safari.
 
@@ -226,7 +226,7 @@ in all of these browsers.
 For a collage, large birds are scaled down before they are cut out, because the GUI keeps at most 1,100 pixels of each
 (`most` in `cut_out`). With one thread on the busy server, a bird that is 4,334 pixels wide in a photo of 22 megapixels took
 0.5 s instead of 1.7 s in Chromium, and 0.5 to 0.6 s instead of 1.7 s in WebKit. In a photo of 24 megapixels, it was 0.7 s
-instead of 1.2 s and 0.7 s instead of 1.4 s. On 43 photos of the [development set](../models/cutout/evaluation/PLAN.md) with birds
+instead of 1.2 s and 0.7 s instead of 1.4 s. On 43 photos of the [development set](../../models/cutout/evaluation/PLAN.md) with birds
 of more than 1,100 pixels, the old and new outlines overlap by 97.7% or more (median: 99.4%). For 10 of these birds, somebody
 had drawn the outline by hand, and the average overlap with it went from 94.9% to 94.8%.
 
@@ -263,7 +263,7 @@ for pages that are not isolated. To use more cores, read several photos in sever
 
 ### The GUI
 
-The GUI on the site is the same egui program as on a computer, with a layout for phones. [window.md](window.md) describes it. Of
+The GUI on the site is the same egui program as on a computer, with a layout for phones. [gui.md](gui.md) describes it. Of
 its 37,000 lines, about 2,400 are only for browsers (`web.rs` and `work/web`) and 1,200 only for native programs
 (`work/native`).
 
@@ -295,7 +295,7 @@ only a test in a browser shows.
 All four of beaker's models run in a browser and give the same answers as the native program: on the GPU with [ONNX Runtime
 Web](https://onnxruntime.ai/docs/tutorials/web/), and on the CPU with [our own engine](#our-own-engine). Until version 0.8, ONNX Runtime
 ran them on the CPU as well, and all measurements in this chapter before the section about the engine are from that time. The scripts
-are in [evaluation/web/models](../evaluation/web/models/README.md).
+are in [evaluation/web/models](../../evaluation/web/models/README.md).
 
 - **With WebGPU, everything is fast enough for an app**: 32 ms for the detector, 15 ms per bird for the species, 40 ms per
   cutout on an NVIDIA RTX A4000.
@@ -305,13 +305,13 @@ are in [evaluation/web/models](../evaluation/web/models/README.md).
   runs the models adds 0.03 MB on the CPU, and 1.7 or 2.6 MB with a GPU. Each model is only downloaded when it is needed.
 - **The times and memory of the detector on this page are for version 2**, which browsers used until version 0.7. On an EPYC
   9575F with two threads, version 3 takes 358 instead of 1,022 ms, and 181 instead of 440 MB of memory. With WebGPU on an RTX
-  3090, it takes 30.2 instead of 28.9 ms ([comparison](../models/detector/training/README.md#speed)).
+  3090, it takes 30.2 instead of 28.9 ms ([comparison](../../models/detector/training/README.md#speed)).
 - **The times and memory of the species model on this page are for version 1**, which browsers used until version 0.7. On a different
   processor (EPYC 9554), version 2 took 278 instead of 633 ms per bird with two threads, and 275 instead of 352 MB of memory
-  ([comparison](../models/species/evaluation/RESULTS.md#speed)).
+  ([comparison](../../models/species/evaluation/RESULTS.md#speed)).
 - **The times and memory of the quality model on this page are for PaQ-2-PiQ**, which beaker used until version 0.7. The present
   model takes about a quarter of the time in WebAssembly and needs less memory
-  ([comparison](../models/quality/evaluation/RESULTS.md)).
+  ([comparison](../../models/quality/evaluation/RESULTS.md)).
 - **Do not write our own shaders yet.** Changing the model files brought factors of 2 to 20 on the GPU.
   Hand-written shaders could bring another factor of 2 at most on the card we measured.
 
@@ -328,16 +328,16 @@ Browsers download the same files as the command:
 | Joints (add-on) | 0.8 MB | 0.7 MB | 0.7 MB | 0.7 MB |
 | Water and ground (add-on) | 0.3 MB | 0.3 MB | 0.3 MB | 0.3 MB |
 
-[Smaller files](../models/smaller-files/README.md) explains how we chose the number of bits for each weight. On a GPU, a visitor also
+[Smaller files](../../models/smaller-files/README.md) explains how we chose the number of bits for each weight. On a GPU, a visitor also
 needs one of the [builds of ONNX Runtime](#our-own-build-of-onnx-runtime). For the CPU, `just web-runtime` converts these files for
 [our own engine](#our-own-engine) and compresses them with Zstandard, to 5.7, 9.2, 1.3 and 1.0 MB, 0.8 MB for
 the joints, and 0.3 MB for the water and the ground.
 
 To release a new model, enter its name, size and checksums into the table in `beaker/src/models.rs` and into
 `beaker-gui/web/models.md5`, and publish the file with `tools/release_model.sh`. The metadata has to contain the outputs for two
-photos, with which beaker [checks each GPU](#how-the-library-runs-a-model). [`tools/finish.py`](../tools/finish.py) stores them for all
+photos, with which beaker [checks each GPU](#how-the-library-runs-a-model). [`tools/finish.py`](../../tools/finish.py) stores them for all
 models, and checks that the file still gives the same answers. If `just web-runtime` fails with the new model, the
-[README of the engine](../beaker-engine/README.md) says what to do. Then run `just web-compare`, and `evaluation/web/whole.mjs` on a computer with a GPU, because CI has
+[README of the engine](../../beaker-engine/README.md) says what to do. Then run `just web-compare`, and `evaluation/web/whole.mjs` on a computer with a GPU, because CI has
 none.
 
 **Add-ons.** The joints are found by a head that reads the detector's inner maps, and so are the water and the ground in a
@@ -429,7 +429,7 @@ These times say little about other GPUs. The following does not depend on the GP
   the detector, and it happens to 125 small operators that compute shapes in the species model. GridSample is only supported in opsets 16
   to 19. Our cutout model only has operators that run on the GPU, so it needs no other file.
 - **Weights must be unpacked in 32 bits.** With 16 bits, the answers of the detector are wrong
-  ([test](../evaluation/web/models/README.md#does-the-check-of-a-gpu-notice-errors)).
+  ([test](../../evaluation/web/models/README.md#does-the-check-of-a-gpu-notice-errors)).
 - **Large integers need two bytes.** There is no shader that converts 16-bit integers to 32-bit ones. So weights that need more than 8
   bits are stored as two separate 8-bit integers.
 - **8-bit weights are no problem, but do not help the GPU.** ONNX Runtime unpacks them to 32-bit floats when it opens the
@@ -479,7 +479,7 @@ results least. They have about 5 bits, and operators of ONNX unpack them.
 
 ### A faster cutout
 
-**This has been solved by [our own cutout model](../models/cutout/training/README.md)**, which beaker has used since 28 December 2026: a
+**This has been solved by [our own cutout model](../../models/cutout/training/README.md)**, which beaker has used since 28 December 2026: a
 download of 2.6 MB that needs 87 MB of memory, takes about 0.1 s per bird with 4 threads and 0.2 to 0.3 s with one, and fails
 less often than BiRefNet_lite. The rest of this section is the comparison that led to it.
 
@@ -514,7 +514,7 @@ IoU fell from 0.94 to 0.89, because the mask has too few pixels per bird. We tra
 ### Writing our own kernels
 
 ONNX Runtime executes a graph of 500 to 2,700 operators one after another. A hand-written engine for one model can merge
-them, as [the Metal engine](../evaluation/speed/RESULTS.md#the-detectors-own-engine-on-an-m5) for version 2 of the detector did
+them, as [the Metal engine](../../evaluation/speed/RESULTS.md#the-detectors-own-engine-on-an-m5) for version 2 of the detector did
 in beaker 0.7. Would the same help in a browser?
 
 **On the CPU, faster arithmetic matters and merging operators does not.** The cutout model needs 189 billion multiply-adds,
@@ -600,7 +600,7 @@ We recommend this order:
 
 ### Our own engine
 
-On the CPU, the site runs the models with [beaker-engine](../beaker-engine/README.md), which replaced ONNX Runtime Web after version
+On the CPU, the site runs the models with [beaker-engine](../../beaker-engine/README.md), which replaced ONNX Runtime Web after version
 0.8. It is a small program for these four models: a script converts each ONNX file ahead of time into a list of steps, and the engine
 only follows that list. The answers are the same as those of ONNX Runtime, except for rounding.
 
@@ -666,7 +666,7 @@ four visits in Chromium on GitHub's machines, where both versions took turns. In
 
 ### Our own build of ONNX Runtime
 
-With WebGPU, the site uses our own build of ONNX Runtime Web. [`beaker-gui/web/ort/build.sh`](../beaker-gui/web/ort/build.sh) compiles
+With WebGPU, the site uses our own build of ONNX Runtime Web. [`beaker-gui/web/ort/build.sh`](../../beaker-gui/web/ort/build.sh) compiles
 the official source code, but **it only contains the operators of beaker's models**, listed in `ops.config`. `gpu_ops.py` removes the
 others from the WebGPU backend, for which ONNX Runtime has no option.
 
@@ -723,7 +723,7 @@ download them again. Call `navigator.storage.persist()`, and show how much is st
 
 ### The benchmark page
 
-[benchmark.html](../evaluation/web/models/benchmark.html) times every model on wasm and on WebGPU, checks the answers, and
+[benchmark.html](../../evaluation/web/models/benchmark.html) times every model on wasm and on WebGPU, checks the answers, and
 shows the result as text to copy. `build_bench.py` puts the test photo into it. Then serve the directory `bench/` over HTTPS
 or from localhost, and open the page on the device. Its cutout model is still BiRefNet_lite, which it skips
 on the CPU of a phone. If the browser closes the page for lack of memory, it says during which model.
@@ -792,7 +792,7 @@ visitors wait on slow connections and slow processors.
 
 ### Fast on slow connections
 
-[web-speed.md](web-speed.md) defines how we measure the speed of the website, and has the results for each version. This section and
+[SPEED.md](../../evaluation/web/SPEED.md) defines how we measure the speed of the website, and has the results for each version. This section and
 the next one explain the changes, with more details.
 
 `just web-visit` opens the site twice with an empty profile and reports how long each step takes. It imitates a poor connection
@@ -907,7 +907,7 @@ processor 4 times slower than the test machine, with six photos and the present 
 | Saving six cutouts | 10 s | 10 s | "Saving 3 of 6" and a progress bar | 0.3 s |
 
 These are medians of three visits, using at most 6 cores of a server that did nothing else. Those in
-[web-speed.md](web-speed.md) were measured on 3 cores. `just web-waits` now measures the first step until the GUI is on the screen,
+[SPEED.md](../../evaluation/web/SPEED.md) were measured on 3 cores. `just web-waits` now measures the first step until the GUI is on the screen,
 which moves about a second from the second step to the first. The last column has the longer time of the two connections. For comparison, we ran a version from December 29, which still had the detector of beaker 0.7 (31 MB), in the
 same way on 4G: the first bird took 36 s instead of 12 s, and the first name another 39 s instead of 20 s. Before the changes that
 this section describes, the screen stood still for up to 8.9 s.

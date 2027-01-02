@@ -43,7 +43,7 @@ cargo install --git https://github.com/ericphanson/beaker beaker-cli
 
 Beaker downloads each model the first time a command needs it. The detector (13 MB) is used by every command except `quality`. `identify` needs another 21 MB, `cutout`, `collage` and `animate` another 3 MB (`animate` also uses the model of `identify`, and so does `collage` if it shows names), `quality` 2 MB, and `animate` and `detect --joints` 1 MB. To download everything in advance, run `beaker models --download`.
 
-If you are upgrading, read what has changed since [version 0.7](./docs/reference.md#upgrading-from-07) or [version 0.6](./docs/reference.md#upgrading-from-06), where many options had other names.
+If you are upgrading, read what has changed since [version 0.7](./docs/guide/reference.md#upgrading-from-07) or [version 0.6](./docs/guide/reference.md#upgrading-from-06), where many options had other names.
 
 ## Quick start
 
@@ -171,18 +171,18 @@ beaker collage bird.jpg -o lines.svg --layout packed --print lines
 
 | | | |
 |:-:|:-:|:-:|
-| ![A bird nine times in a circle, with the heads outside](./docs/collages/rosette.jpg) | ![A red and blue flower whose petals are heads of a bird](./docs/collages/flower.jpg) | ![The portrait of a kingfisher, made of hundreds of small birds](./docs/collages/mosaic.jpg) |
+| ![A bird nine times in a circle, with the heads outside](./docs/guide/collages/rosette.jpg) | ![A red and blue flower whose petals are heads of a bird](./docs/guide/collages/flower.jpg) | ![The portrait of a kingfisher, made of hundreds of small birds](./docs/guide/collages/mosaic.jpg) |
 | `--layout rosette` | `--layout flower` | `--layout mosaic` |
-| ![A ring of birds, printed as dots of a few colors](./docs/collages/inks.jpg) | ![A bird drawn with three winding lines on green](./docs/collages/lines.jpg) | ![White birds on a sheet of paper that was painted blue](./docs/collages/cyanotype.jpg) |
+| ![A ring of birds, printed as dots of a few colors](./docs/guide/collages/inks.jpg) | ![A bird drawn with three winding lines on green](./docs/guide/collages/lines.jpg) | ![White birds on a sheet of paper that was painted blue](./docs/guide/collages/cyanotype.jpg) |
 | `--print inks` | `--print lines` | `--print cyanotype` |
 
 Beaker cuts the birds out of all photos and arranges them in one picture by their outlines. Birds are mirrored and turned a little so that they face the same way. Use `--gaze` to make them look somewhere else, `--max-turn` to limit how far they are turned, and `--no-mirror` to never swap left and right. Birds that look into the camera are not turned. Beaker leaves out birds that are cut off at the edge of the photo or partly hidden in it, and those whose head it cannot find, unless there are no others. If there are enough other birds, it also leaves out those that are blurred or very small. It prints the reason for each of them.
 
 There are 14 layouts, and `beaker collage --help` lists them all. In `stare`, everybody looks at one bird, and in `pairs`, two birds at a time touch bills. `group` is like a band photo, and `class` like a school photo, with the names in rows underneath. `wires` puts the birds on wires. In `branch`, a few of them sit on a bough from an old print, in front of a painted sky. In `heart`, `text` and `silhouette`, they fill a shape. For the silhouette, beaker uses the clearest bird. `repeat` makes a tile for wrapping paper. In `flock`, small birds far away become large ones nearby. `class` and `plate` identify the birds, unless you use `--no-names` or the input already has names from `beaker identify --json`.
 
-There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a large bird made of hundreds of small ones in their own colors, so it works best with many birds of different colors, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
+There are also 7 patterns, which repeat the birds that suit them best. `rosette` has up to three rings of birds. `flower` and `tiles` are kaleidoscopes of a piece of the photo itself, with the leaves and the sky, and beaker takes the photo in which this works best. You can also [choose the piece](docs/guide/reference.md#flowers-and-wallpaper) with `--piece`. In `fit`, birds interlock without touching each other, and in `escher`, one bird interlocks with itself. `mosaic` is a large bird made of hundreds of small ones in their own colors, so it works best with many birds of different colors, and `border` has friezes, one above the other. Use `--copies` to change how often a bird is repeated.
 
-To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Repeat the option for several birds: up to three in `rosette`, from the outermost ring to the innermost, four in `fit`, and one for each row in `border`, where they take turns. Most layouts and patterns also have settings of their own, such as the number of wires or rings. Many layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`, and the reference [describes them](docs/reference.md#settings-of-the-layouts-and-patterns):
+To choose the bird in the middle of `stare`, the silhouette, the large bird of `mosaic`, or the one that another pattern repeats, pass its photo with `--main`. Repeat the option for several birds: up to three in `rosette`, from the outermost ring to the innermost, four in `fit`, and one for each row in `border`, where they take turns. Most layouts and patterns also have settings of their own, such as the number of wires or rings. Many layouts can draw large species larger than small ones, for which beaker identifies the birds. `beaker collage --help` lists all of these settings for `--adjust`, and the reference [describes them](docs/guide/reference.md#settings-of-the-layouts-and-patterns):
 
 ```bash
 beaker collage photos/ --layout mosaic --main heron.jpg --adjust close=0   # all of the heron, not only its head
@@ -207,7 +207,7 @@ beaker collage photos/ --layout branch --title "Birds of May" --credits credits.
 beaker collage photos/ --credits credits.pdf --credits-name "Ada Example" --credits-note "For Grandmother"
 ```
 
-If some photos are from other people, [add their names to the JSON records](docs/json.md).
+If some photos are from other people, [add their names to the JSON records](docs/guide/json.md).
 
 With `--print`, a collage looks as if it was printed by hand: in overlapping dots of two to four inks, as one unbroken line for each color, as a spiral, as a cyanotype or as an engraving. Beaker chooses the inks and the paper to suit the birds, or you can choose them with `--inks yellow,medium-blue` and `--background`. Lines and spirals can also be saved as `.svg`, for example for a pen plotter.
 
@@ -217,7 +217,7 @@ To change a collage in a drawing program such as Inkscape or Illustrator, save i
 beaker collage photos/ -o collage.svg --layout heart --title "Birds of May"
 ```
 
-Without `--layout`, a single bird becomes a rosette, two birds touch bills, and more are arranged side by side. Use `--size`, `--background`, `--paper`, `--border` and `--shadow` to change how the picture looks. The background can also be a picture, either your own (`--background beach.jpg`) or one of 32 paintings, prints and photos that come with beaker, such as `--background sky`. With `--background picture`, beaker chooses one of them that suits the birds. Two colors, such as `--background "#8fb7d3 to white"`, go from the top to the bottom, like the sky of a Japanese print. With `--decorations reeds,moon`, there are [plants and other things](docs/collage.md#decorations) from old paintings around the birds, and `--decorations auto` chooses some that suit them. If the photos don't have enough pixels, the picture is smaller than `--size`, because birds are only enlarged in patterns and prints, or to at most twice their size if its longer side would otherwise have less than 2,000 pixels. The same photos and options always give the same collage. To get a different one, use `--seed`. You can also pass cutouts with a transparent background, which are used as they are.
+Without `--layout`, a single bird becomes a rosette, two birds touch bills, and more are arranged side by side. Use `--size`, `--background`, `--paper`, `--border` and `--shadow` to change how the picture looks. The background can also be a picture, either your own (`--background beach.jpg`) or one of 32 paintings, prints and photos that come with beaker, such as `--background sky`. With `--background picture`, beaker chooses one of them that suits the birds. Two colors, such as `--background "#8fb7d3 to white"`, go from the top to the bottom, like the sky of a Japanese print. With `--decorations reeds,moon`, there are [plants and other things](docs/development/collage.md#decorations) from old paintings around the birds, and `--decorations auto` chooses some that suit them. If the photos don't have enough pixels, the picture is smaller than `--size`, because birds are only enlarged in patterns and prints, or to at most twice their size if its longer side would otherwise have less than 2,000 pixels. The same photos and options always give the same collage. To get a different one, use `--seed`. You can also pass cutouts with a transparent background, which are used as they are.
 
 <details><summary>Photo credits (all from iNaturalist, CC0)</summary>
 
@@ -242,9 +242,9 @@ beaker animate photos/ -o birds.js                         # a script that draws
 
 Beaker cuts the birds out of your photos, and lets each one do what it did in its photo: flying birds circle or fly past, and others swim, walk around or sit on a wire. Only the pixels of the photos move. Beaker doesn't draw any new parts of a bird, so it leaves out birds that are cut off or partly hidden. It uses only one photo of each series of similar shots, because the others show the same birds. The species decides how large a bird is next to the others, how fast it beats its wings, and whether it walks or hops. With `--plot rest`, one of the birds flies away and comes back if another photo shows the same species in flight.
 
-Beaker chooses a picture that suits the birds and the places where you took the photos, unless you use `--background`. `beaker pictures` lists its backgrounds. Some are photos of places, such as `park`, `harbor` and `desert`, in which birds are about as large as they would be there, and darker in the evening. To keep them as bright as in your photos, use `--light 0`. The background can also be a photo of your own, in which beaker finds the water, the ground and the sky. If it gets them wrong, you can [describe them yourself](./docs/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
+Beaker chooses a picture that suits the birds and the places where you took the photos, unless you use `--background`. `beaker pictures` lists its backgrounds. Some are photos of places, such as `park`, `harbor` and `desert`, in which birds are about as large as they would be there, and darker in the evening. To keep them as bright as in your photos, use `--light 0`. The background can also be a photo of your own, in which beaker finds the water, the ground and the sky. If it gets them wrong, you can [describe them yourself](./docs/guide/json.md#your-own-photo-as-the-background-of-a-scene). With `--explain`, the animation also shows the bones with which beaker moves the birds, their routes, and what each decision is based on, and `--json` prints all of these reasons.
 
-To say which birds are in the scene and what each one does, write a [plan](./docs/json.md#a-plan-for-an-animation).
+To say which birds are in the scene and what each one does, write a [plan](./docs/guide/json.md#a-plan-for-an-animation).
 
 The animation is calm. All birds breathe and sway a little. Now and then, one of them does something small, then another one. To change this, use `--often` for how often the birds do something, `--much` for how large their movements are, and `--speed` for how fast everything goes. These are factors, so 1 is the usual value, and 2 is twice as much. With the name of a photo, `--often` and `--much` are for the bird in it, such as `--often osprey.jpg=3`. The others don't move more often because of that, and if the scene doesn't have room for all birds, this one comes first. In some of beaker's pictures, something always moves a little: the grass in `dunes`, `grasses`, `farm` and `marsh` and the leaves and twigs in `park`, `common`, `forest`, `glade`, `railing`, `benches` and `tower` sway, the clouds in `dunes`, `common`, `railing`, `tower` and `clouds` drift, and the sea in `sunset` and `marsh` has low waves. `--wind` makes the wind stronger or weaker, and `--wind 0` switches it off.
 
@@ -252,7 +252,7 @@ Beaker also decides what each bird does and where. To change that for the bird i
 
 It is a GIF of 36 seconds that repeats without a jump. Use `--seconds`, `--size` and `--birds` to change its length, its size and how many birds it can have. The same photos and options always give the same animation. To get a different one, use `--seed`.
 
-For a website, end the output file in `.js` or `.html`. Then the animation isn't a film: the browser draws the birds on a canvas, so it is smooth and sharp, and a file of two minutes has less than a tenth of the size of a GIF. [docs/website.md](./docs/website.md) explains how to put it into your page.
+For a website, end the output file in `.js` or `.html`. Then the animation isn't a film: the browser draws the birds on a canvas, so it is smooth and sharp, and a file of two minutes has less than a tenth of the size of a GIF. [docs/guide/website.md](./docs/guide/website.md) explains how to put it into your page.
 
 ## Output files
 
@@ -262,7 +262,7 @@ Beaker never overwrites your photos. It will replace its own earlier output for 
 
 Crops, cutouts and copies with bounding boxes retain the EXIF metadata of the photo, including the GPS location, so you may want to remove it before you share them.
 
-[docs/reference.md](./docs/reference.md) has the details, along with the supported file formats and which photo editors read the XMP files.
+[docs/guide/reference.md](./docs/guide/reference.md) has the details, along with the supported file formats and which photo editors read the XMP files.
 
 ## JSON output and pipes
 
@@ -290,7 +290,7 @@ beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .sharpness.detail >=
 beaker detect --json photos/ | jq -r 'select(any(.birds[]?; .pose.name == "flying")) | .photo'
 ```
 
-[docs/json.md](./docs/json.md) describes all fields, and has more examples, including how to use beaker from Python.
+[docs/guide/json.md](./docs/guide/json.md) describes all fields, and has more examples, including how to use beaker from Python.
 
 ## What the results mean
 
@@ -359,7 +359,7 @@ On Macs with Apple silicon and macOS 15 or newer, beaker runs its larger models 
 
 `detect` is slower here than in beaker 0.7 (0.1 s for 1 photo, 0.2 s for 24), which had its own implementation of the larger detector for this GPU.
 
-On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about as long as its GPU for 1 photo, and 3 to 6 times as long for 24 and 192 photos. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect` and 2.3 seconds with `identify` of beaker 0.7. `cutout` took about 30% longer than `detect`. On another server, one run of the present detector takes 80 ms with 4 threads instead of 127 ms. [More on speed and devices](./docs/reference.md#speed-and-devices)
+On other computers, beaker uses the CPU, or an NVIDIA GPU if you build it with `--features cuda`. The CPU of the same MacBook takes about as long as its GPU for 1 photo, and 3 to 6 times as long for 24 and 192 photos. On a Linux server with 6 CPU cores and no GPU, 12 photos of 2 to 4 megapixels took 1.6 seconds with `detect` and 2.3 seconds with `identify` of beaker 0.7. `cutout` took about 30% longer than `detect`. On another server, one run of the present detector takes 80 ms with 4 threads instead of 127 ms. [More on speed and devices](./docs/guide/reference.md#speed-and-devices)
 
 ## Limitations
 
@@ -512,9 +512,9 @@ just ci          # all checks and tests, as in CI
 
 | Directory | Contents |
 |---|---|
-| [`beaker/`](./beaker/) | The Rust library ([architecture](./docs/architecture.md)) |
+| [`beaker/`](./beaker/) | The Rust library ([architecture](./docs/development/architecture.md)) |
 | [`beaker-cli/`](./beaker-cli/) | The command-line tool |
-| [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/window.md)) |
+| [`beaker-gui/`](./beaker-gui/) | The GUI ([how it is built](./docs/development/gui.md)) |
 | [`models/`](./models/README.md) | Data, training and evaluation of the models |
 | [`evaluation/`](./evaluation/README.md) | Tests of the hand-written rules |
 | [`archive/`](./archive/) | Code of the models that beaker no longer uses, and old experiments |
