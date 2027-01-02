@@ -5,7 +5,7 @@ use anyhow::Result;
 use super::{Arranged, Side, Task};
 use crate::bird::Bird;
 use crate::geometry::{Point, Rect};
-use crate::packing::{pack, settle, Room};
+use crate::packing::{pack, Room};
 use crate::place::Place;
 use crate::reason::Reason;
 use crate::setting::Setting;
@@ -18,10 +18,7 @@ pub(crate) fn arrange(task: &Task) -> Result<Arranged> {
     let center = task.canvas / 2.0;
     let look = |at: Point| task.look(center, (at - center).angle() + 90.0);
     let room = Room::Around(center);
-    let mut places = match &task.near {
-        Some(near) => settle(task, room, &look, near)?,
-        None => pack(task, room, &look)?,
-    };
+    let mut places = pack(task, room, &look)?;
     if task.sides.iter().all(Option::is_none) {
         fill(task, &mut places);
     }

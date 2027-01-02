@@ -6,7 +6,8 @@
 //! to where its neighbors press on it least, a few times over. All of this is done several times with
 //! slightly different sizes, and the best arrangement wins.
 //!
-//! [`grow`] and [`settle`] do only the second part, for birds that already are about where they should be.
+//! [`grow`] does only the second part, for birds that already are about where they should be. [`grow_between`] lets single birds fill
+//! the room beside them, while nobody else moves.
 
 use std::array::from_fn;
 use std::cell::{Cell, OnceCell};
@@ -22,6 +23,7 @@ use crate::distance::{from_square, squares_in_columns, Nearest};
 use crate::geometry::{median, wrap, Dice, Point, Rect};
 use crate::layouts::Task;
 use crate::place::{Frame, Place};
+use crate::Style;
 
 /// Cells along the side of the square that each bird has on average, and the fewest along that of the
 /// canvas, and the most in all.
@@ -49,7 +51,7 @@ const OUTWARD: f32 = 0.6;
 /// Rounds of growth, the size of a step, and how much more than the others a bird may grow in all.
 const ROUNDS: usize = 12;
 const GROWTH: f32 = 1.03;
-const EXTRA: f32 = 1.35;
+pub(crate) const EXTRA: f32 = 1.35;
 /// A bird that looks this many degrees better in another pose gets smaller by up to this factor so that it
 /// has room for it.
 const WORTH: f32 = 10.0;
@@ -78,6 +80,8 @@ const SHAKING: usize = 12;
 const LAST_SHAKE: usize = 84;
 const SHAKEN: f32 = 0.88;
 const LAST: f32 = 1.9;
+/// Rounds in which birds only fill the room between others that stay. Nobody shrinks in them.
+const FILLING: usize = 3 * SHAKING;
 
 /// Where birds can be.
 pub(crate) enum Room<'a> {
@@ -135,23 +139,62 @@ pub(crate) fn grow(
     Ok(places.map(|(k, bird)| table.place(k, bird)).collect())
 }
 
-/// Like [`grow`], for birds that had to be small in the place of another one. Now each gets its own size.
-pub(crate) fn settle(
-    task: &Task,
+/// Lets some of these birds grow where they are, as far as the others leave them room, which stay exactly as they are. `sizes` says for
+/// the position of a place at which size its bird starts and at which it stops, or `None` if it stays. Its middle moves by at most
+/// `nudge` to the side, up or down, in diagonals of the canvas.
+pub(crate) fn grow_between(
+    birds: &[&Bird],
+    canvas: Point,
+    style: &Style,
     room: Room,
-    look: &(dyn Fn(Point) -> Look + Sync),
     places: &[Place],
-) -> Result<Vec<Place>> {
-    let common = median(
-        places
-            .iter()
-            .map(|place| place.size / task.weights[place.bird]),
-    );
-    let own = |place: &Place| Place {
-        size: common.unwrap_or(1.0) * task.weights[place.bird],
-        ..*place
+    sizes: &dyn Fn(usize) -> Option<[f32; 2]>,
+    nudge: f32,
+) -> Vec<Place> {
+    let task = Task {
+        birds: birds.to_vec(),
+        weights: vec![1.0; birds.len()],
+        sizes: vec![1.0; birds.len()],
+        largest: vec![f32::INFINITY; birds.len()],
+        usual: median(places.iter().map(|place| place.size)).unwrap_or(1.0),
+        sides: vec![None; birds.len()],
+        canvas,
+        style: style.clone(),
+        progress: &|_| Ok(()),
     };
-    grow(task, room, look, &Vec::from_iter(places.iter().map(own)))
+    let look = |_: Point| Look::AsPhotographed;
+    let mut table = Table::new(&task, room, &look);
+    let far = nudge * canvas.length();
+    let cell = |at: f32| (at / table.cell) as i32;
+    let home = |place: &Place| [place.at.x, place.at.y].map(|at| [cell(at - far), cell(at + far)]);
+    table.homes = places.iter().map(home).collect();
+    let gap = table.gap(task.usual);
+    let sizes = Vec::from_iter((0..places.len()).map(sizes));
+    table.order.retain(|k| sizes[*k].is_some());
+    let put = |(k, place): (usize, &Place)| {
+        let size = sizes[k].map_or(place.size, |[first, _]| first);
+        let stamp = table.stamp(k, Place { size, ..*place }, gap).into();
+        let at = [place.at.x, place.at.y].map(|at| (at / table.cell) as i32);
+        Packed { stamp, at }
+    };
+    let first = Vec::from_iter(places.iter().enumerate().map(put));
+    let most = Vec::from_iter(
+        sizes
+            .iter()
+            .map(|sizes| sizes.map_or(0.0, |[_, most]| most)),
+    );
+    let found = table.settled(first.clone(), &most, gap, FILLING, &|_| Ok(()));
+    let (packed, _) = found.expect("nobody stops it");
+    let place = |(k, bird): (usize, &Packed)| Place {
+        // A place on the grid is not exactly where the bird was.
+        at: match bird.at == first[k].at {
+            true => places[k].at,
+            false => table.place(k, bird).at,
+        },
+        size: bird.stamp.place.size,
+        ..places[k]
+    };
+    packed.iter().enumerate().map(place).collect()
 }
 
 /// The canvas as a grid of cells, and what is the same for all attempts.
@@ -172,6 +215,8 @@ struct Table<'a> {
     margin: f32,
     /// Where birds can be, from the center outward.
     spots: Vec<Spot>,
+    /// The areas that the middles of the birds may not leave, across and down. Empty if they can be everywhere.
+    homes: Vec<Area>,
     /// About the size at which the birds just have room.
     guess: f32,
 }
@@ -369,6 +414,7 @@ impl<'a> Table<'a> {
             margin,
             blocked: vec![false; (columns * rows) as usize],
             spots: Vec::new(),
+            homes: Vec::new(),
             guess: (cover * area / weights.sum::<f32>()).sqrt(),
         };
         if let Room::Within(shape) = table.room {
@@ -504,6 +550,9 @@ impl<'a> Table<'a> {
         let here = from_fn(|axis| bird.stamp.area[axis].map(|cell| cell + bird.at[axis]));
         let seen = Cell::new(here);
         let near = |stamp: Rc<Stamp>| {
+            if !self.is_at_home(k, &stamp) {
+                return None;
+            }
             let (spans, area) = self.reach(&stamp, bird.at, gap);
             seen.set(around(seen.get(), area));
             self.fit(stamp, spans, area, taken, gap)
@@ -745,7 +794,8 @@ impl<'a> Table<'a> {
     /// is. `None` if it hardly differs.
     fn better_aimed(&self, k: usize, packed: &Packed) -> Option<(Place, f32)> {
         let now = packed.stamp.place;
-        if self.task.sides[k].is_some() {
+        // Birds that stay about where they are also keep their pose.
+        if self.task.sides[k].is_some() || !self.homes.is_empty() {
             return None;
         }
         let at = self.point(packed.at);
@@ -818,10 +868,24 @@ impl<'a> Table<'a> {
             }
         };
         let [left, top, right, bottom] = touches;
-        [
+        let mut room = [
             along(bounds.left, bounds.right, size.x, [left, right]),
             along(bounds.top, bounds.bottom, size.y, [top, bottom]),
-        ]
+        ];
+        if let Some(home) = self.homes.get(k) {
+            for ([first, last], home) in room.iter_mut().zip(home) {
+                [*first, *last] = home.map(|at| at.clamp(*first, *last));
+            }
+        }
+        room
+    }
+
+    /// Whether a bird of this size has room on the canvas without leaving the area in which it has to stay.
+    fn is_at_home(&self, k: usize, stamp: &Stamp) -> bool {
+        self.homes.get(k).is_none_or(|home| {
+            let mut axes = stamp.room.iter().zip(home);
+            axes.all(|([at, _], [first, last])| (first..=last).contains(&at))
+        })
     }
 
     /// The places near `at` to which a bird can move, and the area that has to be known for choosing one.
@@ -972,7 +1036,6 @@ mod tests {
                 usual: 100.0,
                 sides: vec![None; birds.len()],
                 canvas: Point::new(900.0, 600.0),
-                near: None,
                 style: Style {
                     spacing,
                     ..Style::of(Layout::Packed)

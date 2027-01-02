@@ -361,19 +361,24 @@ struct Places {
 }
 
 impl Places {
-    /// As long as birds are still to come, every bird that was there is still there, at the same place.
+    /// As long as birds are still to come, every bird that was there is still there, at the same place. Afterwards, some leave, and the
+    /// others only move a little while they grow.
     #[track_caller]
     fn look(&mut self, gui: &Gui) {
         let app = gui.state();
         let now = app.views.collages.places_now();
-        let has_left = |(bird, at): (&u32, &[f32; 2])| {
-            let now = now.get(bird).map(|now| egui::Pos2::from(*now));
-            now.is_none_or(|now| (now - egui::Pos2::from(*at)).length() > 0.05)
+        let far = |(bird, at): (&u32, &[f32; 2])| {
+            let now = egui::Pos2::from(*now.get(bird)?);
+            Some((now - egui::Pos2::from(*at)).length())
         };
-        if self.last.iter().any(has_left) {
+        let far = Vec::from_iter(self.last.iter().map(far));
+        // A cutout can have another middle than the round piece.
+        if far.iter().any(|far| far.is_none_or(|far| far > 0.05)) {
             let Missing { photos, birds, .. } = app.wait.missing;
             let left = photos.left() + birds.left();
             assert_eq!(left, 0, "{now:?} after {:?}", self.last);
+            let stay = far.iter().flatten().all(|far| *far < 0.2);
+            assert!(stay, "{now:?} after {:?}", self.last);
             self.changes += 1;
         }
         self.last = now;

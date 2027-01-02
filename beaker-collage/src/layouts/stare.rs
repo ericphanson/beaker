@@ -6,7 +6,7 @@ use super::packed::fill;
 use super::{Arranged, Task};
 use crate::bird::Bird;
 use crate::geometry::{median, Point};
-use crate::packing::{pack, settle, Room};
+use crate::packing::{pack, Room};
 use crate::place::{Place, Posed};
 use crate::reason::{Reason, Source, SAME_SIZE};
 use crate::setting::Setting;
@@ -39,15 +39,12 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
     let mut birds = task.birds.clone();
     birds[star] = &as_photographed;
     let mut weights = task.weights.clone();
-    let larger = task.sizes[star] * task.style.dials.get(Dial::Middle).unwrap_or(LARGER);
+    let larger = weight(task, star);
     weights[star] = larger;
     let areas = weights.iter().map(|weight| weight * weight).sum::<f32>();
     let size = (COVERED * task.canvas.x * task.canvas.y / areas).sqrt() * larger;
     let (head, _) = task.birds[star].head.unwrap_or_default();
-    let first = match &task.near {
-        Some(near) => near[star],
-        None => Place::new(star, middle, size),
-    };
+    let first = Place::new(star, middle, size);
     let mut face = first.frame().to_canvas(head);
     let packed = Task {
         birds,
@@ -58,10 +55,7 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
     for _ in 0..ROUNDS {
         let look = |at: Point| task.look(face, (at - face).angle() + 90.0);
         let room = Room::Around(middle);
-        places = match &task.near {
-            Some(near) => settle(&packed, room, &look, near)?,
-            None => pack(&packed, room, &look)?,
-        };
+        places = pack(&packed, room, &look)?;
         // Only now it is known where the face is.
         let place = places[star];
         let moved = place.frame().to_canvas(head) - face;
@@ -100,20 +94,34 @@ pub(crate) fn arrange(task: &Task, star: Option<usize>) -> Result<Arranged> {
         let look = task.look(face, (place.at - face).angle() + 90.0);
         (place.bird != star).then_some(look)
     };
-    let others = places.iter().filter(|place| place.bird != star);
-    let usual = median(others.map(|place| place.size));
-    let is_larger = usual.is_some_and(|usual| places[star].size > SAME_SIZE.end() * usual);
-    let reason = || (star, why(&task.birds, star, is_chosen, is_larger));
     Ok(Arranged {
         looks: places.iter().map(look).collect(),
-        reasons: usual.map(|_| reason()).into_iter().collect(),
+        reasons: Vec::from_iter(reason(&task.birds, star, is_chosen, &places)),
         center: face,
         setting: Setting::default(),
         places,
     })
 }
 
-/// Why this bird is the star.
+/// The weight of the star.
+pub(super) fn weight(task: &Task, star: usize) -> f32 {
+    task.sizes[star] * task.style.dials.get(Dial::Middle).unwrap_or(LARGER)
+}
+
+/// Why this bird is the star, if there are others.
+pub(super) fn reason(
+    birds: &[&Bird],
+    star: usize,
+    is_chosen: bool,
+    places: &[Place],
+) -> Option<(usize, Reason)> {
+    let middle = places.iter().find(|place| place.bird == star)?;
+    let others = places.iter().filter(|place| place.bird != star);
+    let usual = median(others.map(|place| place.size))?;
+    let is_larger = middle.size > SAME_SIZE.end() * usual;
+    Some((star, why(birds, star, is_chosen, is_larger)))
+}
+
 fn why(birds: &[&Bird], star: usize, is_chosen: bool, is_larger: bool) -> Reason {
     let so = match is_larger {
         true => "In the middle and larger than the others",

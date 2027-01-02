@@ -134,7 +134,6 @@ pub(crate) fn arrange(task: &Task, shape: &Shape) -> Result<Arranged> {
         weights: all().map(|k| task.weights[k]).collect(),
         largest: all().map(|k| task.largest[k]).collect(),
         sides: vec![None; enough],
-        near: task.near.clone().filter(|_| enough == count),
         ..task.clone()
     };
     let look = |at: Point| task.look(center, (at - center).angle() + 90.0);

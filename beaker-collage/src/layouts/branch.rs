@@ -333,7 +333,6 @@ pub fn seats(
         usual: 1.0,
         sides: vec![None; count],
         canvas,
-        near: None,
         style: Style::of(Layout::Branch),
         progress: &|_| Ok(()),
         birds,

@@ -16,6 +16,7 @@ pub(crate) mod ring;
 pub(crate) mod shape;
 mod spread;
 pub(crate) mod stare;
+pub(crate) mod stay;
 pub(crate) mod wires;
 
 use crate::aim::Look;
@@ -41,9 +42,6 @@ pub(crate) struct Arranged {
     pub reasons: Vec<(usize, Reason)>,
 }
 
-/// What it costs, in square degrees, if a bird that should stay near its place moves as far as it is large.
-const AWAY: f32 = 2000.0;
-
 /// The birds of a layout, and the canvas on which to place them.
 #[derive(Clone)]
 pub(crate) struct Task<'a> {
@@ -59,8 +57,6 @@ pub(crate) struct Task<'a> {
     /// For birds that are cut off, the sides of the canvas at which they have to be.
     pub sides: Vec<Option<Side>>,
     pub canvas: Point,
-    /// Where the birds were before, if they should stay near these places.
-    pub near: Option<Vec<Place>>,
     pub style: Style,
     /// Called with the fraction that is done. Fails if the caller wants to stop.
     pub progress: &'a (dyn Fn(f32) -> anyhow::Result<()> + Sync),
@@ -80,13 +76,6 @@ impl Task<'_> {
             Gaze::Around => Look::Toward(along),
             Gaze::At(p) => Look::At(Point::new(p.x * self.canvas.x, p.y * self.canvas.y)),
         }
-    }
-
-    /// What it costs, in square degrees, if a bird gets a place here that should stay near the one that it had.
-    pub fn away(&self, bird: usize, at: Point) -> f32 {
-        let near = self.near.iter().map(|near| near[bird]);
-        let sizes = near.map(|place| (place.at - at).length() / place.size);
-        sizes.map(|sizes| AWAY * sizes * sizes).sum()
     }
 }
 
