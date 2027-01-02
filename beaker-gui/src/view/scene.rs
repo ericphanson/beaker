@@ -1710,6 +1710,7 @@ impl Collages {
                         wish.size,
                         air,
                         wish.most,
+                        wish.sizes,
                         wish.arranged,
                         wish.is_still,
                     )
