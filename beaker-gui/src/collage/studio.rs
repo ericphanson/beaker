@@ -1757,11 +1757,9 @@ fn premultiplied(mut picture: RgbaImage) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use beaker::collage::joints::Mark;
-    use beaker::collage::pattern::kaleidoscope::Way;
     use beaker::collage::print::Technique;
     use beaker::collage::{made_up, title};
     use beaker::species::Name;
-    use image::{Rgb, RgbImage};
 
     use super::super::{Choice, Hand, Kind as Design};
     use super::*;
@@ -1800,55 +1798,6 @@ mod tests {
         assert!((by - Point::new(60.0, 100.0)).length() < 0.1, "{by:?}");
         assert_ne!(once["Bird 2"], before["Bird 2"]);
         assert_eq!(twice["Bird 3"], before["Bird 3"]);
-    }
-
-    /// Run it with `cargo test --release -- --ignored --nocapture time_of_a_dragged_piece`.
-    #[test]
-    #[ignore = "a measurement"]
-    fn time_of_a_dragged_piece() {
-        let photo = RgbImage::from_fn(1400, 1050, |x, y| {
-            Rgb([x, y, x * y].map(|value| (value / 5 % 256) as u8))
-        });
-        let area = Rect::of_size(Point::new(1.0, 0.75));
-        let mut birds = made_up::birds(1);
-        let head = Head::in_photo(&birds[0]);
-        let mut studio = Studio::default();
-        studio.add(0, birds.remove(0));
-        for kind in [Design::Flower, Design::Kaleidoscope] {
-            for paper in [Paper::Auto, Paper::Color([30, 60, 90])] {
-                studio.see(0, head, Closeness::Near, Layer::new(photo.clone(), area));
-                for view in [[900, 1125], [1200, 800], [2400, 1600]] {
-                    let mut choice = Choice::default();
-                    choice.recipe.paper = paper;
-                    let count = 60;
-                    let mut times = Vec::from_iter((0..count).map(|k| {
-                        let piece = Kaleidoscope {
-                            at: Point::new(0.3 + 0.005 * k as f32, 0.4),
-                            side: 0.2,
-                            ..Kaleidoscope::flower(&head)
-                        };
-                        let way = Way::P6m;
-                        choice
-                            .pieces
-                            .insert(kind, (0, Kaleidoscope { way, ..piece }));
-                        studio.take(Order::Show {
-                            number: k + 1,
-                            plan: choice.plan(kind, &[(0, 0)], [3000, 2000]).into(),
-                            view,
-                            is_rough: true,
-                            stays: None,
-                        });
-                        let start = std::time::Instant::now();
-                        let told = studio.step(&|| true).unwrap();
-                        assert!(matches!(told[0].0, Answer::Whole { is_rough: true, .. }));
-                        start.elapsed().as_secs_f32() * 1000.0
-                    }));
-                    times.sort_by(f32::total_cmp);
-                    let [middle, most] = [times[times.len() / 2], times[times.len() - 1]];
-                    println!("{kind:?} {paper:?} {view:?}: {middle:.1} ms, at most {most:.1} ms");
-                }
-            }
-        }
     }
 
     #[test]

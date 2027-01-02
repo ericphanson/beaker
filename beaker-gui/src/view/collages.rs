@@ -2666,11 +2666,6 @@ impl Collages {
         self.turn(Knob::Own(dial), Turned::Done(value));
     }
 
-    /// Turns the knob "How many".
-    pub fn set_copies(&mut self, count: f32) {
-        self.turn(Knob::Copies, Turned::Done(count));
-    }
-
     pub fn item(&self, bird: u32) -> Item {
         self.cast.item(bird)
     }
@@ -2917,14 +2912,6 @@ impl Collages {
     /// The seats. Unlike what is shown, they do not depend on how many birds are cut out already.
     pub fn chosen(&self) -> Vec<u32> {
         self.list().to_vec()
-    }
-
-    pub fn has_print(&self) -> bool {
-        self.stage.is_whole()
-    }
-
-    pub fn set_title(&mut self, title: &str) {
-        self.commit(|choice| choice.recipe.title = title.into());
     }
 
     pub fn shown_title(&self) -> &str {

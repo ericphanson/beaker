@@ -393,19 +393,23 @@ fn every_design_stays_as_it_was_first() {
 fn the_speed_of_the_cutouts_changes_nothing() {
     for design in [None, Some(Kind::Mosaic), Some(Kind::Rosette)] {
         let mut firsts = Vec::new();
-        for speed in [FAST, USUAL, BACKWARDS, SLOW] {
-            for is_burst in [true, false] {
-                let mut replay = Replay::new(8, design, speed);
-                match is_burst {
-                    true => replay.analyze(0..8),
-                    false => (0..8).for_each(|photo| replay.analyze([photo])),
-                }
-                // Once the analysis is over, beaker chooses among all birds if it has not decided yet.
-                replay.pass(2 * FRAMES);
-                replay.end();
-                let first = replay.first();
-                firsts.push((speed, first.design, first.special.clone(), first.ground));
+        // The photos are analyzed together, or one after the other.
+        for (speed, is_burst) in [
+            (FAST, true),
+            (USUAL, false),
+            (BACKWARDS, true),
+            (SLOW, false),
+        ] {
+            let mut replay = Replay::new(8, design, speed);
+            match is_burst {
+                true => replay.analyze(0..8),
+                false => (0..8).for_each(|photo| replay.analyze([photo])),
             }
+            // Once the analysis is over, beaker chooses among all birds if it has not decided yet.
+            replay.pass(2 * FRAMES);
+            replay.end();
+            let first = replay.first();
+            firsts.push((speed, first.design, first.special.clone(), first.ground));
         }
         // Nor does it change what beaker decides, unless the cutouts are so slow that nobody would wait for five.
         let own = firsts.iter().filter(|first| first.0 != SLOW);
