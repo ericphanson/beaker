@@ -1,7 +1,7 @@
 //! File, undo, remembered flights and films share the same playback clock.
 use super::*;
 
-pub const SAVE_VERSION: u32 = 4;
+pub const SAVE_VERSION: u32 = 5;
 
 #[derive(Serialize, Deserialize)]
 pub struct Record {
@@ -21,6 +21,9 @@ pub struct Record {
     pub later_at: Option<(u32, usize)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morning: Option<Morning>,
+    // Health starts with an edit, so only its position in the log matters.
+    #[serde(default)]
+    pub health_from: usize,
 }
 
 impl Record {
@@ -31,7 +34,7 @@ impl Record {
                 (1, None, None, None) => (now, now, now),
                 (2, a, None, None) => (a, now, now),
                 (3, a, b, None) => (a, b, now),
-                (SAVE_VERSION, a, b, c) => (a, b, c),
+                (4 | SAVE_VERSION, a, b, c) => (a, b, c),
                 _ => return None,
             };
         // Absent boundaries precede the start of the record. A player can
@@ -56,13 +59,16 @@ impl Record {
                 return None;
             }
         }
-        Some(World::start(
-            self.seed,
-            cast,
-            legacy,
-            abilities_at,
-            later_at,
-        ))
+        if self.health_from > self.record.len() || (self.version < 5 && self.health_from != 0) {
+            return None;
+        }
+        let mut world = World::start(self.seed, cast, legacy, abilities_at, later_at);
+        world.health_from = if self.version < 5 {
+            self.record.len()
+        } else {
+            self.health_from
+        };
+        Some(world)
     }
 
     pub fn replay(&self, cast: &[Trait]) -> Option<World> {
@@ -89,6 +95,7 @@ impl World {
         Record {
             version: SAVE_VERSION,
             morning: self.morning,
+            health_from: self.health_from.min(self.record.len()),
             seed: self.seed,
             frame: self.frame,
             record: self.record.clone(),
@@ -114,6 +121,7 @@ impl World {
             self.abilities_at.map(clip),
             self.later_at.map(clip),
         );
+        world.health_from = self.health_from.min(count);
         world.play(cast, self.record.get(..count)?, end)?;
         world.morning = self.morning.filter(|m| m.frame <= end && m.edits <= count);
         Some(world)
@@ -155,7 +163,7 @@ impl World {
             }
         }
         self.advance(end - self.frame, cast);
-        Some(())
+        (self.frame == end).then_some(())
     }
 }
 
@@ -180,6 +188,7 @@ mod tests {
             abilities_at: None,
             later_at: None,
             morning: None,
+            health_from: 0,
         }
     }
 

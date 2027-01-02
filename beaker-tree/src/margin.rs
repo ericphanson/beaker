@@ -218,7 +218,7 @@ impl World {
             .map(|e| json!({"frame":e.frame,"text":e.text,"priority":!e.newcomers.is_empty() || !e.losses.is_empty()}));
         let plate=self.rings.last().map(|r|json!({"frame":r.year*YEAR,"text":format!("A new plate from year {} is in the field book.",r.year)}));
         let gift=self.gift().map(|n|json!({"frame":n.frame,"site":n.site,"text":n.text,"key":if Some(n)==self.gifts.ivy.as_ref() {"gift/0"}else{"gift/1"}}));
-        json!({"gift":gift,"evening":evening,"plate":plate,"date":date(self.frame),"rewind":rewind,"hour":self.hour(),"day":self.frame/DAY%2+1,"season":self.season(),"weather":self.weather,
+        json!({"dead":self.dead(),"health":self.health(),"gift":gift,"evening":evening,"plate":plate,"date":date(self.frame),"rewind":rewind,"hour":self.hour(),"day":self.frame/DAY%2+1,"season":self.season(),"weather":self.weather,
      "sap":self.sap,"water":self.water,"changes":self.record.len(),"net":self.net,"present":present,"seen":self.seen,"frame":self.frame,"latest":latest,"rank":self.rank(),"trees":self.trees})
     }
     pub fn panel(&self, key: &str, cast: &[Trait]) -> Value {

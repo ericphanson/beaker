@@ -170,6 +170,11 @@ pub struct World {
     later_at: Option<(u32, usize)>,
     #[serde(default)]
     before_v4: bool,
+    // Only new cuts can start a decline. Saved histories before v5 are safe.
+    #[serde(default)]
+    health_from: usize,
+    #[serde(default)]
+    bare_since: Option<u32>,
     pub sap: i32,
     pub water: i32,
     pub sugar: Flow,
@@ -237,6 +242,8 @@ impl World {
             before_abilities: abilities_at.is_some(),
             later_at,
             before_v4: later_at.is_some(),
+            health_from: 0,
+            bare_since: None,
             sap: 34,
             water: 36,
             sugar: Flow::default(),
@@ -293,8 +300,28 @@ impl World {
     pub fn pulse(&self) -> u32 {
         self.frame / PULSE
     }
+    /// A storm or an empty store alone cannot end a game. The last living
+    /// branch must have been cut by the player and left bare for six days.
+    fn deadline(&self) -> Option<u32> {
+        self.bare_since.map(|at| at + 6 * DAY)
+    }
+    pub fn dead(&self) -> bool {
+        self.deadline().is_some_and(|end| self.frame >= end)
+    }
+    pub fn health(&self) -> Option<String> {
+        let left = self.deadline()?.saturating_sub(self.frame).div_ceil(DAY);
+        Some(match left {
+            0 => "The tree died. Undo a cut, restore a save or start again.".into(),
+            1 => "Last day! Grow a branch from the trunk to save the tree.".into(),
+            _ => format!("Bare crown · {left} days left. Grow a branch from the trunk."),
+        })
+    }
     pub fn advance(&mut self, frames: u32, cast: &[Trait]) {
-        let to = self.frame.saturating_add(frames).min(LAST);
+        let to = self
+            .frame
+            .saturating_add(frames)
+            .min(LAST)
+            .min(self.deadline().unwrap_or(LAST));
         while (self.pulse() + 1) * PULSE <= to {
             self.frame = (self.pulse() + 1) * PULSE;
             if self.frame.is_multiple_of(DAY) {
