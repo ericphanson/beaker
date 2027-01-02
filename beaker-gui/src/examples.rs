@@ -227,6 +227,7 @@ mod tests {
         let post = Post {
             news: sender,
             ctx: egui::Context::default(),
+            hands: Arc::new(crate::work::hands::Threads),
         };
         let options = Options::default();
         let (kept, diary) = (Arc::new(Kept::new(None)), Arc::new(Diary::new(None)));

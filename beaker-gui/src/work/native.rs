@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,7 @@ use beaker::watch::{Event, Watch};
 use egui::{ColorImage, Rect, TextureHandle, TextureOptions};
 
 use super::cuts::{problem, Cuts, Step, Told};
+use super::hands::{once, Hands, Next, Wake, Work};
 use super::{
     check_part, copy, copy_name, crop, cutout_name, files, joints_file, joints_name, made_by,
     on_screen, read_joints, tile_from_copy, tile_of, Excerpt, Known, News, Options, Post, Program,
@@ -71,7 +72,7 @@ impl Drop for Handle {
 #[derive(Default)]
 pub struct Queue {
     list: Mutex<List>,
-    more: Condvar,
+    wakes: OnceLock<Vec<Wake>>,
 }
 
 #[derive(Default)]
@@ -90,12 +91,18 @@ impl Queue {
     /// The photos on the screen are only of interest in a browser.
     pub fn replace(&self, wants: Vec<(Want, PathBuf)>, _: &[usize]) {
         self.list().wants = wants;
-        self.more.notify_all();
+        self.wake();
     }
 
     pub fn close(&self) {
         self.list().is_closed = true;
-        self.more.notify_all();
+        self.wake();
+    }
+
+    fn wake(&self) {
+        for wake in self.wakes.get().into_iter().flatten() {
+            wake();
+        }
     }
 
     fn done(&self, want: Want) {
@@ -133,10 +140,14 @@ impl Full {
     }
 }
 
-fn start(work: impl FnOnce(&Stop) + Send + 'static) -> Handle {
+fn start(
+    hands: &dyn Hands,
+    name: &'static str,
+    work: impl FnOnce(&Stop) + Send + 'static,
+) -> Handle {
     let stop = Stop::default();
     let handle = Handle(stop.clone());
-    thread::spawn(move || work(&stop));
+    hands.take(name, once(move || work(&stop)));
     handle
 }
 
@@ -276,7 +287,8 @@ pub fn analyze(
 
 /// Tells what `work` is doing and how it ends.
 fn working(post: Post, work: impl FnOnce(&Post, &Watch) -> Result<()> + Send + 'static) -> Handle {
-    start(move |stop| {
+    let hands = post.hands.clone();
+    start(&*hands, "analysis", move |stop| {
         let watch = Watch {
             tell: &|event| {
                 // The window hears about photos by other news.
@@ -494,37 +506,40 @@ fn analyze_all(
 
 /// Makes the pictures that are in the queue until it is closed.
 pub fn make_tiles(queue: Arc<Queue>, kept: Arc<Kept>, post: Post) {
-    for _ in 0..TILE_MAKERS {
-        let (queue, kept, post) = (queue.clone(), kept.clone(), post.clone());
-        thread::spawn(move || {
-            while let Some((want, path)) = next(&queue) {
-                let tile = make_tile(want, &path, &kept).map_err(|error| format!("{error:#}"));
-                post.send(News::Tile(want, tile));
-                queue.done(want);
-            }
-        });
-    }
+    let wakes = (0..TILE_MAKERS).map(|_| {
+        let (queue, kept, sender) = (queue.clone(), kept.clone(), post.clone());
+        let work = move || {
+            let (want, path) = match next(&queue) {
+                Ok(next) => next,
+                Err(next) => return next,
+            };
+            let tile = make_tile(want, &path, &kept).map_err(|error| format!("{error:#}"));
+            sender.send(News::Tile(want, tile));
+            queue.done(want);
+            Next::Again
+        };
+        post.hands.take("tiles", Box::new(work))
+    });
+    let _ = queue.wakes.set(wakes.collect());
+    // A list can have come before.
+    queue.wake();
     // Once per start is enough, and other work goes first.
-    thread::spawn(move || kept.shrink(MOST_BYTES));
+    post.hands
+        .take("cache", once(move || kept.shrink(MOST_BYTES)));
 }
 
 /// Waits for the next picture to make. Returns `None` once the queue is closed.
-fn next(queue: &Queue) -> Option<(Want, PathBuf)> {
+fn next(queue: &Queue) -> Result<(Want, PathBuf), Next> {
     let mut list = queue.list();
-    loop {
-        if list.is_closed {
-            return None;
-        }
-        while let Some((want, path)) = list.wants.pop() {
-            if list.in_hand.insert(want) {
-                return Some((want, path));
-            }
-        }
-        list = queue
-            .more
-            .wait(list)
-            .unwrap_or_else(PoisonError::into_inner);
+    if list.is_closed {
+        return Err(Next::Done);
     }
+    while let Some((want, path)) = list.wants.pop() {
+        if list.in_hand.insert(want) {
+            return Ok((want, path));
+        }
+    }
+    Err(Next::Rest(None))
 }
 
 fn make_tile(want: Want, path: &Path, kept: &Kept) -> Result<ColorImage> {
@@ -600,7 +615,8 @@ fn picture(ctx: &egui::Context, photo: &Photo, longest_side: u32) -> TextureHand
 
 /// Decodes one photo.
 pub fn read(i: usize, path: PathBuf, post: Post) {
-    thread::spawn(move || {
+    let hands = post.hands.clone();
+    let work = move || {
         let monitor = post.ctx.input(|input| {
             let points = input.viewport().monitor_size?;
             Some(points * input.pixels_per_point)
@@ -622,82 +638,126 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
             })
         });
         post.send(News::Full(i, full.map_err(|error| format!("{error:#}"))));
-    });
+    };
+    hands.take("photo", once(work));
 }
 
 /// Reads parts of a photo.
 pub fn excerpt(Excerpt { bird, path, parts }: Excerpt, post: Post) {
-    thread::spawn(move || {
+    let hands = post.hands.clone();
+    let work = move || {
         let photo = photo::read(&path).map_err(|error| format!("{error:#}"));
         for (closeness, area, density) in parts {
             let detail = photo.as_ref().map(|photo| Detail::of(photo, area, density));
             let detail = detail.map_err(String::clone);
             post.send(News::Excerpt(bird, closeness, detail));
         }
-    });
+    };
+    hands.take("excerpt", once(work));
 }
 
 /// Cuts out the birds of the last list until this is dropped.
 pub struct Cutting {
-    _work: Handle,
+    stop: Handle,
     lists: Sender<Vec<Cut>>,
+    wake: Wake,
+}
+
+impl Drop for Cutting {
+    fn drop(&mut self) {
+        self.stop.0.store(true, Ordering::Relaxed);
+        (self.wake)();
+    }
 }
 
 impl Cutting {
     pub fn start(options: Options, kept: Arc<Kept>, post: Post) -> Self {
         let (lists, wanted) = channel();
-        let work = start(move |stop| cut_all(&wanted, &options, &kept, &post, stop));
-        Self { _work: work, lists }
+        let stop = Stop::default();
+        let hands = post.hands.clone();
+        let cutter = CutAll {
+            lists: wanted,
+            options,
+            kept,
+            post,
+            stop: stop.clone(),
+            cuts: Cuts::default(),
+            tools: Tools::default(),
+            is_resting: false,
+        };
+        let wake = hands.take("cutouts", Box::new(cutter));
+        Self {
+            stop: Handle(stop),
+            lists,
+            wake,
+        }
     }
 
     pub fn replace(&self, cuts: Vec<Cut>) {
         let _ = self.lists.send(cuts);
+        (self.wake)();
     }
 
     /// A test does the work.
     #[cfg(test)]
     pub fn by_hand() -> (Self, Receiver<Vec<Cut>>) {
         let (lists, wanted) = channel();
-        let work = Handle(Stop::default());
-        (Self { _work: work, lists }, wanted)
+        let cutting = Self {
+            stop: Handle(Stop::default()),
+            lists,
+            wake: Arc::new(|| {}),
+        };
+        (cutting, wanted)
     }
 }
 
-fn cut_all(
-    lists: &Receiver<Vec<Cut>>,
-    options: &Options,
-    kept: &Kept,
-    post: &Post,
-    stop: &AtomicBool,
-) {
-    let watch = Watch {
-        tell: &|event| post.send(News::Cutting(event)),
-        stop,
-    };
-    let mut cuts = Cuts::default();
-    let mut tools = Tools::default();
-    while !watch.is_stopped() {
-        let next = cuts.next();
-        let wait = next.as_ref().map_or(REST, |_| Duration::ZERO);
-        let (step, cut) = match (lists.recv_timeout(wait), next) {
-            (Ok(list), _) => {
-                cuts.replace(list);
-                continue;
-            }
-            (Err(_), None) => {
-                // Open models take a lot of memory.
-                tools = Tools::default();
-                continue;
-            }
-            (Err(_), Some(next)) => next,
+struct CutAll {
+    lists: Receiver<Vec<Cut>>,
+    options: Options,
+    kept: Arc<Kept>,
+    post: Post,
+    stop: Stop,
+    cuts: Cuts,
+    tools: Tools,
+    is_resting: bool,
+}
+
+impl Work for CutAll {
+    fn step(&mut self) -> Next {
+        let Self {
+            options,
+            kept,
+            post,
+            cuts,
+            tools,
+            ..
+        } = self;
+        for list in self.lists.try_iter() {
+            cuts.replace(list);
+        }
+        let watch = Watch {
+            tell: &|event| post.send(News::Cutting(event)),
+            stop: &self.stop,
         };
+        if watch.is_stopped() {
+            return Next::Done;
+        }
+        let Some((step, cut)) = cuts.next() else {
+            if std::mem::replace(&mut self.is_resting, true) {
+                // Open models take a lot of memory.
+                *tools = Tools::default();
+                return Next::Rest(None);
+            }
+            return Next::Rest(Some(REST));
+        };
+        self.is_resting = false;
         let told = match step {
-            Step::Look => Ok(look(&mut cuts, kept)),
+            Step::Look => Ok(look(cuts, kept)),
             Step::Cut => tools.cut(&cut, options, kept, &watch).map(|cutout| {
                 let told = cuts.put(&cut, cutout);
                 told.into_iter().collect()
             }),
-            Step::Joints => tools.find_joints(&cut.path, &mut cuts, options, kept, &watch),
+            Step::Joints => tools.find_joints(&cut.path, cuts, options, kept, &watch),
         };
         // All birds that need this model next have the same problem.
         let told = told.or_else(|error| {
@@ -707,6 +767,7 @@ fn cut_all(
         for (number, told) in told.into_iter().flatten() {
             post.send(News::told(number, told));
         }
+        Next::Again
     }
 }
 
@@ -847,11 +908,13 @@ pub fn give(name: String, _: &'static str, bytes: Vec<u8>, _: bool, post: Post) 
 /// Writes what the owner decided into the diary.
 pub fn keep(diary: Arc<Diary>, entries: Vec<Entry>, post: Post) {
     diary.add(entries);
-    thread::spawn(move || {
+    let hands = post.hands.clone();
+    let work = move || {
         if let Err(error) = diary.write() {
             post.send(News::Trouble(format!("cannot save your changes: {error}")));
         }
-    });
+    };
+    hands.take("diary", once(work));
 }
 
 #[cfg(test)]
@@ -868,6 +931,7 @@ mod tests {
         Post {
             news: channel().0,
             ctx: egui::Context::default(),
+            hands: Arc::new(super::super::hands::Threads),
         }
     }
 
@@ -878,6 +942,7 @@ mod tests {
         let post = Post {
             news,
             ctx: egui::Context::default(),
+            hands: Arc::new(super::super::hands::Threads),
         };
         let cutting = Cutting::start(Options::default(), Kept::new(None).into(), post);
         for number in [0, 1 << 31, 1] {

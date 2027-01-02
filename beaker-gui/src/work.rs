@@ -32,6 +32,8 @@ use crate::save::{Plan, Shot};
 
 pub mod cuts;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod hands;
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -261,6 +263,8 @@ pub struct Job {
 pub struct Post {
     pub news: Sender<News>,
     pub ctx: egui::Context,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub hands: Arc<dyn hands::Hands>,
 }
 
 impl Post {

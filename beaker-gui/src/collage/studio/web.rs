@@ -68,7 +68,8 @@ impl Drop for Desk {
 }
 
 impl Desk {
-    pub fn open(ctx: &egui::Context) -> Self {
+    pub fn open(post: &crate::work::Post, _: &str) -> Self {
+        let ctx = &post.ctx;
         let id = LAST.with_borrow_mut(|last| {
             *last += 1;
             *last

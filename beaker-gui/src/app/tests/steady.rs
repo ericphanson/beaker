@@ -167,11 +167,12 @@ impl Replay {
         for _ in 0..frames {
             self.cut();
             self.step();
-            // Every picture is waited for, so that none is missed.
-            let start = Instant::now();
+            // Every picture is drawn before the next frame, so that none is missed.
+            let mut idle = 0;
             while self.collages().is_drawing() {
-                assert!(start.elapsed().as_secs() < 60, "a picture takes too long");
-                std::thread::sleep(Duration::from_millis(2));
+                let drawn = super::bench::bench().step(|_| true);
+                idle += usize::from(drawn.is_none());
+                assert!(idle < 100, "nobody draws the picture");
                 self.step();
             }
             self.look();

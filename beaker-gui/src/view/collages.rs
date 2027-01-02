@@ -69,6 +69,7 @@ use crate::style::{bold, ground, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::Action;
 use crate::wait::{self, Rest};
 use crate::widgets::{self, Button, Look as Tone, Turned};
+use crate::work::Post;
 
 /// Previews show no more birds than this, because they are small.
 const FEW: usize = 9;
@@ -677,7 +678,7 @@ impl Collages {
     }
 
     /// Takes a picture of a bird from `work::Cutting`.
-    pub fn put(&mut self, ctx: &Context, number: u32, cutout: Result<Box<Cutout>, NoCutout>) {
+    pub fn put(&mut self, post: &Post, number: u32, cutout: Result<Box<Cutout>, NoCutout>) {
         if self.gives_up() || !self.cast.put(number, &cutout, &self.choice.wanted) {
             return;
         }
@@ -685,10 +686,10 @@ impl Collages {
             return;
         };
         self.live
-            .get_or_insert_with(|| Desk::open(ctx))
+            .get_or_insert_with(|| Desk::open(post, "picture"))
             .add(number, &cutout);
         self.side
-            .get_or_insert_with(|| Desk::open(ctx))
+            .get_or_insert_with(|| Desk::open(post, "previews"))
             .add(number, &cutout.at_most(SMALL_CUTOUT));
     }
 

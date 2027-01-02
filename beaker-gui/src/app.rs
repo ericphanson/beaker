@@ -209,11 +209,31 @@ struct Saving {
 
 impl App {
     pub fn new(ctx: &egui::Context, paths: Vec<PathBuf>, folders: Folders) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        let hands = Arc::new(work::hands::Threads);
+        Self::with(
+            ctx,
+            paths,
+            folders,
+            #[cfg(not(target_arch = "wasm32"))]
+            hands,
+        )
+    }
+
+    /// The same with others who do the work.
+    pub fn with(
+        ctx: &egui::Context,
+        paths: Vec<PathBuf>,
+        folders: Folders,
+        #[cfg(not(target_arch = "wasm32"))] hands: Arc<dyn work::hands::Hands>,
+    ) -> Self {
         crate::style::apply(ctx);
         let (sender, news) = channel();
         let post = Post {
             news: sender,
             ctx: ctx.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            hands,
         };
         let config = |name: &str| folders.config.as_ref().map(|folder| folder.join(name));
         let kept = Arc::new(Kept::new(folders.cache.clone()));
@@ -749,7 +769,7 @@ impl App {
                 let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
                 cutouts::note(&mut self.cuts, number, is_round);
                 self.note_cuts();
-                self.views.collages.put(ctx, number, cutout);
+                self.views.collages.put(&self.post, number, cutout);
             }
             News::Traced(number, traced) => {
                 outline::note(&mut self.cuts, number, &traced);
@@ -870,7 +890,7 @@ impl App {
         let (sender, news) = channel();
         let post = Post {
             news: sender,
-            ctx: self.post.ctx.clone(),
+            ..self.post.clone()
         };
         self.saving = Some(Saving {
             handle: Some(work::save(job, folder, post)),

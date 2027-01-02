@@ -3,7 +3,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
-use std::thread;
 
 use beaker::collage::pattern::kaleidoscope::{Head, Layer};
 use beaker::collage::{Decoration, Scenery, Typeface};
@@ -12,6 +11,8 @@ use image::RgbImage;
 use super::{Order, Studio, Told};
 use crate::collage::cutouts::Cutout;
 use crate::collage::{Closeness, Detail};
+use crate::work::hands::{Next, Wake, Work};
+use crate::work::Post;
 
 enum Message {
     Bird(u32, Box<Cutout>),
@@ -29,6 +30,7 @@ pub struct Desk {
     orders: Sender<Message>,
     answers: Receiver<Told>,
     is_open: Arc<AtomicBool>,
+    wake: Wake,
     #[cfg(test)]
     by_hand: Option<by_hand::Studio>,
 }
@@ -36,29 +38,40 @@ pub struct Desk {
 impl Drop for Desk {
     fn drop(&mut self) {
         self.is_open.store(false, Ordering::Relaxed);
+        (self.wake)();
     }
 }
 
 impl Desk {
-    pub fn open(ctx: &egui::Context) -> Self {
+    pub fn open(post: &Post, name: &'static str) -> Self {
         #[cfg(test)]
         if let Some(by_hand) = by_hand::open() {
             return Self {
                 orders: channel().0,
                 answers: channel().1,
                 is_open: Arc::default(),
+                wake: Arc::new(|| {}),
                 by_hand: Some(by_hand),
             };
         }
         let (orders, inbox) = channel();
         let (outbox, answers) = channel();
         let is_open = Arc::new(AtomicBool::new(true));
-        let (ctx, is_wanted) = (ctx.clone(), is_open.clone());
-        thread::spawn(move || work(&inbox, &outbox, &ctx, &is_wanted));
+        let wake = post.hands.take(
+            name,
+            Box::new(Job {
+                studio: Studio::default(),
+                inbox,
+                outbox,
+                ctx: post.ctx.clone(),
+                is_open: is_open.clone(),
+            }),
+        );
         Self {
             orders,
             answers,
             is_open,
+            wake,
             #[cfg(test)]
             by_hand: None,
         }
@@ -70,6 +83,7 @@ impl Desk {
             return by_hand.hear(message);
         }
         let _ = self.orders.send(message);
+        (self.wake)();
     }
 
     /// One that a browser has stopped.
@@ -81,6 +95,7 @@ impl Desk {
             orders: channel().0,
             answers,
             is_open: Arc::default(),
+            wake: Arc::new(|| {}),
             by_hand: None,
         }
     }
@@ -134,38 +149,33 @@ impl Desk {
     }
 }
 
-fn work(
-    inbox: &Receiver<Message>,
-    outbox: &Sender<Told>,
-    ctx: &egui::Context,
-    is_open: &AtomicBool,
-) {
-    let mut studio = Studio::default();
-    let mut is_idle = true;
-    loop {
-        let mut message = if is_idle {
-            inbox.recv().ok()
-        } else {
-            inbox.try_recv().ok()
+struct Job {
+    studio: Studio,
+    inbox: Receiver<Message>,
+    outbox: Sender<Told>,
+    ctx: egui::Context,
+    is_open: Arc<AtomicBool>,
+}
+
+impl Work for Job {
+    fn step(&mut self) -> Next {
+        for message in self.inbox.try_iter() {
+            take(&mut self.studio, message);
+        }
+        let is_open = || self.is_open.load(Ordering::Relaxed);
+        if !is_open() {
+            return Next::Done;
+        }
+        let Some(told) = self.studio.step(&is_open) else {
+            return Next::Rest(None);
         };
-        if is_idle && message.is_none() {
-            return;
-        }
-        while let Some(new) = message {
-            take(&mut studio, new);
-            message = inbox.try_recv().ok();
-        }
-        if !is_open.load(Ordering::Relaxed) {
-            return;
-        }
-        let told = studio.step(&|| is_open.load(Ordering::Relaxed));
-        is_idle = told.is_none();
-        for told in told.into_iter().flatten() {
-            if outbox.send(told).is_err() {
-                return;
+        for told in told {
+            if self.outbox.send(told).is_err() {
+                return Next::Done;
             }
-            ctx.request_repaint();
+            self.ctx.request_repaint();
         }
+        Next::Again
     }
 }
 

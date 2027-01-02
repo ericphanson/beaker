@@ -1,4 +1,5 @@
 mod animation;
+mod bench;
 mod library;
 mod scene;
 mod series;
@@ -48,7 +49,7 @@ fn gui_at(frames: f32, size: [f32; 2], paths: Vec<PathBuf>, folders: Folders) ->
     // Names of folders for tests can have letters that the fonts of beaker lack.
     let mut gui = builder
         .allow_missing_glyphs()
-        .build_eframe(|cc| App::new(&cc.egui_ctx, paths, folders));
+        .build_eframe(|cc| App::with(&cc.egui_ctx, paths, folders, Arc::new(bench::bench())));
     step(&mut gui);
     gui
 }
@@ -185,13 +186,33 @@ fn all(gui: &Gui) -> String {
     Vec::from_iter(labels).join(" | ")
 }
 
+/// The work that no test of this kind looks at.
+const ASIDE: &str = "previews";
+
+/// Does work and frames in turns until this is true. Nobody waits for time to pass.
+#[track_caller]
+fn work_until(gui: &mut Gui, is_there: impl Fn(&Gui) -> bool) {
+    let bench = bench::bench();
+    for _ in 0..3000 {
+        let is_first = |name: &str| name != ASIDE;
+        for _ in 0..20 {
+            // The small pictures come last.
+            if bench.step(is_first).is_none() && bench.step(|_| true).is_none() {
+                break;
+            }
+        }
+        gui.step();
+        if is_there(gui) {
+            return;
+        }
+    }
+    panic!("still open: {:?}, {}", bench.open(), all(gui));
+}
+
 #[track_caller]
 fn wait_until(gui: &mut Gui, is_there: impl Fn(&Gui) -> bool) {
-    let start = Instant::now();
-    while !is_there(gui) {
-        assert!(start.elapsed() < Duration::from_secs(60), "{}", all(gui));
-        std::thread::sleep(Duration::from_millis(10));
-        step(gui);
+    if !is_there(gui) {
+        work_until(gui, is_there);
     }
     // What has just appeared can still move, and a click would miss it.
     step(gui);
@@ -722,7 +743,8 @@ fn cutouts() -> Folders {
             index,
             bird: bird.clone(),
             habitat: photo.record.habitat.map(|habitat| habitat.name),
-            has_round: true,
+            // Otherwise the model would cut out all birds again for each test.
+            has_round: false,
             has_cutout: false,
             with_joints: false,
         });
@@ -731,6 +753,7 @@ fn cutouts() -> Folders {
         let post = Post {
             news,
             ctx: gui.ctx.clone(),
+            hands: Arc::new(work::hands::Threads),
         };
         let kept = Kept::new(Some(folder.clone()));
         // Otherwise an animation would need the model for the joints.
@@ -757,32 +780,35 @@ fn cutouts() -> Folders {
     }
 }
 
-/// Waits until the collage is finished.
+/// Does the work until the collage is finished.
+#[track_caller]
 fn settle(gui: &mut Gui) {
-    let start = std::time::Instant::now();
     gui.run_steps(3);
-    while !gui.state().views.collages.is_done() {
-        assert!(
-            start.elapsed().as_secs() < 120,
-            "the collage does not get done: {}",
-            gui.state().views.collages.state()
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    let bench = bench::bench();
+    for _ in 0..3000 {
+        if gui.state().views.collages.is_done() {
+            return gui.run_steps(3);
+        }
+        while bench.step(|name| name != ASIDE).is_some() {}
         gui.step();
     }
-    gui.run_steps(3);
+    let state = gui.state().views.collages.state();
+    panic!("still open: {:?}, {state}", bench.open());
 }
 
-/// Waits until all birds are cut out and the collage is finished.
+/// Does the work until all birds are cut out and the collage is finished.
+#[track_caller]
 fn cut_out(gui: &mut Gui) {
-    let start = Instant::now();
     gui.run_steps(3);
-    while gui.state().views.collages.is_cutting() {
-        assert!(start.elapsed().as_secs() < 300, "cutting out does not end");
-        std::thread::sleep(Duration::from_millis(50));
+    let bench = bench::bench();
+    for _ in 0..3000 {
+        if !gui.state().views.collages.is_cutting() {
+            return settle(gui);
+        }
+        while bench.step(|name| name != ASIDE).is_some() {}
         gui.step();
     }
-    settle(gui);
+    panic!("still open: {:?}", bench.open());
 }
 
 #[test]
