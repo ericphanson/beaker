@@ -11,7 +11,7 @@ use super::curves::between;
 use super::*;
 use crate::scene::air::Air;
 use crate::scene::paint::skin;
-use crate::scene::{Changes, Choice, Plant, Plot, Scene, Stage};
+use crate::scene::{Choice, Plant, Plot, Scene, Stage};
 use crate::{Lively, Skin};
 
 struct Reader<'a> {
@@ -385,7 +385,6 @@ fn scene(
     let skins: Arc<[Skin]> = birds.iter().map(skin).collect();
     let choice = Choice {
         keys: Vec::new(),
-        changes: Changes::default(),
         stage: Some(Stage::of(scenery)),
         size: [600, 400],
         seconds,

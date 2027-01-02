@@ -246,7 +246,6 @@ pub struct Choice {
     /// The [key](crate::key) of each bird. What chance decides about a bird depends on the seed and on its key. Without keys, it
     /// depends on the positions in the list. With them, the order of the list doesn't matter.
     pub keys: Vec<u32>,
-    pub changes: Changes,
 }
 
 /// A bird that flies away and comes back.
@@ -257,19 +256,6 @@ pub struct Journey {
     /// When it is away: from the second of the film at which it leaves to that at which it is back. Both are in their order, and it
     /// can come back after the end, in the next loop. Empty if nobody has chosen that.
     pub away: Vec<[f32; 2]>,
-}
-
-/// What somebody has changed since the birds got their places. All others stay where they are.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Changes {
-    /// Birds that were taken out. Nobody gets their places.
-    pub out: Vec<usize>,
-    /// Birds that were put in one by one, in this order. If there is no place for one of them, all birds get new places.
-    pub wanted: Vec<usize>,
-    /// Birds that weren't in the list then. They are only there if there is room for more, or if they are `wanted`.
-    pub new: Vec<usize>,
-    /// How many birds there are at most now, if not as many as before.
-    pub most: Option<usize>,
 }
 
 /// The number of a photo, and of its series.

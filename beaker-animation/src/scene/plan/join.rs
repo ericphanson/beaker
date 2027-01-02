@@ -14,7 +14,7 @@ const BESIDE: f32 = 0.04;
 /// How high a wire is above and below everything else, as a part of the canvas.
 const APART: f32 = 0.03;
 
-impl Planner<'_> {
+impl Planner {
     /// Gives a bird a free place, and something to do there. Returns whether there is one.
     pub fn join(&mut self, player: Player) -> bool {
         // What was decided for all is decided for this bird alone now.

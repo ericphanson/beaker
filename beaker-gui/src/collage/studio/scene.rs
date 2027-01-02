@@ -12,7 +12,7 @@ use beaker_animation::live::{About, Live, Staged};
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
-use beaker_animation::scene::{frame, Changes, Choice, Light, Plot, Reel, Stage};
+use beaker_animation::scene::{frame, Choice, Light, Plot, Reel, Stage};
 use beaker_animation::{Bone, Fix, Lively, Reason, Scene, Skin};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
@@ -450,7 +450,6 @@ impl Studio {
             // The collage has only one photo of each series, unless a person wants more.
             shots: Vec::new(),
             keys,
-            changes: Changes::default(),
         };
         let scene = Scene::new(&birds, &skins, &choice);
         let scale = view[0] as f32 / scene.size[0] as f32;

@@ -13,7 +13,7 @@ const MOST_COVERED: f32 = 0.85;
 /// Those that stand or swim beside each other.
 const SIDE_BY_SIDE: [&[Role]; 2] = [&[Role::Walk], &[Role::Swim, Role::Wade]];
 
-impl Planner<'_> {
+impl Planner {
     /// The birds for which there is no room, and why. `ranks` has the best birds first, which stay. Birds that somebody has chosen stay as
     /// well, and so does one that flies away and comes back.
     pub fn too_many(&self, players: &[Player], ranks: &[usize]) -> Vec<(usize, Reason)> {

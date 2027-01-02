@@ -70,7 +70,7 @@ impl Sizes {
 }
 
 /// How many times as large as they would be there birds are. It is the same for all that stand, swim or sit, because people compare them.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Larger {
     /// In the air. `None` if nobody is there.
     fly: Option<f32>,
@@ -92,7 +92,7 @@ impl Larger {
     }
 }
 
-impl Planner<'_> {
+impl Planner {
     /// How large this bird will probably be, compared with its full size. Only in a place whose scale is known, because it makes a
     /// great difference there.
     pub fn near_of(&self, player: &Player) -> f32 {
@@ -109,7 +109,7 @@ impl Planner<'_> {
             Role::Swim | Role::Wade => self.water,
             Role::Walk => self.ground,
             Role::Perch => {
-                let meters = self.places.iter().filter_map(|perch| perch.meter);
+                let meters = self.in_picture().iter().filter_map(|perch| perch.meter);
                 let meters = Vec::from_iter(meters.map(|[left, right]| (left + right) / 2.0));
                 return match &meters[..] {
                     [] => 1.0,

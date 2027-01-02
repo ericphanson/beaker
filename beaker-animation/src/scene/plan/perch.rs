@@ -112,7 +112,7 @@ impl Ruler {
     }
 }
 
-impl Planner<'_> {
+impl Planner {
     /// Some birds that stand on the ground in their photos are on a wall or on something else: if there is no ground in the picture, if
     /// somebody wants it, and now and then by chance, but not most of them.
     pub fn go_up(&mut self, players: &mut [Player]) {
@@ -122,7 +122,7 @@ impl Planner<'_> {
             .iter_mut()
             .filter(|player| player.role == Role::Walk)
         {
-            if player.on().is_some() || !player.can_go_up(&self.places) {
+            if player.on().is_some() || !player.can_go_up(self.in_picture()) {
                 player.wish.way = player.wish.way.filter(|way| *way != Way::Sit);
                 continue;
             }
@@ -224,7 +224,7 @@ impl Planner<'_> {
     /// Birds on the plants in front, as in a collage on a branch.
     fn sit_on_plants(&mut self, players: &[&Player], places: &[Perch]) {
         let planted = Vec::from_iter(self.plants.iter().map(|plant| plant.planted));
-        let birds = players.iter().map(|player| &self.birds[player.bird]);
+        let birds = players.iter().map(|player| player.photo);
         let sizes = players.iter().map(|player| player.size);
         let seed = self.all.dice(For::Perch).seed();
         let seats = bough::seats(
@@ -235,10 +235,7 @@ impl Planner<'_> {
             seed,
         );
         // Birds turn around where they have room for it.
-        let bounds = |seat: &bough::Seat| {
-            seat.place
-                .bounds(&self.birds[players[seat.place.bird].bird])
-        };
+        let bounds = |seat: &bough::Seat| seat.place.bounds(players[seat.place.bird].photo);
         let can_turn = seats.iter().filter(|seat| {
             let own = bounds(seat);
             let far = (seat.at.x - own.left).max(own.right - seat.at.x);

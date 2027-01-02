@@ -79,7 +79,6 @@ fn magpie() -> Names {
 fn choice(seed: u64, plot: Plot) -> Choice {
     Choice {
         keys: Vec::new(),
-        changes: Changes::default(),
         places: BTreeMap::new(),
         journeys: BTreeMap::new(),
         deeds: BTreeMap::new(),
@@ -2551,115 +2550,6 @@ fn with_others() -> Vec<(Vec<Bird>, Vec<Skin>, Choice)> {
     all
 }
 
-/// Everything about each bird of a scene, by its number.
-fn all_about(scene: &Scene) -> BTreeMap<usize, String> {
-    let actors = scene.actors.iter();
-    actors
-        .map(|actor| (actor.bird, format!("{actor:?}")))
-        .collect()
-}
-
-/// Whoever is in both scenes does the same in the same place, and in the same wind.
-fn assert_others_stay(before: &Scene, after: &Scene) {
-    assert_eq!(format!("{:?}", before.wind), format!("{:?}", after.wind));
-    let (before, after) = (all_about(before), all_about(after));
-    for (bird, about) in &before {
-        if let Some(now) = after.get(bird) {
-            assert_eq!(about, now, "bird {bird}");
-        }
-    }
-}
-
-#[test]
-fn others_stay_if_one_is_taken_out() {
-    for (birds, skins, choice) in with_others() {
-        let before = Scene::new(&birds, &skins, &choice);
-        for actor in &before.actors {
-            let changes = Changes {
-                out: vec![actor.bird],
-                most: Some(before.actors.len() - 1),
-                ..Changes::default()
-            };
-            let choice = Choice {
-                changes,
-                ..choice.clone()
-            };
-            let after = Scene::new(&birds, &skins, &choice);
-            assert_eq!(after.actors.len(), before.actors.len() - 1);
-            assert!(after.actors.iter().all(|other| other.bird != actor.bird));
-            assert_others_stay(&before, &after);
-        }
-    }
-}
-
-#[test]
-fn others_stay_if_there_are_more_or_fewer() {
-    let (mut more, mut all) = (0, 0);
-    for (birds, skins, choice) in with_others() {
-        let before = Scene::new(&birds, &skins, &choice);
-        for most in 1..=10 {
-            let changes = Changes {
-                most: Some(most),
-                ..Changes::default()
-            };
-            let choice = Choice {
-                changes,
-                ..choice.clone()
-            };
-            let after = Scene::new(&birds, &skins, &choice);
-            let count = after.actors.len();
-            assert!(count <= most.max(1));
-            assert_others_stay(&before, &after);
-            if most <= before.actors.len() {
-                assert_eq!(count, most);
-            } else {
-                assert!(all_about(&before)
-                    .keys()
-                    .all(|bird| after.actors.iter().any(|actor| actor.bird == *bird)));
-                more += count - before.actors.len();
-                all += (most - before.actors.len()).min(birds.len() - before.actors.len());
-            }
-        }
-    }
-    println!("{more} of {all} found a place");
-    assert!(10 * more > 7 * all, "{more} of {all}");
-}
-
-#[test]
-fn a_bird_that_is_put_in_finds_a_place_between_the_others() {
-    let (mut stay, mut worse, mut all) = (0, 0, 0);
-    for (birds, skins, choice) in with_others() {
-        let before = Scene::new(&birds, &skins, &choice);
-        let others = before.left_out.iter().map(|(bird, _)| *bird);
-        for bird in others.take(2) {
-            let changes = Changes {
-                wanted: vec![bird],
-                most: Some(before.actors.len() + 1),
-                ..Changes::default()
-            };
-            let choice = Choice {
-                changes,
-                ..choice.clone()
-            };
-            let after = Scene::new(&birds, &skins, &choice);
-            if !after.actors.iter().any(|actor| actor.bird == bird) {
-                continue;
-            }
-            all += 1;
-            let (old, new) = (all_about(&before), all_about(&after));
-            stay += usize::from(old.iter().all(|(bird, about)| new.get(bird) == Some(about)));
-            let hides = |scene: &Scene| {
-                let hidden = hidden_heads(scene, &birds, &skins);
-                hidden.into_iter().fold(0.0, f32::max)
-            };
-            worse += usize::from(hides(&after) > hides(&before) + 3.0);
-        }
-    }
-    println!("the others stay in {stay} of {all}, and a head is hidden for longer in {worse}");
-    assert!(10 * stay > 8 * all, "{stay} of {all}");
-    assert!(20 * worse < all, "{worse} of {all}");
-}
-
 #[test]
 fn a_scene_does_not_depend_on_the_order_of_the_list() {
     for (birds, skins, choice) in with_others() {
@@ -2694,75 +2584,6 @@ fn a_scene_does_not_depend_on_the_order_of_the_list() {
         );
         assert_eq!(format!("{:?}", before.wind), format!("{:?}", after.wind));
     }
-}
-
-#[test]
-fn others_stay_on_a_plant_if_one_leaves_or_comes() {
-    let (birds, skins) = birds(&[InVegetation; 4]);
-    let plants = [Decoration::Log, Decoration::Ardisia, Decoration::Larch];
-    for (seed, plant) in (0..).zip(plants) {
-        let choice = Choice {
-            plants: bough::stand(&[plant], Point::new(840.0, 560.0), seed),
-            most: 3,
-            ..choice(seed, Plot::Rest)
-        };
-        let with = |changes: Changes| {
-            let choice = Choice {
-                changes,
-                ..choice.clone()
-            };
-            Scene::new(&birds, &skins, &choice)
-        };
-        let before = with(Changes::default());
-        let after = with(Changes {
-            out: vec![before.actors[0].bird],
-            ..Changes::default()
-        });
-        assert_eq!(after.actors.len(), before.actors.len() - 1);
-        assert_eq!(after.plants.len(), 1);
-        assert_others_stay(&before, &after);
-        let (bird, _) = before.left_out[0];
-        let after = with(Changes {
-            wanted: vec![bird],
-            most: Some(4),
-            ..Changes::default()
-        });
-        let is_there = after.actors.iter().any(|actor| actor.bird == bird);
-        assert!(is_there, "{}", plant.name());
-    }
-}
-
-#[test]
-fn birds_that_are_new_change_nothing_for_the_others() {
-    let mut joined = 0;
-    for (mut birds, mut skins, choice) in with_others() {
-        let new = Vec::from_iter(birds.len() - 2..birds.len());
-        let all = (birds.clone(), skins.clone());
-        birds.truncate(new[0]);
-        skins.truncate(new[0]);
-        let before = Scene::new(&birds, &skins, &choice);
-        let with = |wanted: &[usize], most: usize| {
-            let changes = Changes {
-                new: new.clone(),
-                wanted: wanted.to_vec(),
-                most: Some(most),
-                ..Changes::default()
-            };
-            let choice = Choice {
-                changes,
-                ..choice.clone()
-            };
-            Scene::new(&all.0, &all.1, &choice)
-        };
-        let count = before.actors.len();
-        let same = with(&[], count);
-        assert_eq!(all_about(&before), all_about(&same));
-        let known = |bird: usize| same.left_out.iter().any(|(other, _)| *other == bird);
-        assert!(new.iter().all(|bird| known(*bird)));
-        let more = with(&new[1..], count + 1);
-        joined += usize::from(more.actors.iter().any(|actor| actor.bird == new[1]));
-    }
-    assert!(joined > 40, "{joined} of 48");
 }
 
 fn wind_map(scenery: Scenery) -> RgbImage {

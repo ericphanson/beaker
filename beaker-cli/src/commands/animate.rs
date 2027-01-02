@@ -13,7 +13,7 @@ use beaker::animation::live::{About, Live, Staged};
 use beaker::animation::scene::air::Air;
 use beaker::animation::scene::explain::label;
 use beaker::animation::scene::paint::skin;
-use beaker::animation::scene::{self, Actor, Brief, Changes, Choice, Does, Reel, Stage};
+use beaker::animation::scene::{self, Actor, Brief, Choice, Does, Reel, Stage};
 use beaker::animation::{
     Act, Clip, Lively, Moves, Part, Reason, Rig, Scene, Skin, Source, Way, Wish,
 };
@@ -665,7 +665,6 @@ fn in_scene(
     follows(&wrong, args)?;
     let choice = Choice {
         keys: cast.keys(named),
-        changes: Changes::default(),
         places,
         journeys,
         deeds,

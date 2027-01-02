@@ -105,7 +105,7 @@ impl Player<'_> {
     }
 }
 
-impl Planner<'_> {
+impl Planner {
     /// The place of this bird, which is at this point of the canvas. `has_distance` is whether the water or the ground is there.
     pub fn fixed(&self, player: &Player, at: Point, has_distance: bool) -> Fixed {
         let mut perches = self.places.iter().enumerate();
