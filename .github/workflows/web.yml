@@ -77,6 +77,7 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - run: just web-build
+        id: build
       - run: just web-licenses
 
       - uses: ./.github/actions/browsers
@@ -95,5 +96,6 @@ jobs:
           retention-days: 90
           if-no-files-found: error
 
-      # After the upload, because it puts the models into the site
+      # After the upload, because it puts the models into the site. Also after a failure, so that one run shows all failed tests
       - run: just web-test-photos
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
