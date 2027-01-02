@@ -236,12 +236,16 @@ impl Habit {
         let can = |to: &Point| floor.between(&bird.travel, home, *to).is_some();
         let to = self.strolls.filter(can).unwrap_or(home);
         let way = to - home;
-        let first = side(way, if self.faces_left { -1.0 } else { 1.0 });
+        let facing = if self.faces_left { -1.0 } else { 1.0 };
+        let first = match bird.travel {
+            Travel::Walks { .. } if way.x != 0.0 => way.x.signum(),
+            _ => side(way, facing),
+        };
         // At most as far with each step as it can go where it is smallest
         let least = bird.unit(floor, home).min(bird.unit(floor, to));
         let (count, seconds) = match bird.travel {
             Travel::Walks { step, rate, .. } => {
-                let count = (steep(way, first) / (step * least)).ceil();
+                let count = (steep(way, step) / (step * least)).ceil();
                 (count, count / (0.7 * rate))
             }
             Travel::Swims { speed } => (0.0, way.length() / (0.5 * speed * least)),

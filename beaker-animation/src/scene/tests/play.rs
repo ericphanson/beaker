@@ -9,6 +9,8 @@ use super::super::habit::Habit;
 use super::*;
 use crate::state::{Begun, Gesture};
 
+const PLOTS: [Plot; 3] = [Plot::Natural, Plot::Roam, Plot::Rest];
+
 /// In every other picture, a bird flies away and comes back.
 fn lively(seed: u64) -> Lively {
     Lively {
@@ -55,7 +57,7 @@ fn all() -> Vec<(Vec<Skin>, Scene)> {
     }
     for seed in [1, 3, 5] {
         let (birds, skins) = birds(&MIXED);
-        for plot in [Plot::Natural, Plot::Roam, Plot::Rest] {
+        for plot in PLOTS {
             let choice = Choice {
                 lively: lively(seed),
                 ..choice(seed, plot)
@@ -86,7 +88,6 @@ fn without_inputs_a_scene_stays_the_same() {
 /// half of the time, and some fly away.
 fn plans() -> Vec<(Vec<Skin>, Scene)> {
     let sets = [birds(&MIXED), birds(&[OnGround; 6]), swimmers(6)];
-    let plots = [Plot::Natural, Plot::Roam, Plot::Rest];
     let mut all = Vec::new();
     for seed in 0..64 {
         let mut dice = Dice::new(seed);
@@ -124,7 +125,7 @@ fn plans() -> Vec<(Vec<Skin>, Scene)> {
             seconds,
             wishes: (0..birds.len()).step_by(4).map(own).collect(),
             deeds: (1..birds.len()).step_by(2).map(busy).collect(),
-            ..choice(seed, plots[dice.below(3)])
+            ..choice(seed, PLOTS[dice.below(PLOTS.len())])
         };
         let scene = Scene::new(birds, skins, &choice);
         all.push((skins.clone(), scene));
@@ -330,13 +331,14 @@ fn feet_never_slide_on_the_way_to_food() {
     /// Shorter than the time between two frames, so that even quick movements are small.
     const STEP: f32 = 0.01;
     let mut eaten = [0, 0];
-    for seed in 0..12 {
-        let is_paper = seed % 2 == 1;
-        let scene = match is_paper {
-            true => on_paper(&birds, &skins, seed),
-            false => {
-                let (plot, often) =
-                    [(Plot::Rest, 1.0), (Plot::Natural, 3.0)][seed as usize / 2 % 2];
+    let scenes = (0..6).flat_map(|seed| PLOTS.map(|plot| (seed * 2, Some(plot))));
+    let paper = (0..6).map(|seed| (seed * 2 + 1, None));
+    for (seed, plot) in scenes.chain(paper) {
+        let is_paper = plot.is_none();
+        let scene = match plot {
+            None => on_paper(&birds, &skins, seed),
+            Some(plot) => {
+                let often = if plot == Plot::Rest { 1.0 } else { 3.0 };
                 let choice = Choice {
                     lively: Lively {
                         often,
@@ -399,7 +401,10 @@ fn feet_never_slide_on_the_way_to_food() {
                     let foot = now.to_canvas(foot);
                     let first = *down.entry(key).or_insert(foot);
                     let off = (foot - first).length() / now.size;
-                    assert!(off < 0.03, "{seed} {key:?}: {off} at {time}, {state:?}");
+                    assert!(
+                        off < 0.03,
+                        "{plot:?} {seed} {key:?}: {off} at {time}, {state:?}"
+                    );
                 }
             }
             last = shown;

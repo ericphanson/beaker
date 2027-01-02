@@ -17,7 +17,8 @@ const HOP: [f32; 3] = [0.06, 0.003, 0.08];
 /// How long it takes until a bird walks with its usual speed, in seconds, and its speed in the end.
 const RAMP: f32 = 0.35;
 const SLOWEST: f32 = 0.1;
-/// A step leads up or down in the picture by at most this part of its length.
+/// Limit how far a step leads up or down in the picture, in steps and in units of the bird.
+/// Otherwise a long-legged bird grows too much while one foot is on the ground.
 const STEEP: f32 = 0.5;
 /// A step can be longer than usual by this much if the bird gets there with one step less.
 const LONGER: f32 = 0.05;
@@ -64,9 +65,9 @@ pub(crate) fn turning(since: f32, [from, to]: [f32; 2]) -> (f32, f32) {
     )
 }
 
-/// How far a bird has to walk for this way, if it looks to this side: what leads up or down takes longer.
-pub(crate) fn steep(way: Point, facing: f32) -> f32 {
-    (facing * way.x).max(way.y.abs() / STEEP)
+/// How far a bird has to walk. Going up or down in the picture takes longer.
+pub(crate) fn steep(way: Point, step: f32) -> f32 {
+    way.x.abs().max(way.y.abs() * step.max(1.0) / STEEP)
 }
 
 /// The next time at which a bird that walks stands on both feet, if it stops now.
@@ -106,7 +107,7 @@ impl World {
         let way = to - from;
         match bird.travel {
             Travel::Walks { step, rate, .. } => {
-                let count = (steep(way, side(way, 1.0)) / (step * unit)).ceil();
+                let count = (steep(way, step) / (step * unit)).ceil();
                 count / rate + RAMP + 2.0 * TURNS as f32 / STEPS as f32
             }
             Travel::Swims { speed } => {
@@ -155,15 +156,43 @@ impl World {
                 let Some(goal) = goal else { return true };
                 let now = Goal::of(state);
                 let [stands, last] = [now, goal].map(|place| self.upright(bird, &place));
+                let Travel::Walks { step, phase, .. } = bird.travel else {
+                    unreachable!()
+                };
+                let way = last - stands;
+                let long = step * bird.unit(&self.floor, stands);
+                let finish = ends(phase) * step * bird.unit(&self.floor, last);
                 let is_near = |at: Point| (at - now.at).length() <= near;
-                let hop = if is_near(goal.at) && now.turn == goal.turn {
+                let is_there = is_near(goal.at) && now.turn == goal.turn;
+                // Hop if the straight parts at the beginning and end of a step wouldn't fit,
+                // or if the bird would have to turn twice to walk less than a step.
+                let turns = way.x * now.facing < 0.0 && now.facing == goal.facing;
+                let short = way.x.abs() < phase * long + finish || (turns && way.length() <= long);
+                let hop = if is_there {
                     Goal { at: now.at, ..goal }
                 } else if now.turn == 0.0 && is_near(last) {
                     goal
+                } else if stands == now.at && now.turn == 0.0 && short {
+                    if way.length() <= long {
+                        Goal {
+                            at: last,
+                            facing: goal.facing,
+                            turn: 0.0,
+                        }
+                    } else {
+                        Goal {
+                            at: stands + way.unit() * long,
+                            ..now
+                        }
+                    }
                 } else {
                     Goal {
                         at: stands,
-                        facing: side(last - stands, now.facing),
+                        facing: if way.x == 0.0 {
+                            now.facing
+                        } else {
+                            way.x.signum()
+                        },
                         turn: 0.0,
                     }
                 };
@@ -174,7 +203,6 @@ impl World {
                     };
                     return false;
                 }
-                let is_there = is_near(goal.at) && now.turn == goal.turn;
                 if !is_there {
                     *motion = Motion::Walks {
                         to: Some(last),
@@ -268,34 +296,51 @@ impl World {
         };
         let pace = pace.max(SLOWEST);
         let ends = ends(phase);
-        let mut left = rate * pace / STEPS as f32;
-        while left > 0.0 && steps < count {
-            // The nearest moment at which its steps can begin to lead elsewhere
-            let change = (steps - phase).round() + phase;
-            let changes = steps == change && steps >= phase;
-            if ends > 0.0 && steps == count - ends {
-                stride = USUAL;
-            } else if let (true, Some(to)) = (changes, to) {
+        let left = rate * pace / STEPS as f32;
+        if steps < count {
+            if let Some(to) = to.filter(|_| phase == 0.0 && steps == 0.0) {
                 (stride, count) = self.lead(bird, step, phase, steps, to, state);
             } else if steps == 0.0 {
                 stride = USUAL;
                 // Enough for the first change, which decides how many there are.
                 count = count.max(1.0);
             }
+            // End a simulation step exactly where the stride changes. Otherwise the film
+            // interpolates the old stride while the bird already moves with the new one.
+            let change = (steps - phase).round() + phase;
             let mut next = if steps < change { change } else { change + 1.0 };
             if ends > 0.0 && steps < count - ends {
                 next = next.min(count - ends);
             }
             let until = next.min(count).min(steps + left);
-            let far = (until - steps) * step * bird.unit(&self.floor, state.at);
-            state.at += Point::new(state.facing * stride.x, stride.y) * far;
+            // On the last stride, cover the remaining distance evenly. The length of a step
+            // changes with depth, so summing small steps would miss the goal.
+            if let Some(to) = to.filter(|_| steps >= phase && count - ends - steps <= 1.0) {
+                let (target, end) = if steps < count - ends {
+                    (
+                        to - USUAL * (state.facing * ends * step * bird.unit(&self.floor, to)),
+                        count - ends,
+                    )
+                } else {
+                    (to, count)
+                };
+                state.at += (target - state.at) * ((until - steps) / (end - steps));
+            } else {
+                let far = (until - steps) * step * bird.unit(&self.floor, state.at);
+                state.at += Point::new(state.facing * stride.x, stride.y) * far;
+            }
             state.near = bird.near(&self.floor, state.at);
-            left -= (until - steps).max(1e-6);
+
             // So that rounding never leaves a tiny rest
             steps = match count - until < 1e-4 {
                 true => count,
                 false => until,
             };
+            if steps == count - ends && ends > 0.0 {
+                stride = USUAL;
+            } else if let Some(to) = to.filter(|_| steps == next && steps < count) {
+                (stride, count) = self.lead(bird, step, phase, steps, to, state);
+            }
         }
         let stands = steps >= count;
         // It puts down its feet as it gets slower.
@@ -327,8 +372,8 @@ impl World {
         let long = step * bird.unit(&self.floor, middle);
         let ends = ends(phase);
         let way = Point::new(state.facing * (to.x - state.at.x), to.y - state.at.y) / long;
-        let way = way - USUAL * ends;
-        let needs = steep(way, 1.0) - LONGER;
+        let way = way - USUAL * (ends * step * bird.unit(&self.floor, to) / long);
+        let needs = steep(way, step) - LONGER;
         let count = (steps + ends + needs.max(0.25)).ceil();
         if way.x > 2.0 {
             let aside = self.aside(bird, state.at, USUAL * state.facing, 2.0 * long);

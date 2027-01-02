@@ -155,10 +155,23 @@ fn pairs<'a>(
 }
 
 /// What is wrong with the way of a bird in one step.
-fn slides(world: &World, actor: &Actor, old: &State, new: &State) -> Option<String> {
+fn slides(world: &World, previous: &Actor, actor: &Actor) -> Option<String> {
+    let (old, new) = (previous.state.as_ref()?, actor.state.as_ref()?);
+    let way = new.at - old.at;
+    if matches!(new.goes, Goes::Walks { .. })
+        && new.up == 0.0
+        && old.up == 0.0
+        && way.x * new.facing < 0.0
+    {
+        return Some("walks backward".into());
+    }
+    // A script chooses its own steps. Check the stride when the world leads the bird.
+    let follows = |actor: &Actor| actor.doing.follows() || matches!(actor.doing, Doing::Look(_));
+    if follows(previous) && follows(actor) {
+        return None;
+    }
     let (bird, floor) = (&actor.bird, &world.floor);
     let unit = bird.unit(floor, old.at).max(bird.unit(floor, new.at));
-    let way = new.at - old.at;
     let (turned, up) = ((new.facing - old.facing).abs(), (new.up - old.up).abs());
     // What is in the air also turns as its script wants.
     let quick = if bird.travel == Travel::Flies {
@@ -195,6 +208,19 @@ fn slides(world: &World, actor: &Actor, old: &State, new: &State) -> Option<Stri
     if floor.is_paper() && old.up + new.up > 0.0 {
         let most = 0.4 * unit;
         return (way.length() > most).then(|| format!("hops {} of {most}", way.length()));
+    }
+    if let Motion::Turns {
+        since,
+        places: [from, to],
+    } = previous.motion
+    {
+        let (part, _) = crate::go::turning((since + 1) as f32, [0.0, 1.0]);
+        let expected = from.at + (to.at - from.at) * part;
+        if new.at != old.at && new.up == 0.0 && old.up == 0.0 {
+            return Some("hops without leaving the ground".into());
+        }
+        let off = (new.at - expected).length();
+        return (off > 1e-6).then(|| format!("lands {off} from the path of its hop"));
     }
     // If it counts from 0 again, it has ended the last step
     let [ends, begins] = match to >= from {
@@ -289,14 +315,12 @@ const RULES: &[Rule] = &[
     Rule {
         name: "Feet never slide",
         broken: |before, after, _| {
-            // What only follows a script is up to the script.
-            let follows =
-                |actor: &Actor| actor.doing.follows() || matches!(actor.doing, Doing::Look(_));
-            let led = (before.birds.iter().zip(&after.birds))
-                .filter(|(old, new)| !(follows(old) && follows(new)));
-            led.filter_map(|(old, new)| Some((new, old.state.as_ref()?, new.state.as_ref()?)))
-                .find_map(|(actor, old, new)| {
-                    let what = slides(after, actor, old, new)?;
+            before
+                .birds
+                .iter()
+                .zip(&after.birds)
+                .find_map(|(old, actor)| {
+                    let what = slides(after, old, actor)?;
                     Some(format!("bird {} {what}: {actor:?}", actor.bird.key))
                 })
         },
