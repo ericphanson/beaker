@@ -7,6 +7,7 @@ use beaker::collage::{made_up, Favorites};
 use beaker::photo::Source;
 
 use super::*;
+use crate::collage::studio::native::by_hand::IS_QUICK;
 use crate::collage::Plan;
 
 /// What can be seen of beaker's decisions.
@@ -70,13 +71,22 @@ struct Replay {
     moves: usize,
 }
 
+impl Drop for Replay {
+    fn drop(&mut self) {
+        IS_QUICK.set(false);
+    }
+}
+
 impl Replay {
     /// So many photos of different birds, of which only the dates are known, and the page of collages.
     fn new(photos: usize, design: Option<Kind>, speed: Speed) -> Self {
         Self::of(records(photos), design, speed)
     }
 
+    /// The studio works on the thread of the test. With one of its own, the speed of the computer would decide how many frames
+    /// pass until a picture is there, and so for how long beaker waits for cutouts.
     fn of(records: Vec<Record>, design: Option<Kind>, speed: Speed) -> Self {
+        IS_QUICK.set(true);
         let gui = gui_at(FRAMES as f32, PHONE, Vec::new(), Folders::default());
         let mut replay = Self {
             gui,
@@ -168,12 +178,14 @@ impl Replay {
             self.cut();
             self.step();
             // Every picture is waited for, so that none is missed.
-            let start = Instant::now();
-            while self.collages().is_drawing() {
-                assert!(start.elapsed().as_secs() < 60, "a picture takes too long");
-                std::thread::sleep(Duration::from_millis(2));
-                self.step();
-            }
+            let is_there = |_| {
+                let is_drawing = self.collages().is_drawing();
+                if is_drawing {
+                    self.step();
+                }
+                !is_drawing
+            };
+            assert!((0..100).any(is_there), "a picture takes too long");
             self.look();
         }
     }
@@ -573,12 +585,11 @@ fn every_design_gets_its_page_with_the_credits() {
         let ctx = replay.gui.ctx.clone();
         let credits = Action::Show(Over::Credits);
         replay.gui.state_mut().apply(credits, &ctx);
-        let start = Instant::now();
-        while replay.collages().leaf().file.is_none() {
-            assert!(start.elapsed().as_secs() < 60, "{design:?} has no page");
-            std::thread::sleep(Duration::from_millis(5));
+        let has_page = (0..100).any(|_| {
             replay.pass(1);
-        }
+            replay.collages().leaf().file.is_some()
+        });
+        assert!(has_page, "{design:?} has no page");
     }
 }
 

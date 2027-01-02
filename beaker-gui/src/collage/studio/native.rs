@@ -202,6 +202,8 @@ pub mod by_hand {
     thread_local! {
         /// The next random number, if studios are opened by hand.
         pub static SEED: Cell<Option<u64>> = const { Cell::new(None) };
+        /// Whether studios finish everything as soon as the page asks for it, so that a picture is there in the next frame.
+        pub static IS_QUICK: Cell<bool> = const { Cell::new(false) };
         /// How many orders and answers are on their way, and how many pieces of work are left at least.
         pub static LEFT: Cell<usize> = const { Cell::new(0) };
     }
@@ -228,7 +230,7 @@ pub mod by_hand {
     }
 
     pub fn open() -> Option<Studio> {
-        SEED.get().map(|_| Studio::default())
+        (IS_QUICK.get() || SEED.get().is_some()).then(Studio::default)
     }
 
     impl Studio {
@@ -247,6 +249,13 @@ pub mod by_hand {
                 outbox,
                 is_idle,
             } = &mut *self.0.borrow_mut();
+            if IS_QUICK.get() {
+                inbox.drain(..).for_each(|message| take(studio, message));
+                while let Some(told) = studio.step(&|| true) {
+                    outbox.extend(told);
+                }
+                return outbox.pop_front();
+            }
             for _ in 0..random(4) {
                 if let Some(message) = inbox.pop_front() {
                     take(studio, message);

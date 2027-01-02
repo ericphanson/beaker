@@ -2454,7 +2454,7 @@ impl Collages {
         // The previews change once more when all birds are there, and those that they have come first.
         let is_there = |bird: &(u32, u32)| ready.contains(bird);
         if !is_open || self.sample.is_empty() || !self.sample.iter().all(is_there) {
-            let mut all = ready;
+            let mut all = ready.clone();
             let place = |bird: &(u32, u32)| self.sample.iter().position(|one| one == bird);
             all.order_by_key(|bird| place(bird).unwrap_or(usize::MAX));
             self.sampled = all.iter().filter(|one| self.cast.is_cut(one.1)).count();
@@ -2492,12 +2492,21 @@ impl Collages {
                 FEW
             };
             let birds = match kind.is_from_photo() {
-                true => &birds[..],
-                false => &self.sample[..self.sample.len().min(most)],
+                true => birds.clone(),
+                false => {
+                    // Its special birds can be decided after the sample was taken, when others have come.
+                    let special = choice.special(kind, size, &list);
+                    let is_late = |bird: &&(u32, u32)| {
+                        special.contains(&bird.0) && !self.sample.contains(bird)
+                    };
+                    let late = ready.iter().filter(|_| kind.which().is_some());
+                    let sample = self.sample.iter().take(most);
+                    sample.chain(late.filter(is_late)).copied().collect()
+                }
             };
             Plan {
                 places: choice.places(kind, size, self.expected.min(most), &list),
-                ..named(self.original.plan(&choice, kind, birds, size), kind)
+                ..named(self.original.plan(&choice, kind, &birds, size), kind)
             }
         };
         // Like the large picture, each waits for the decision about its own design.
