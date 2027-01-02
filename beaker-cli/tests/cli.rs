@@ -2183,13 +2183,17 @@ fn a_plan_says_where_the_birds_are() {
 #[test]
 fn animate_lets_the_birds_of_a_collage_move_in_their_places() {
     let folder = Folder::with(&[("example-2-birds.jpg", "a.jpg"), (ONE, "b.jpg")]);
-    let layout = ["a.jpg", "b.jpg", "--layout=ring"];
+    // The second command replaces the page of the first one.
+    let layout = ["a.jpg", "b.jpg", "--layout=ring", "--credits=page.pdf"];
     let moving = folder.json(&[SHORT, &layout].concat());
     let still = folder.json(&[&["collage", "--size=240x160"], &layout[..]].concat());
     for (moving, still) in moving.iter().zip(&still) {
         let birds = moving["animation"]["birds"].as_array().unwrap();
         let places = Vec::from_iter(birds.iter().map(|bird| bird["place"].clone()));
         assert_eq!(still["collage"]["places"], json!(places));
+        for made in [&moving["animation"], &still["collage"]] {
+            assert_eq!(made["credits_files"], json!(["page.pdf"]));
+        }
         assert!(birds[0]["reasons"][0]["known"].is_string(), "{birds:?}");
         assert_eq!(birds[0]["verb"], Value::Null);
     }

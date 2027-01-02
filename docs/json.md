@@ -83,6 +83,7 @@ The last column shows which commands add the field. If a field has no entry ther
 | `animation.file` | Path of the animation. Omitted if it couldn't be made, for example because no bird has a place in the scene | `animate` |
 | `animation.background` | Name of the picture behind the birds, or the path of your own photo. Omitted if the background is one color | |
 | `animation.credits[]` | Where the background and the plants in front come from. `role`, `name`, `kind`, `short`, `title`, `author`, `year`, `technique`, `museum`, `license` and `source` as in a line of [`beaker pictures --json`](#pictures), as far as they are known | |
+| `animation.credits_files[]` | Paths of the page that `--credits` makes: one PDF, or one PNG for each page | |
 | `animation.stage` | Where the `sky`, the `water`, the `ground` and the `horizon` are in your own photo, and how far the water and the ground go `across` it, in the format of [`--stage`](#your-own-photo-as-the-background-of-a-scene) | |
 | `animation.birds[]` | The birds from this photo that move. Birds that overlap in the photo share one entry | |
 | `animation.birds[].name` | The name that `identify` found, in English if there is one. Omitted if even the family is uncertain | |
@@ -148,7 +149,7 @@ All commands except `detect` reuse the `birds` and the `habitat` in a record, an
 
 Each command replaces its own results from an earlier run. Everything else is passed through, including fields that beaker doesn't know, either at the top level or in a bird. Unknown fields in nested objects such as `head` are dropped, and integers with 20 or more digits can lose precision.
 
-Beaker doesn't know who took a photo, but you can add a `credit` to its record. `beaker collage --credits` then names the photographer on the page beside the collage. Its fields are `author`, `title`, `license` and `source`, as in the output of [`beaker pictures`](#pictures), and you can leave out those that you don't know:
+Beaker doesn't know who took a photo, but you can add a `credit` to its record. `beaker collage --credits` and `beaker animate --credits` then name the photographer on the page beside the picture. Its fields are `author`, `title`, `license` and `source`, as in the output of [`beaker pictures`](#pictures), and you can leave out those that you don't know:
 
 ```bash
 beaker detect heron.jpg --json |

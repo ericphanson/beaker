@@ -209,6 +209,13 @@ pub struct InAnimation {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub credits: Vec<Credit>,
+    /// The files of the page with the credits, like those of a collage.
+    #[serde(
+        default,
+        deserialize_with = "or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub credits_files: Vec<String>,
     /// Where the sky, the water and the ground are, if the background is a photo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,

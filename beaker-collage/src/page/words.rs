@@ -481,6 +481,12 @@ impl<'a> Sayings<'a> {
         if self.piece.is_print {
             done.push("made it look like a print".into());
         }
+        if self.piece.moves {
+            done.push(match birds.len() {
+                1 => "made the bird move".into(),
+                _ => "made the birds move".into(),
+            });
+        }
         match done.is_empty() {
             true => String::new(),
             false => format!(", which {}", list(&done)),

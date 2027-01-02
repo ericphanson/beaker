@@ -82,6 +82,8 @@ pub struct Finished<'a> {
     pub decorations: &'a [Decoration],
     /// How many of the decorations birds sit on. They come first.
     pub boughs: usize,
+    /// It is an animation, and this is one moment of it.
+    pub moves: bool,
 }
 
 impl Finished<'_> {
@@ -162,6 +164,7 @@ impl Finished<'_> {
             font: title.as_ref().map(|title| title.font.credit()),
             design: self.design,
             is_print: args.print.is_some(),
+            moves: self.moves,
             words: Words {
                 title: page.credits_title.clone().or(title.map(|title| title.text)),
                 note: page.credits_note.clone(),

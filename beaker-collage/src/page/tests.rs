@@ -42,6 +42,7 @@ fn piece(birds: usize, sheets: Vec<Credit>, size: [u32; 2]) -> Piece {
         font: Some(Typeface::Hand.credit()),
         design: None,
         is_print: false,
+        moves: false,
         words: Words {
             title: Some("All the birds that we saw in the garden and on the way to the sea".into()),
             note: Some("For Grandmother, who feeds them every day.".into()),

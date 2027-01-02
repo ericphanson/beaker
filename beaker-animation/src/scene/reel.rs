@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::air::{finer, Air};
 use super::explain::Tags;
-use super::paint::{backdrop, front, Layer, Stickers};
+use super::paint::{area, backdrop, front, Layer, Stickers};
 use super::text::Writer;
 use super::Scene;
 use crate::clip::Made;
@@ -112,6 +112,27 @@ impl Reel {
     /// How many frames it has.
     pub fn frames(&self) -> usize {
         self.frames
+    }
+
+    /// The frame in which most of the birds can be seen, as a picture of the animation that doesn't move.
+    pub fn still(&self, birds: &[Bird]) -> RgbaImage {
+        const MOMENTS: usize = 60;
+        let (scene, areas) = (&self.scene, Vec::from_iter(birds.iter().map(area)));
+        let [width, height] = scene.size.map(|side| side as f32);
+        let seen = |number: usize| {
+            let time = scene.seconds * number as f32 / self.frames as f32;
+            let shares = scene.at(time, &self.skins).into_iter().map(|shown| {
+                let area = &areas[shown.bird];
+                let whole = shown.bounds(area.size() / 2.0, area.center());
+                let wide = whole.right.min(width) - whole.left.max(0.0);
+                let high = whole.bottom.min(height) - whole.top.max(0.0);
+                wide.max(0.0) * high.max(0.0) / (whole.size().x * whole.size().y).max(1.0)
+            });
+            shares.sum::<f32>()
+        };
+        let moments = (0..MOMENTS).map(|k| k * self.frames / MOMENTS);
+        let best = moments.max_by(|a, b| seen(*a).total_cmp(&seen(*b)));
+        self.frame(best.unwrap_or(0))
     }
 
     pub fn frame(&self, number: usize) -> RgbaImage {

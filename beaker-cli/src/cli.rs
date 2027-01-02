@@ -862,6 +862,9 @@ pub struct Animate {
     pub seed: u64,
 
     #[command(flatten)]
+    pub page: PageOfCredits,
+
+    #[command(flatten)]
     pub search: Search,
 
     #[command(flatten)]

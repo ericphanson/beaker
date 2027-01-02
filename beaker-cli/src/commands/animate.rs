@@ -19,7 +19,8 @@ use beaker::animation::{
 };
 use beaker::collage::geometry::{median, Point};
 use beaker::collage::{
-    arrange, backdrop, bough, credit, save_memory, Bird, Credit, Design, Layout, Place, Shape,
+    arrange, backdrop, bough, credit, save_memory, Bird, Credit, Decoration, Design, Layout, Place,
+    Shape,
 };
 use beaker::count;
 use beaker::detector::whole;
@@ -36,11 +37,10 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 
 use super::cast::{Cast, Scissors, Told, HIDDEN};
+use super::page::{Aside, Finished};
 use super::plan::{self, Flying, Named};
 use super::{check_usage, collage, find, pipe, real, standard_input, Job};
-use crate::cli::{
-    Animate, Background, Collage, Decorations, General, PageOfCredits, Said, Target, Titling, WAYS,
-};
+use crate::cli::{Animate, Background, Collage, Decorations, General, Said, Target, Titling, WAYS};
 use crate::progress;
 
 /// Frames per second. With fewer, the wings of small birds flicker.
@@ -135,8 +135,12 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     watch.check()?;
     let (saved, of_photos) = match film {
         Ok(film) => {
-            let saved = film.gif.and_then(|gif| save(&args.output, gif));
-            (saved.map(|saved| (saved, film.birds)), film.of_photos)
+            let saved = film.gif.and_then(|gif| {
+                let saved = save(&args.output, gif)?;
+                let pages = credit(&cast, film.still, args)?;
+                Ok((saved, pages, film.birds))
+            });
+            (saved, film.of_photos)
         }
         Err(error) => (Err(error), Vec::new()),
     };
@@ -157,19 +161,22 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
         };
         let line = |its| line(its, nameless);
         let line = record.animation.as_ref().map_or(found, line);
-        if let (Some(its), Ok(((name, _), _))) = (&mut record.animation, &saved) {
+        if let (Some(its), Ok(((name, _), pages, _))) = (&mut record.animation, &saved) {
             its.file.clone_from(name);
+            its.credits_files.clone_from(pages);
             if let Some(cutter) = &scissors.cutter {
                 record.set_made_by("animate", &cutter.model.run, options(args));
             }
         }
         told = told.and_then(|()| job.tell(&record, &line));
     }
-    let ((name, bytes), birds) = saved?;
+    let ((name, bytes), pages, birds) = saved?;
     if !is_quiet {
         let megabytes = bytes as f64 / 1e6;
         let (birds, seconds) = (count(birds, "bird"), args.seconds);
-        let end = format!("{birds} for {seconds} seconds, saved {name} ({megabytes:.1} MB)\n");
+        let files = [format!("{name} ({megabytes:.1} MB)")];
+        let files = Vec::from_iter(files.into_iter().chain(pages)).join(", ");
+        let end = format!("{birds} for {seconds} seconds, saved {files}\n");
         told = told.and_then(|()| job.print(&end));
     }
     job.finish(told, None)
@@ -180,6 +187,7 @@ fn check(args: &Animate) -> Result<()> {
     let is_text = matches!(args.layout, Some(Layout::Shape(Shape::Text(_))));
     check_usage(args.text.is_none() || is_text, "--text needs --layout text")?;
     collage::check_text("--text", args.text.as_deref())?;
+    collage::check_page(&args.page)?;
     let scenes = Vec::from_iter(Stage::sceneries().map(|scenery| scenery.name())).join(", ");
     let only_for_collages = format!(
         "this --background is only for collages: use a --layout with it, or one of {scenes}"
@@ -509,10 +517,50 @@ fn has_found(stage: &Stage, name: &str) -> String {
     format!("In {name}, beaker found {what}. If this is wrong, describe it with --stage\n")
 }
 
+/// Saves the page with the credits if somebody wants it, and returns the names of its files.
+fn credit(cast: &Cast, still: Option<Still>, args: &Animate) -> Result<Vec<String>> {
+    let (Some(to), Some(still)) = (&args.page.credits, still) else {
+        return Ok(Vec::new());
+    };
+    let like = Collage {
+        background: still.background,
+        ..like_collage(args)
+    };
+    let backdrop = collage::picture_of(&like.background)?;
+    let asides = Vec::from_iter(cast.birds.iter().map(|_| Aside::default()));
+    let finished = Finished {
+        picture: still.picture,
+        birds: &cast.birds,
+        asides: &asides,
+        photos: &cast.photos,
+        shown: still.birds.into_iter().collect(),
+        large: None,
+        design: like.layout.clone(),
+        backdrop: backdrop.as_ref(),
+        decorations: &still.plants,
+        boughs: still.plants.len(),
+        moves: true,
+    };
+    finished.save(&like, to)
+}
+
+/// What the page with the credits shows of an animation.
+struct Still {
+    picture: RgbaImage,
+    /// All birds of the animation.
+    birds: BTreeSet<usize>,
+    /// As in the options.
+    background: Background,
+    /// On which birds sit in a scene.
+    plants: Vec<Decoration>,
+}
+
 /// A finished animation.
 struct Film {
     /// An error if no bird has a place in it.
     gif: Result<Vec<u8>>,
+    /// If somebody wants a page with the credits.
+    still: Option<Still>,
     /// What the birds of each photo do. `None` if it has no birds.
     of_photos: Vec<Option<InAnimation>>,
     /// How many birds there are.
@@ -647,6 +695,12 @@ fn in_scene(
     } else {
         follows(&unmet, args)?;
     }
+    let background = match (&set, scene.stage.scenery) {
+        (Some(set), _) => Background::File(set.photo.path.clone()),
+        (None, Some(scenery)) => Background::Scenery(scenery),
+        (None, None) => Background::Auto,
+    };
+    let mut still = None;
     let (picture, own, from, file) = match set {
         Some(Set { photo, own, .. }) => {
             let credit = Credit::of(credit::Role::Background, name_of(&photo.path));
@@ -677,6 +731,23 @@ fn in_scene(
             Ok(plant.cutout(picture.into_rgba8()))
         });
         let plants = plants.collect::<Result<Vec<_>>>()?;
+        let reel = |skins, picture, air| {
+            let scene = Arc::clone(&scene);
+            Reel::new(scene, birds, skins, picture, &own, air, FRAMES).with_plants(&plants)
+        };
+        if args.page.credits.is_some() {
+            let birds_of = |actor: &Actor| {
+                let flying = actor.in_flight().map(|(flying, _)| flying);
+                [Some(actor.bird), flying].into_iter().flatten()
+            };
+            let plants = scene.plants.iter();
+            still = Some(Still {
+                picture: reel(Arc::clone(&skins), picture.clone(), air.clone()).still(birds),
+                birds: scene.actors.iter().flat_map(birds_of).collect(),
+                background,
+                plants: plants.map(|plant| plant.planted.decoration).collect(),
+            });
+        }
         if let Some(kind) = args.output.live() {
             let names = scene.actors.iter().map(|actor| actor.name.as_deref());
             let about = About::birds(&Vec::from_iter(names), from_where.clone());
@@ -685,8 +756,7 @@ fn in_scene(
             let mut live = Live::new(Box::new(staged.with_plants(&plants)?), about, kind);
             Ok(drawn(|| live.step(), 100, watch)?)
         } else {
-            let reel = Reel::new(Arc::clone(&scene), birds, skins, picture, &own, air, FRAMES);
-            let mut reel = reel.with_plants(&plants);
+            let mut reel = reel(skins, picture, air);
             if args.explain {
                 reel = reel.explained();
             }
@@ -729,6 +799,7 @@ fn in_scene(
             file: String::new(),
             background: Some(from.name.to_string()),
             credits: from_where.clone(),
+            credits_files: Vec::new(),
             stage: scene.stage.scenery.is_none().then(|| scene.stage.outline()),
             birds: photo.birds.clone().filter_map(moving).collect(),
             left_out: others.chain(repeat_n(unclear, photo.unclear)).collect(),
@@ -737,6 +808,7 @@ fn in_scene(
     };
     Ok(Film {
         gif,
+        still,
         of_photos: of_photos(cast, of_photo),
         birds: scene.actors.len(),
     })
@@ -745,7 +817,7 @@ fn in_scene(
 /// The birds of a collage move in their places.
 fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Result<Film> {
     let birds = &cast.birds;
-    let mut like = like_collage(args, layout);
+    let mut like = like_collage(args);
     if like.background == Background::Picture {
         let scenery = backdrop::best(&Vec::from_iter(birds), args.seed);
         like.background = Background::Scenery(scenery);
@@ -812,6 +884,12 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     for (puppet, act) in puppets.into_iter().zip(acts) {
         clip.add(puppet, act);
     }
+    let still = args.page.credits.is_some().then(|| Still {
+        picture: clip.frame(0),
+        birds: places.iter().map(|place| place.bird).collect(),
+        background: like.background.clone(),
+        plants: Vec::new(),
+    });
     let frames = clip.frames();
     let gif = match args.output.live() {
         Some(kind) => {
@@ -851,6 +929,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
             file: String::new(),
             background: background.clone(),
             credits: collage::credits_of(&like, &[]),
+            credits_files: Vec::new(),
             stage: None,
             birds: moving,
             left_out: others.into_iter().map(left_out).collect(),
@@ -860,16 +939,17 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     Ok(Film {
         of_photos: of_photos(cast, of_photo),
         gif: Ok(gif),
+        still,
         birds: reasons.iter().filter(|its| !its.is_empty()).count(),
     })
 }
 
 /// The options of `beaker collage` for the same picture.
-fn like_collage(args: &Animate, layout: &Layout) -> Collage {
+fn like_collage(args: &Animate) -> Collage {
     Collage {
         output: args.output.clone(),
         size: args.size,
-        layout: Some(Design::Layout(layout.clone())),
+        layout: args.layout.clone().map(Design::Layout),
         adjust: Vec::new(),
         main: Vec::new(),
         text: args.text.clone(),
@@ -889,7 +969,7 @@ fn like_collage(args: &Animate, layout: &Layout) -> Collage {
         print: None,
         inks: None,
         seed: args.seed,
-        page: PageOfCredits::default(),
+        page: args.page.clone(),
         search: args.search,
         photos: args.photos.clone(),
     }

@@ -422,7 +422,8 @@ pub fn corrected(bird: &Bird, fix: &Fix) -> Skin {
     Skin::new(bird, Rig::corrected(bird, fix), &area(bird))
 }
 
-fn area(bird: &Bird) -> Rect {
+/// The box around a bird, in units.
+pub(super) fn area(bird: &Bird) -> Rect {
     Place::new(0, Point::default(), 1.0)
         .bounds(bird)
         .grown(0.04)

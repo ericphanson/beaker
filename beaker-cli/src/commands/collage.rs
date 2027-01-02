@@ -27,7 +27,7 @@ use image::{DynamicImage, RgbaImage};
 use super::cast::{Cast, Scissors, Told, HIDDEN};
 use super::page::{Before, Finished};
 use super::{check_usage, find, real, save_as, standard_input, Job};
-use crate::cli::{Background, Collage, Decorations, General, Target};
+use crate::cli::{Background, Collage, Decorations, General, PageOfCredits, Target};
 use crate::progress;
 
 /// Why a good bird isn't there.
@@ -196,6 +196,7 @@ pub fn run(args: &Collage, general: &General) -> Result<ExitCode> {
                 backdrop: picture_behind,
                 decorations: shown.decorations(),
                 boughs,
+                moves: false,
             };
             finished.save(args, to)
         });
@@ -388,16 +389,21 @@ fn check(args: &Collage) -> Result<()> {
         _ => format!("this --layout uses only {} of --main", count(most, "bird")),
     };
     check_usage(args.main.len() <= most, &why)?;
-    let page = &args.page;
+    check_text("--text", args.text.as_deref())?;
+    check_page(&args.page)?;
+    check_text("--title", title.as_ref().map(|title| title.text.as_str()))
+}
+
+/// Reports letters that the page with the credits cannot have.
+pub fn check_page(page: &PageOfCredits) -> Result<()> {
     for (option, text) in [
-        ("--text", &args.text),
         ("--credits-title", &page.credits_title),
         ("--credits-note", &page.credits_note),
         ("--credits-name", &page.credits_name),
     ] {
         check_text(option, text.as_deref())?;
     }
-    check_text("--title", title.as_ref().map(|title| title.text.as_str()))
+    Ok(())
 }
 
 /// Reports letters that beaker's font for the birds, or for titles, doesn't have.

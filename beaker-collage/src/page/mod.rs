@@ -46,6 +46,8 @@ pub struct Piece {
     pub font: Option<Credit>,
     pub design: Option<Design>,
     pub is_print: bool,
+    /// The picture is one moment of an animation.
+    pub moves: bool,
     pub words: Words,
 }
 

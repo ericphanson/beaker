@@ -241,6 +241,7 @@ impl Studio {
             font: has_title.then(|| plan.title.font.credit()),
             design: Some(plan.design.clone()),
             is_print: plan.print.is_some(),
+            moves: false,
             words: Words::default(),
         })
     }
