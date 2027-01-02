@@ -42,7 +42,8 @@ const GRIP: egui::Vec2 = vec2(40.0, 24.0);
 const STEP: f32 = 0.01;
 
 /// What the bands are for.
-const HINT: &str = "Birds swim in the water, walk on the ground, and sit on wires in front of the sky. Drag the edges \
+const HINT: &str =
+    "Birds swim in the water, walk on the ground, and sit on wires above them. Drag the edges \
      to match your photo.";
 const MISSING: &str = "Tap Water or Ground to add it. Birds that swim or walk need one of them.";
 /// How long the photo needs to move to the place for the birds, in seconds.

@@ -1247,42 +1247,41 @@ fn others_take_the_places_of_birds_that_dont_fit_into_a_chosen_picture() {
     }
 }
 
+/// Wires are in front of the sky if it has room for birds, and otherwise above the water and the ground.
 #[test]
-fn wires_need_sky() {
-    let scene = |poses: &[Seen], sky: f32| {
-        let (birds, skins) = birds(poses);
-        let stage = Stage {
-            scenery: None,
-            sky,
-            ground: Some([0.7, 1.0]),
-            ..Stage::of(Scenery::Dunes)
-        };
+fn every_photo_has_room_for_wires() {
+    let (birds, skins) = birds(&[vec![InVegetation; 8], vec![OnGround; 4]].concat());
+    let high = |sky: f32, ground: Option<[f32; 2]>, seed: u64| {
+        let stage = Stage::by_hand(Some(sky), None, ground, 1.5, Vec::new());
         let choice = Choice {
             stage: Some(stage),
-            ..choice(1, Plot::Roam)
+            ..choice(seed, Plot::Roam)
         };
-        Scene::new(&birds, &skins, &choice)
+        let scene = Scene::new(&birds, &skins, &choice);
+        let sits = |actor: &&Actor| actor.role == Role::Perch;
+        assert_eq!(scene.actors.iter().filter(sits).count(), 8);
+        let on_canvas = |y: f32| (y - scene.part.top) / scene.part.size().y * 560.0;
+        let ends = [
+            on_canvas(sky),
+            ground.map_or(560.0, |[far, _]| on_canvas(far)),
+        ];
+        for wire in &scene.perches {
+            let ends = [wire.line.first(), wire.line.last()];
+            assert_eq!(ends.map(|end| end.unwrap().x), [0.0, 840.0]);
+        }
+        let points = scene.perches.iter().flat_map(|wire| &wire.line);
+        (points.map(|at| at.y).fold(0.0, f32::max), ends)
     };
-    let lowest = |scene: &Scene| {
-        let ends = scene.perches.iter().flat_map(|wire| &wire.line);
-        ends.map(|end| end.y).fold(0.0, f32::max)
-    };
-    let many = [[InVegetation; 8], [OnGround; 8]].concat();
-    let under_sky = scene(&many, 0.5);
-    assert!(under_sky.left_out.is_empty() && !under_sky.perches.is_empty());
-    let end = (0.5 - under_sky.part.top) / under_sky.part.size().y * 560.0;
-    assert!(lowest(&under_sky) < end);
-    // A narrow strip is not enough.
-    let (none, little) = ("No sky marked", "Too little sky marked");
-    for (sky, known) in [(0.0, none), (0.05, little)] {
-        let without = scene(&many, sky);
-        assert!(without.perches.is_empty() && without.left_out.len() == 8);
-        assert_eq!(without.left_out[0].1.known, known);
+    for seed in 0..4 {
+        for ground in [Some([0.7, 1.0]), None] {
+            let (low, [sky, _]) = high(0.5, ground, seed);
+            assert!(low < sky, "{low} is below the sky, which ends at {sky}");
+            for little in [0.0, 0.05] {
+                let (low, [_, ground]) = high(little, ground, seed);
+                assert!(low < ground, "{low} is in front of the ground at {ground}");
+            }
+        }
     }
-    // One wire is better than an empty picture.
-    let few = scene(&many[..9], 0.0);
-    assert_eq!(few.perches.len(), 1);
-    assert!(lowest(&few) < 0.45 * 560.0, "{}", lowest(&few));
 }
 
 #[test]

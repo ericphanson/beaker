@@ -187,7 +187,7 @@ impl Planner {
         }
         let down = self.canvas.y;
         let lowest = if has_others { self.clear } else { down };
-        let lowest = lowest.min(self.sky?);
+        let lowest = lowest.min(self.wires);
         // What the wires and the birds on them cover.
         let mut covered = Vec::from_iter(self.perches.iter().map(|perch| {
             let heights = perch.line.iter().map(|at| at.y);

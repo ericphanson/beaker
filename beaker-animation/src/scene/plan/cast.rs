@@ -7,7 +7,7 @@ use beaker_collage::{foot, Bird, Scenery};
 
 use super::{
     drop_misfits, drop_repeated, fault, find_pair, full, needs_of, pick, Fault, Has, Player, FEW,
-    LEFT_OUT, SHORTEST_TRIP, TOGETHER,
+    LEFT_OUT, SHORTEST_TRIP,
 };
 use crate::dice::{For, Own};
 use crate::pace::Way;
@@ -169,18 +169,10 @@ impl<'a> Cast<'a> {
         }
         left_out.extend(flying.iter().map(Player::not_at_rest));
 
-        let most = match stage {
-            // Those that sit are on one wire.
-            Some(stage) if stage.sky == 0.0 && seats.is_empty() => {
-                let others = players.iter().filter(|player| player.role != Role::Perch);
-                choice.most.min(others.count() + TOGETHER)
-            }
-            _ => choice.most,
-        };
         // Nobody with a place is left out.
         let count = |is_one: fn(&Player) -> bool| players.iter().filter(|one| is_one(one)).count();
         let there = count(|one| one.was.is_some()).min(choice.most);
-        let most = most.max(there).max(count(|one| one.is_placed()));
+        let most = choice.most.max(there).max(count(|one| one.is_placed()));
         let (ranks, later) = pick(&mut players, most, chosen);
         left_out.extend(later.iter().map(|player| (player.bird, full(most))));
         Self {

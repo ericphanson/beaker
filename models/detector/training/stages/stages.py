@@ -20,6 +20,8 @@ from score import TOO_LARGE, largest, means, scores
 
 # Cells of water and ground count only if the head is this certain. High grass is the most common reason why it isn't.
 SURE = 0.8
+# A band of ground continues toward the camera where the head is only this certain, as on a meadow that gets rougher.
+LIKELY = 0.5
 # The map is drawn larger before the bands are read from it, because a cell has 2.5% of the height.
 SIDE = 160
 
@@ -34,9 +36,10 @@ def larger(logits: torch.Tensor) -> np.ndarray:
 def stage_of(chances: np.ndarray, boxes: list, sure: float = SURE) -> dict:
     kinds = chances.argmax(0).astype("u1")
     horizon = horizon_of(kinds, boxes)
+    likely = np.where(chances.max(0) >= LIKELY, kinds, REST)
     surface = (kinds == WATER) | (kinds == GROUND)
     kinds[surface & (chances.max(0) < sure)] = REST
-    found = bands(kinds, boxes, -1.0 if horizon is None else horizon)
+    found = bands(kinds, boxes, -1.0 if horizon is None else horizon, likely)
     return found | {"horizon": horizon, "birds": boxes}
 
 

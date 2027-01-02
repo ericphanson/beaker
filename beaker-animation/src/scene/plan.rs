@@ -72,7 +72,7 @@ const SPECK: f32 = 0.5;
 const TOGETHER: usize = 6;
 /// Birds fly past above what is wider than this part of the canvas if others sit on it.
 const WIDE_PERCH: f32 = 0.65;
-/// Wires need sky that is at least as high as this part of the canvas.
+/// Wires are only in front of the sky if it is at least as high as this part of the canvas.
 const LOWEST_SKY: f32 = 0.2;
 /// The boxes around birds that circle may cover this part of the sky.
 const FULL_SKY: f32 = 0.16;
@@ -223,8 +223,8 @@ struct Planner {
     /// The far and the near edge of the water and of the ground.
     water: Option<[f32; 2]>,
     ground: Option<[f32; 2]>,
-    /// Where the lowest wires can be. `None` if there is no sky, and then the only wire is near the upper edge.
-    sky: Option<f32>,
+    /// Where the lowest wires can be.
+    wires: f32,
     /// The height of the camera's eyes.
     horizon: Option<f32>,
     /// The left and the right end of the water and of the ground.
@@ -426,13 +426,6 @@ fn arrange(
             continue;
         }
         cast.left_out.extend(misfits);
-        let sits = |player: &Player| player.role == Role::Perch;
-        if !planner.has().seats() && cast.players.iter().any(sits) {
-            let known = "No sky, and few other birds";
-            let why = Reason::new(known, Source::Stage, "Only one wire, at the top");
-            let because = "the background has no sky, and there are few other birds";
-            reasons.push(why.because(because));
-        }
         planner.go_up(&mut cast.players);
         (cast.left_out).extend(planner.make_room(&mut cast.players));
         planner.thin_out(&cast.players);
@@ -867,7 +860,6 @@ fn fault(bird: &Bird, role: Role, has_heads: bool) -> Option<Fault> {
 /// What is in a picture.
 #[derive(Clone, Copy)]
 struct Has<'a> {
-    sky: bool,
     /// What birds can sit on.
     perches: &'a [Perch],
     water: bool,
@@ -882,7 +874,6 @@ impl<'a> Has<'a> {
     /// `perches` are those of the stage and of the plants.
     fn of(stage: &'a Stage, perches: &'a [Perch]) -> Self {
         Self {
-            sky: stage.sky > 0.0,
             perches,
             water: stage.water.is_some(),
             ground: stage.ground.is_some(),
@@ -891,17 +882,12 @@ impl<'a> Has<'a> {
         }
     }
 
-    /// Whether birds can sit somewhere, if only on a wire.
-    fn seats(&self) -> bool {
-        self.sky || !self.perches.is_empty()
-    }
-
     fn suits(&self, player: &Player) -> bool {
         match player.role {
             Role::Swim | Role::Wade => self.water,
             Role::Walk => self.ground || player.can_go_up(self.perches),
-            Role::Perch => self.seats(),
-            Role::Fly => true,
+            // There is always room for a wire.
+            Role::Perch | Role::Fly => true,
         }
     }
 
@@ -914,15 +900,13 @@ impl<'a> Has<'a> {
         };
         let needs = match what {
             "water" => "it is in the water in your photo",
-            "ground" => "it needs ground to stand on",
-            _ => "it would sit on a wire",
+            _ => "it needs ground to stand on",
         };
         let has = match (self.is_photo, what) {
             (true, _) => format!(
                 "{} {what} is marked in the background",
                 how_much.to_lowercase()
             ),
-            (false, "sky") => "the background has no sky for one".into(),
             (false, _) if how_much == "No" => "the background has none".into(),
             (false, _) => "hardly any is in the picture".into(),
         };
@@ -997,16 +981,6 @@ fn drop_misfits(players: &mut Vec<Player>, has: Has) -> Vec<(usize, Reason)> {
         }
         _ => None,
     };
-    let others = players.iter().filter(|player| {
-        let is_other = match player.role {
-            Role::Perch => false,
-            Role::Fly => !player.is_extra,
-            _ => true,
-        };
-        is_other && fault(player).is_none()
-    });
-    // A wire in front of a meadow looks wrong, but better than a picture with hardly any birds.
-    let has_wires = has.seats() || others.count() < FEW;
     let mut left_out = Vec::new();
     players.retain(|player| {
         let why = match player.role {
@@ -1015,7 +989,6 @@ fn drop_misfits(players: &mut Vec<Player>, has: Has) -> Vec<(usize, Reason)> {
                 let why = Reason::new("In the air in its photo", Source::Photo, LEFT_OUT);
                 Some(why.because("it flies in your photo"))
             }
-            Role::Perch if !has_wires => Some(has.lacks("No", "sky")),
             _ => fault(player),
         };
         let is_in = why.is_none();

@@ -62,10 +62,25 @@ def longest(good: np.ndarray) -> list[float] | None:
     return [float(top), float(bottom)] if bottom - top >= LEAST else None
 
 
-def bands(kinds: np.ndarray, boxes: list, horizon: float = -1.0) -> dict:
+def longer(band: list[float] | None, good: np.ndarray) -> list[float] | None:
+    """The band with the good rows right below it."""
+    if band is None:
+        return None
+    end = round(band[1] * len(good))
+    bad = np.flatnonzero(~good[end:])
+    return [band[0], float(end + bad[0]) / len(good) if len(bad) else 1.0]
+
+
+def bands(
+    kinds: np.ndarray,
+    boxes: list,
+    horizon: float = -1.0,
+    likely: np.ndarray | None = None,
+) -> dict:
     """Where the sky ends, the far and the near edge of the water and of the ground, and the part of the width in which
     this holds. It is the part with the largest bands, and all of the width if nothing else is better. Ground above the
-    horizon is the slope of a hill, on which nothing would seem to stand."""
+    horizon is the slope of a hill, on which nothing would seem to stand. `likely` is a map with more ground, about which
+    the model is less sure: a band of ground continues there toward the camera."""
     rows, columns = kinds.shape
     kinds = kinds.copy()
     above = kinds[: max(0, round(horizon * rows))]
@@ -76,6 +91,9 @@ def bands(kinds: np.ndarray, boxes: list, horizon: float = -1.0) -> dict:
         for left in range(0, columns - count + 1, max(1, columns // 20)):
             part = kinds[:, left : left + count], hidden[:, left : left + count]
             found = [longest(share(*part, kind) >= FULL) for kind in (WATER, GROUND)]
+            if likely is not None:
+                more = share(likely[:, left : left + count], part[1], GROUND) >= FULL
+                found[1] = longer(found[1], more)
             area = width * sum(band[1] - band[0] for band in found if band)
             if best is None or area > 1.05 * best[0]:
                 sky = share(*part, SKY) >= MOSTLY_SKY

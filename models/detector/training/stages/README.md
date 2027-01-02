@@ -43,6 +43,8 @@ Together, they have 147,000 weights including the principal components, which ar
 
 `models/detector/training/stages/bands.py` computes the bands and the horizon from the map. A band has at least 6% of the height. If a part of the width has clearly larger bands than the whole, such as 80% of it without the tree on the left, the bands are for this part. The birds that are already in the photo don't interrupt a band, and added birds keep out of their way.
 
+**Ground toward the camera.** Since January 2027, a band of ground continues toward the camera as long as at least 95% of each row is ground with a certainty of at least 50%. Without this, a meadow that gets rougher toward a pond was only a strip in the distance. We chose the rule on COCO val2017 and the 36 random photos of dev. It changes the ground in 182 of the 1,616 photos of val2017, and birds on the ground there are in a wrong place in 4.8% instead of 3.2% of the cases. In all photos with a band, it is 2.2% instead of 2.0%. Letting the band grow away from the camera as well would make that 3.4%, and the same rule for water 8.8% instead of 6.4% on dev. Afterwards, we looked at the 120 test photos once, without the score: with the rule, 5.0% instead of 4.5% of the birds are in a wrong place, and in 4 photos it is more than one bird in ten, as before. The results of the test below are for the rule without this change.
+
 The horizon is only a guess: a little above the far edge of the surface, or between this edge and the end of the sky. It is often above the photo, because many photos of birds look down on them or are taken with a long lens. A bird whose feet are at the height `y` is drawn `(y - horizon) / (1 - horizon)` times as large as at the bottom of the photo.
 
 ## Training

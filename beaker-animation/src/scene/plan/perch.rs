@@ -469,7 +469,7 @@ impl Planner {
         rows
     }
 
-    /// Wires across the sky, one above the other, with the birds on them.
+    /// Wires across the picture, one above the other, with the birds on them.
     fn string_wires<'a, 'b>(
         &self,
         mut groups: Vec<Group<'a, 'b>>,
@@ -478,10 +478,7 @@ impl Planner {
     ) -> Rows<'a, 'b> {
         let Point { x: across, y: down } = self.canvas;
         let lowest = if has_others { self.clear } else { down };
-        let (room, most) = match self.sky {
-            Some(sky) => (lowest.min(sky), if has_others { 2 } else { 4 }),
-            None => (lowest, 1),
-        };
+        let (room, most) = (lowest.min(self.wires), if has_others { 2 } else { 4 });
         // Nobody sits above a bird that flies away.
         let leaves = |group: &Group| group.iter().any(|one| self.times_away(one.bird).is_some());
         if let Some(k) = groups.iter().position(leaves) {
@@ -526,7 +523,6 @@ impl Planner {
         let less = (room / high(count)).min(1.0);
         // Above others, the wires are in the upper part of the air.
         let margin = (room - less * high(count)) / (count + 1 + usize::from(has_others)) as f32;
-        let margin = if self.sky.is_some() { margin } else { 0.0 };
 
         let mut dice = self.all.dice(For::Wires);
         let mut top = margin;

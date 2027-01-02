@@ -325,7 +325,7 @@ Heights are fractions of the height of the photo from the top, and widths are fr
 | horizon | The height of the horizon, or where it would be without the trees or hills in front of it. It can be negative, if the camera looked down. Birds get smaller toward it. Without it, all birds have about the same distance |
 | eye | How high the camera was above the water or the ground, in meters, such as `1.6`. With it and the `horizon`, birds are as large as they would be there, or somewhat larger if you could hardly see them |
 | light | The light there, such as `{"gain":0.66,"haze":0.08,"air":[200,145,90]}`. `gain` is the brightness of the birds, where 1 is that of their photos, and `haze` is how much of the color `air` is in front of them, from 0 to 1. `--light` sets how much of it they get |
-| perches | Where birds can sit, such as on a wall. If it is missing, beaker strings wires in front of the sky |
+| perches | Where birds can sit, such as on a wall. If it is missing, beaker strings wires, in front of the sky if there is enough of it |
 | cover | Something that hides the feet of the birds behind it, such as high grass: `{"ridge":[0.63,0.66,0.64],"across":[0.05,0.97],"feet":0.7}`. `ridge` has the heights of its upper edge at even distances from the left to the right edge of the photo, `across` is where birds can be behind it, and `feet` is the height at which the feet of large birds are |
 
 Each object in `perches` is something on which birds sit:

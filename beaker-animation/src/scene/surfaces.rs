@@ -11,6 +11,8 @@ pub const CELLS: usize = 40;
 const SIDE: usize = 160;
 /// In percent, how sure the model has to be of water and ground. High grass is the most common reason why it isn't.
 const SURE: f32 = 80.0;
+/// A band of ground continues toward the camera where the model is only this sure, as on a meadow that gets rougher.
+const LIKELY: f32 = 50.0;
 /// A row belongs to a band if so many percent of its width are water or ground, and to the sky from so many on.
 const FULL: usize = 95;
 const MOSTLY_SKY: usize = 75;
@@ -36,8 +38,8 @@ const KINDS: [Kind; 4] = [Kind::Sky, Kind::Water, Kind::Ground, Kind::Other];
 
 struct Cell {
     kind: Kind,
-    /// Whether the model is sure.
-    is_sure: bool,
+    /// How sure the model is, in percent.
+    chance: f32,
     /// Whether it is behind a bird, where nobody can see what it is.
     is_hidden: bool,
 }
@@ -73,20 +75,28 @@ impl Map {
             };
             Cell {
                 kind: KINDS[best],
-                is_sure: 100.0 >= SURE * all.iter().sum::<f32>(),
+                chance: 100.0 / all.iter().sum::<f32>(),
                 is_hidden: birds.iter().any(is_behind),
             }
         };
         Self((0..SIDE * SIDE).map(cell).collect())
     }
 
-    /// Whether so many percent of a row are of this kind, as far as no birds hide it. Nobody knows that of a row that is mostly
-    /// hidden.
-    fn is(&self, kind: Kind, percent: usize, row: usize, columns: &Range<usize>) -> bool {
+    /// Whether so many percent of a row are of this kind, as far as no birds hide it, and the model is so `sure` of them. Nobody
+    /// knows that of a row that is mostly hidden.
+    fn is(
+        &self,
+        kind: Kind,
+        sure: f32,
+        percent: usize,
+        row: usize,
+        columns: &Range<usize>,
+    ) -> bool {
         let cells = &self.0[row * SIDE..][columns.clone()];
         let seen = cells.iter().filter(|cell| !cell.is_hidden);
         let (all, found) = seen.fold((0, 0), |(all, found), cell| {
-            (all + 1, found + usize::from(cell.kind == kind))
+            let is_it = cell.kind == kind && cell.chance >= sure;
+            (all + 1, found + usize::from(is_it))
         });
         10 * all > 3 * cells.len() && 100 * found >= percent * all
     }
@@ -94,7 +104,7 @@ impl Map {
     /// The rough height of the camera's eyes. If there is sky, it is between the end of the sky and the far edge of the water or
     /// the ground, and else somewhat above the far edge. A lake with hills behind it begins at the water.
     fn horizon(&self) -> Option<f32> {
-        let is_half = |kind, row| self.is(kind, 50, row, &(0..SIDE));
+        let is_half = |kind, row| self.is(kind, 0.0, 50, row, &(0..SIDE));
         let first = |kind| (0..SIDE).find(|row| is_half(kind, *row));
         let (water, ground) = (first(Kind::Water), first(Kind::Ground));
         let at_top = SIDE / 10;
@@ -169,8 +179,7 @@ impl Stage {
         // Ground above the horizon is the slope of a hill, on which nothing would seem to stand.
         let above = horizon.map_or(0.0, |horizon| (horizon * SIDE as f32).round().max(0.0));
         for (k, cell) in map.0.iter_mut().enumerate() {
-            let is_far = (k / SIDE) < above as usize;
-            if cell.kind != Kind::Sky && (is_far || !cell.is_sure) {
+            if cell.kind != Kind::Sky && (k / SIDE) < above as usize {
                 cell.kind = Kind::Other;
             }
         }
@@ -182,8 +191,12 @@ impl Stage {
         // It is the part of the width with the largest bands.
         let mut best = (0, 0..SIDE, [None, None]);
         for part in parts {
-            let band = |kind| longest(|row| map.is(kind, FULL, row, &part));
-            let found = [Kind::Water, Kind::Ground].map(band);
+            let band = |kind| longest(|row| map.is(kind, SURE, FULL, row, &part));
+            let mut found = [Kind::Water, Kind::Ground].map(band);
+            if let Some(ground) = &mut found[1] {
+                let is_likely = |row: &usize| map.is(Kind::Ground, LIKELY, FULL, *row, &part);
+                ground.end += (ground.end..SIDE).take_while(is_likely).count();
+            }
             let rows: usize = found.iter().flatten().map(Range::len).sum();
             let area = rows * part.len();
             if 100 * area > (100 + GAIN) * best.0 {
@@ -197,7 +210,7 @@ impl Stage {
             let hidden = cells.iter().filter(|cell| cell.is_hidden).count();
             10 * hidden > 7 * cells.len()
         };
-        let ends = |row: &usize| !map.is(Kind::Sky, MOSTLY_SKY, *row, &part) && !hides(*row);
+        let ends = |row: &usize| !map.is(Kind::Sky, 0.0, MOSTLY_SKY, *row, &part) && !hides(*row);
         let edge = |at: usize| at as f32 / SIDE as f32;
         let edges = |band: Range<usize>| [edge(band.start), edge(band.end)];
         Self {

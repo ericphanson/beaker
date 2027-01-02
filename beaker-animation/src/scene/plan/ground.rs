@@ -48,10 +48,15 @@ impl Planner {
         };
         let bands = [zone(stage.water, "water"), zone(stage.ground, "ground")];
         let ([water, ground], room) = beside(plants, bands, stage.across.map(across), canvas);
-        // Above beaker's own pictures, wires look good everywhere.
-        let sky = match stage.scenery {
-            Some(_) => Some(height),
-            None => Some(on_canvas(stage.sky)).filter(|end| *end > LOWEST_SKY * height),
+        // In front of the sky, birds are seen best. Without enough of it, wires are in front of hills, trees or houses, but not of
+        // the water and the ground, unless these begin near the top. Above beaker's own pictures, they look good everywhere.
+        let wires = match (stage.scenery, on_canvas(stage.sky)) {
+            (Some(_), _) => height,
+            (None, sky) if sky > LOWEST_SKY * height => sky,
+            _ => {
+                let far = water.into_iter().chain(ground).map(|[far, _]| far);
+                far.fold(height, f32::min).max(0.4 * height)
+            }
         };
         let horizon = stage.horizon.map(on_canvas);
         // Only what can be seen of a fence is a place for birds, and its lower end can be far below the canvas.
@@ -122,7 +127,7 @@ impl Planner {
             clear: clear.clamp(0.4 * height, height),
             water,
             ground,
-            sky,
+            wires,
             horizon,
             room,
             sides: None,
@@ -160,9 +165,7 @@ impl Planner {
         let stage = &self.stage;
         let no_water = needs.water > 0 && stage.water.is_some() && self.water.is_none();
         let no_ground = needs.ground > 0 && stage.ground.is_some() && self.ground.is_none();
-        let no_sky =
-            needs.perched > 0 && self.places.is_empty() && stage.sky > 0.0 && self.sky.is_none();
-        let gone = [(no_water, "water"), (no_ground, "ground"), (no_sky, "sky")];
+        let gone = [(no_water, "water"), (no_ground, "ground")];
         let gone = gone.into_iter().filter(|(is_gone, _)| *is_gone);
         let gone = Vec::from_iter(gone.map(|(_, what)| what));
         if gone.is_empty() {
@@ -171,9 +174,6 @@ impl Planner {
         let mut less = stage.clone();
         less.water = stage.water.filter(|_| !no_water);
         less.ground = stage.ground.filter(|_| !no_ground);
-        if no_sky {
-            less.sky = 0.0;
-        }
         let first = self.plants.first();
         if first.map_or(self.places.len(), |plant| plant.twigs.start) == 0 {
             less.perches.clear();
@@ -184,7 +184,6 @@ impl Planner {
     /// What is on the canvas.
     pub fn has(&self) -> Has<'_> {
         Has {
-            sky: self.sky.is_some(),
             perches: self.in_picture(),
             water: self.water.is_some(),
             ground: self.ground.is_some(),

@@ -137,17 +137,25 @@ impl Layer {
 }
 
 impl Scene {
-    /// The wires that beaker draws. They never move.
-    fn wires(&self) -> Layer {
-        let mut layer = Layer::plain([58, 60, 66]);
-        let width = (0.0026 * self.size[0].min(self.size[1]) as f32).max(1.2);
+    /// The wires that beaker draws, and the light on their upper edge, without which nobody would see them in front of trees or other
+    /// dark things in somebody's photo. They never move.
+    fn wires(&self) -> [Layer; 2] {
+        let [mut wires, mut light] = [[58, 60, 66], [196, 200, 205]].map(Layer::plain);
+        let [width, height] = self.size.map(|side| side as f32);
+        let thick = (0.0026 * width.min(height)).max(1.2);
+        let sky = (self.stage.sky - self.part.top) / self.part.size().y * height;
         for perch in self.perches.iter().filter(|perch| perch.is_drawn) {
-            layer.line(
-                &Vec::from_iter(perch.line.iter().map(|at| (*at, 1.0))),
-                width,
-            );
+            let line = |up: f32| {
+                let along = perch.line.iter();
+                Vec::from_iter(along.map(|at| (*at - Point::new(0.0, up), 1.0)))
+            };
+            wires.line(&line(0.0), thick);
+            let is_in_sky = perch.line.iter().all(|at| at.y < sky);
+            if self.stage.scenery.is_none() && !is_in_sky {
+                light.line(&line(thick), 0.8 * thick);
+            }
         }
-        layer
+        [wires, light]
     }
 
     /// Whether a bird is behind the [cover](Self::cover). Birds in the air are, too.
@@ -219,9 +227,9 @@ impl Scene {
                 layers.extend(its.map(|(k, layer)| ([next.actor, k], layer)));
             }
         }
-        let wires = self.wires();
-        if !wires.points.is_empty() {
-            layers.insert(before_wires, ([is_wires, 0], wires));
+        let wires = self.wires().into_iter().enumerate();
+        for (k, wires) in wires.filter(|(_, wires)| !wires.points.is_empty()) {
+            layers.insert(before_wires + k, ([is_wires, k], wires));
         }
         layers
     }
