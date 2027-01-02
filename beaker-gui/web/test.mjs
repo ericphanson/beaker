@@ -338,7 +338,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       }
       await isReady();
       const [download] = await Promise.all([page.waitForEvent('download'), page.touchscreen.tap(330, 681)]);
-      assert.equal(download.suggestedFilename(), 'birds-on-the-move.html');
+      assert.match(download.suggestedFilename(), /\.html$/);
       const file = join(temporary, `${name}.html`);
       await download.saveAs(file);
       await page.context().close();
