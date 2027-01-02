@@ -147,7 +147,7 @@ impl Finished<'_> {
         };
         let plate = plate.map(image::load_from_memory).transpose()?;
         let plate = plate.map(|plate| plate.into_rgba8());
-        let whole = plate.or_else(|| Some(self.backdrop?.pixels().clone()));
+        let whole = plate.or_else(|| self.backdrop?.pixels().cloned());
         let credit = super::collage::behind(&args.background);
         sheets.extend(whole.zip(credit).map(|(picture, credit)| Sheet {
             credit,

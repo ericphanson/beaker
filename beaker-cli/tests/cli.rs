@@ -1595,6 +1595,11 @@ fn collage_has_a_picture_behind_the_birds() {
         assert_eq!(corner("--background=own.png"), green);
         let [r, g, b] = corner("--background=night").0;
         assert!(r < g && g < b && b < 140, "{r} {g} {b}");
+        let fade = corner("--background=#0a1e50 to white").0;
+        assert!(fade
+            .iter()
+            .zip([10, 30, 80])
+            .all(|(is, top)| is.abs_diff(top) < 4));
         // The one that beaker has chosen can be repeated by its name.
         let make = |background: &str| {
             let told = folder.json(&["collage", "a.jpg", "--size=300x200", layout, background]);
@@ -1611,6 +1616,8 @@ fn collage_has_a_picture_behind_the_birds() {
         (&["--background=sea", "--print=inks"][..], 2),
         (&["--background=sea", "--layout=escher"], 2),
         (&["--background=picture", "--print=inks"], 2),
+        (&["--background=blue to white", "--print=inks"], 2),
+        (&["--background=blue to sea"], 2),
         (&["--background=seaside"], 2),
         (&["--background=missing.jpg"], 1),
     ] {

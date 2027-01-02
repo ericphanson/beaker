@@ -607,7 +607,8 @@ pub struct Collage {
     #[arg(long, value_name = "PERCENT", value_parser = shadow)]
     pub shadow: Option<f32>,
 
-    /// A color, such as white, "#d0e8f0" or 208,232,240, transparent, or auto for a color that suits the birds.
+    /// A color, such as white, "#d0e8f0" or 208,232,240, two colors from top to bottom, such as "#8fb7d3 to white", transparent, or
+    /// auto for a color that suits the birds.
     /// With --layout flower and tiles, auto is the background of the photo, and with branch a painting. Or a picture:
     /// one that comes with beaker, such as sky, river or snow (`beaker pictures` lists them), picture for one of these that suits
     /// the birds, or a file of your own
@@ -825,8 +826,8 @@ pub struct Animate {
     /// The picture behind the birds: a photo of your own, or one that comes with beaker, such as sea, dunes or park. In photos of
     /// places, such as park, harbor or desert, birds are about as large as they would be there. By default, beaker chooses
     /// one that suits the birds. `beaker pictures` lists all backgrounds. Some are only for --layout, with which this can also
-    /// be picture for one that suits the birds, or a color, such as white, "#d0e8f0" or 208,232,240, and by default, it is a color
-    /// that suits the birds
+    /// be picture for one that suits the birds, a color, such as white, "#d0e8f0" or 208,232,240, or two, such as
+    /// "#8fb7d3 to white", and by default, it is a color that suits the birds
     #[arg(long, value_name = "PICTURE|COLOR", default_value = "auto", value_parser = background)]
     pub background: Background,
 
@@ -1014,6 +1015,8 @@ pub enum Background {
     Picture,
     Transparent,
     Plain([u8; 3]),
+    /// From the top to the bottom.
+    Fade([[u8; 3]; 2]),
     Scenery(Scenery),
     File(PathBuf),
 }
@@ -1030,9 +1033,11 @@ pub(crate) fn background(text: &str) -> Result<Background, String> {
                 Ok(Background::Scenery(*scenery))
             } else if is_photo(path) || path.is_file() {
                 Ok(Background::File(path.into()))
+            } else if let Some((top, bottom)) = name.split_once(" to ") {
+                Ok(Background::Fade([color(top)?, color(bottom)?]))
             } else {
-                let or =
-                    "transparent, a picture that `beaker pictures` lists, or the path of a picture";
+                let or = "two colors such as \"#8fb7d3 to white\", transparent, a picture that `beaker pictures` lists, \
+                          or the path of a picture";
                 color(text)
                     .map(Background::Plain)
                     .map_err(|colors| format!("{colors}, {or}"))
@@ -1608,6 +1613,9 @@ mod tests {
             assert!(color(name).is_err(), "{name}");
         }
         assert_eq!(background("White"), Ok(Background::Plain([255; 3])));
+        let fade = Background::Fade([[255; 3], [143, 183, 211]]);
+        assert_eq!(background("White to #8fb7d3"), Ok(fade));
+        assert!(background("white to sky").is_err());
         let own = Background::File("My sky.jpg".into());
         assert_eq!(background("My sky.jpg"), Ok(own));
         assert!(background("skye").unwrap_err().contains("picture"));
