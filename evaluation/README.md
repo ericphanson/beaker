@@ -15,6 +15,10 @@ comparison with simpler alternatives.
 | `speed/` | how long beaker takes on a Mac and on Linux, and whether the GPU gives the same results as the CPU | [Mac](speed/RESULTS.md), [Linux](speed/LINUX.md) |
 | `web/` | whether beaker gives the same results in a browser as natively, how long it takes, and what we tried there | [results](web/RESULTS.md), [speed of the website](web/SPEED.md) |
 
+`looks/` has no results: `just look` draws all designs and backgrounds on a few sheets, always with the same birds, and
+`just look OLD` shows only those that have changed since a commit. Use it after each change to collages or scenes, also to
+see what you didn't mean to change.
+
 The evaluations of a model, and of the rules around it, are in the directory of this model in [`models/`](../models/README.md):
 
 | Directory | What is evaluated | Report |

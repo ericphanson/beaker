@@ -29,6 +29,7 @@ just models   # download the models for the end-to-end tests, about 40 MB
 | `just ci` | Run everything that GitHub runs for the library and the command-line tool |
 | `just gui-ci` | Run the checks and tests of the GUI |
 | `just web` | Build the website and serve it on this computer |
+| `just look OLD` | Draw all designs and backgrounds with the same birds, and show which ones look different than at the commit `OLD` |
 
 `beaker-gui/`, `beaker-web/` and `beaker-engine/` are workspaces of their own, so run cargo in those directories to build them. The `fast` profile, which is optimized but links within seconds, only exists in the main workspace:
 

@@ -110,6 +110,10 @@ web-compare browsers="chromium,webkit":
 plots *names:
     uv run tools/plots.py {{ names }}
 
+# Draw all designs and backgrounds on one sheet, or only those that have changed since a commit: `just look OLD`
+look *args:
+    uv run evaluation/looks/look.py {{ args }}
+
 # ── What CI runs ─────────────────────────────────────────────
 
 # Everything
