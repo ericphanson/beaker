@@ -90,6 +90,8 @@ pub struct Sheets {
     work: work::Work,
     /// The sheet that is on the screen, also while it goes away.
     shown: Option<Over>,
+    /// The sheet has not reached its final position yet.
+    is_moving: bool,
     /// How high its content is.
     content: f32,
     /// How far a finger has pulled it down.
@@ -119,6 +121,11 @@ impl Sheets {
         })
     }
 
+    /// A tap can open or close a sheet after the frame has already been drawn.
+    pub fn needs_frame(&self, over: Option<Over>) -> bool {
+        self.is_moving || self.shown != over.filter(|over| *over != Over::Filter)
+    }
+
     /// Shows the sheet that is open, over everything in `area`. `all` is what the view in front shows, for saving.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, area: Rect, all: &[Item]) {
         let open = cx.nav.over.filter(|over| *over != Over::Filter);
@@ -141,6 +148,7 @@ impl Sheets {
         let there = ui
             .ctx()
             .animate_bool_with_time_and_easing(id, open.is_some(), 0.24, ease);
+        self.is_moving = there != f32::from(open.is_some());
         let Some(over) = self.shown.filter(|_| there > 0.0 || open.is_some()) else {
             self.shown = None;
             return;
@@ -248,6 +256,7 @@ impl Sheets {
             cx.act(Action::Close);
         }
         if open.is_some() && results.0 != content {
+            self.is_moving = true;
             ui.ctx().request_repaint();
         }
     }

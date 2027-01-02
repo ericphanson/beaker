@@ -162,7 +162,7 @@ These parts of the library don't work in a browser:
 Two workflows publish the site:
 
 1. **Web** (`web.yml`) builds and tests it, on pushes to `main` and on every pull request that changes the library, the GUI or the site. It has no secrets and no write access. The result is the artifact `site`.
-2. **Pages** (`pages.yml`) runs after it, always in the version on `main`. It takes the newest build of `main` and of each open pull request, adds the models, and publishes everything together. Previews are at `https://ericphanson.github.io/beaker/pr/<number>/`, and a comment on the pull request has the link and a QR code. When the pull request is closed, its preview is removed.
+2. **Pages** (`pages.yml`) runs after it, always in the version on `main`. It takes the newest build of `main` and of each open pull request, adds the models, and publishes everything together. Previews are at `https://ericphanson.github.io/beaker/pr/<number>/`, and a comment on the pull request has the link and a QR code. When the pull request is closed, its preview is removed. After it has published a new commit of `main`, it visits the site with [`live.mjs`](#visiting-the-site).
 
 Pull requests **from forks** are built, but their preview is only published when somebody with write access has read the changes, added the label `preview`, and started the workflow Pages by hand. The reason is that the whole site, and every other project at ericphanson.github.io, has the same origin: a page there can read what the site has stored in the browser, and people trust its address. Each new commit needs the label again (remove it, then add it back).
 
@@ -173,11 +173,22 @@ If something is missing:
 | No comment on a pull request | It changes nothing that belongs to the site, or Web has not succeeded yet |
 | "could not be published" | See the warnings in the log of Pages. For example, a model is not in a release yet, or a build has more than 100 MB or 500 files |
 | The preview of a closed pull request is still there | GitHub does not start workflows for a pull request with conflicts. The next deployment removes it, and deleting the branch starts one |
+| Pages fails in the job `visit` | The new site is published, but `live.mjs` has found something wrong. Its log has one line for each problem, and the artifact `visit-phone` or `visit-computer` has a screenshot for each |
 | Pages fails with "the build has expired" | Artifacts are kept for 90 days. Run Web on `main`: `gh workflow run web.yml --ref main` |
 
 GitHub Pages has a soft limit of 100 GB a month, which is enough for the first visits of about 5,000 people if each downloads 20 MB. If there are more, the models could move to Hugging Face, which allows other sites to load them. The detector and the species model are for non-commercial use, so the model card would have to say so.
 
 `scripts/test_pages.py` tests the assembly with damaged and hostile builds: `uv run --with segno python -m unittest discover -s scripts`.
+
+### Visiting the site
+
+`beaker-gui/web/live.mjs` uses the site like somebody who opens it for the first time, on a phone in WebKit and on a computer in Chromium. It analyzes the 25 examples, opens every page and tab, adds a photo, and saves a collage and a GIF. While the collage loads, it checks at each change that no bird disappears or moves. It takes about two minutes, and you can run it with any address:
+
+```bash
+node beaker-gui/web/live.mjs https://ericphanson.github.io/beaker/ --shots shots
+```
+
+For a site on your computer, build it with `just web-build` and start `beaker-gui/web/serve.mjs`.
 
 ## Limitations
 

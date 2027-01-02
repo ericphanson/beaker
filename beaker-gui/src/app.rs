@@ -1606,12 +1606,25 @@ impl App {
             ),
             (
                 Coming::Frame,
-                self.next_frame.is_soon() && !self.has_motion(),
+                self.sheets.needs_frame(self.nav.over)
+                    || self.next_frame.is_soon() && !self.has_motion(),
             ),
         ];
         let others = others.into_iter().filter(|(_, is_coming)| *is_coming);
         let others = others.map(|(what, _)| what);
         steps.map(Coming::Page).chain(others).collect()
+    }
+
+    /// What is on the screen, for tests in browsers: the address of the page, how full the line for the progress is, and on the page
+    /// Collages the piece with the place of each bird. See `beaker-gui/web/live.mjs`.
+    #[cfg(target_arch = "wasm32")]
+    pub fn on_screen(&self) -> serde_json::Value {
+        let collages = (self.nav.place == Place::Collages).then_some(&self.views.collages);
+        serde_json::json!({
+            "page": self.nav.address(),
+            "line": self.wait.share(),
+            "piece": collages.and_then(Collages::on_canvas),
+        })
     }
 
     /// Whether birds move on the open page, for which it always needs another frame.

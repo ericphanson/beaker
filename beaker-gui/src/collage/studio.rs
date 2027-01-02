@@ -144,6 +144,9 @@ pub struct Arranged {
     pub size: [u32; 2],
     /// `Place::bird` is the number of the bird or the decoration.
     pub places: Vec<Place>,
+    /// For tests, the center of each bird's bounding box in fractions of the picture.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub centers: BTreeMap<u32, [f32; 2]>,
     /// The numbers of the decorations, and whether they are in front of the birds.
     pub decorations: Vec<(u32, bool)>,
     /// The plants on which the birds sit.
@@ -298,6 +301,22 @@ impl Found {
         let places = self.arrangement.places.iter();
         let shown = places.map(|place| &self.birds[place.bird]);
         shown.filter(|bird| !bird.is_decoration).collect()
+    }
+
+    /// A cutout replaces an oval by aligning their bounding boxes. Their centers of mass can be far apart.
+    /// Measure the boxes here because the page may already have newer cutouts.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    fn centers(&self) -> BTreeMap<u32, [f32; 2]> {
+        let [width, height] = self.arrangement.size.map(|side| side as f32);
+        let center = |place: &Place| {
+            let bird = &self.birds[place.bird];
+            if bird.is_decoration {
+                return None;
+            }
+            let at = place.bounds(bird).center();
+            Some((self.numbers[place.bird], [at.x / width, at.y / height]))
+        };
+        self.arrangement.places.iter().filter_map(center).collect()
     }
 
     /// The size of a typical bird, for the borders.
@@ -1266,6 +1285,8 @@ impl Studio {
             Step::Arrange => {
                 let found = found.as_ref().context("there is no arrangement")?;
                 let shown = found.shown();
+                #[cfg(any(test, target_arch = "wasm32"))]
+                let centers = found.centers();
                 let (numbers, birds, found) = (&found.numbers, &found.birds, &found.arrangement);
                 let is_bird = |place: &Place| !birds[place.bird].is_decoration;
                 let first = found.places.iter().position(is_bird);
@@ -1288,6 +1309,8 @@ impl Studio {
                     plants: plants.map(|plant| plant.decoration).collect(),
                     size: found.size,
                     places: places.collect(),
+                    #[cfg(any(test, target_arch = "wasm32"))]
+                    centers,
                     decorations: decorations.collect(),
                     order: known.map(|(number, _)| *number).collect(),
                     left_out: left_out
@@ -2097,6 +2120,23 @@ mod tests {
             .filter(move |design| recipe.places(*design, 12) > 0)
             // It shows only some of its birds.
             .filter(|design| *design != Design::Branch)
+    }
+
+    #[test]
+    fn a_cutout_centered_on_an_oval_does_not_count_as_a_move() {
+        let mut studio = Studio::default();
+        studio.add(0, made_up::disc(100.0));
+        let plan = plan(Design::Page, &[0]);
+        let mut found = arranged(&mut studio, &plan, false);
+        let before = found.centers()[&0];
+        let bird = made_up::birds(1).pop().unwrap();
+        let place = &mut found.arrangement.places[0];
+        *place = in_place_of(&found.birds[0], &bird, *place, &plan.style, false);
+        found.birds[0] = bird;
+        let after = found.centers()[&0];
+        for (now, old) in after.into_iter().zip(before) {
+            assert!((now - old).abs() < 0.0001, "{after:?} after {before:?}");
+        }
     }
 
     #[test]

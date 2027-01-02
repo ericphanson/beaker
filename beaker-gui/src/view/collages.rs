@@ -2903,6 +2903,37 @@ impl Collages {
     }
 }
 
+#[cfg(any(test, target_arch = "wasm32"))]
+impl Collages {
+    /// What is on the canvas, as [`crate::app::App::on_screen`] says it. Nothing until there is a picture.
+    #[cfg(target_arch = "wasm32")]
+    pub fn on_canvas(&self) -> Option<serde_json::Value> {
+        let kind = self.kind();
+        let background = match kind.has_ground() {
+            true => format!("{:?}", self.scenes.scenery()?),
+            false => {
+                let (_, asked) = self.ordered.as_ref().filter(|_| !self.stage.is_empty())?;
+                let ground = self.stage.arranged.as_ref().and_then(|own| own.ground);
+                format!("{:?} {ground:?}", asked.plan.paper)
+            }
+        };
+        Some(serde_json::json!({
+            "design": kind.title(20),
+            "background": background,
+            "birds": if kind.has_ground() { Default::default() } else { self.places_now() },
+        }))
+    }
+
+    /// The birds in the last picture, and the place of each, in fractions of the picture.
+    pub fn places_now(&self) -> std::collections::BTreeMap<u32, [f32; 2]> {
+        self.stage
+            .arranged
+            .as_ref()
+            .map(|own| own.centers.clone())
+            .unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 impl Collages {
     /// Whether beaker has looked for the feet of all birds in the picture.
@@ -2999,23 +3030,6 @@ impl Collages {
         }
         let item = |place: usize| self.cast.item(plan.birds[place]);
         all.into_iter().map(item).collect()
-    }
-
-    /// The birds in the last picture, and the place of each, in fractions of the picture.
-    pub fn places_now(&self) -> std::collections::BTreeMap<u32, [f32; 2]> {
-        let arranged = self.stage.arranged.iter();
-        let places = arranged.flat_map(|arranged| {
-            // As in `Stage::take`.
-            let times = stage::scale(arranged.size);
-            let [width, height] = arranged.size.map(|side| times * side as f32);
-            let is_bird = |place: &&beaker::collage::Place| {
-                let bird = self.cast.birds.get(place.bird);
-                bird.is_some_and(|bird| !bird.is_decoration)
-            };
-            let birds = arranged.places.iter().filter(is_bird);
-            birds.map(move |place| (place.bird as u32, [place.at.x / width, place.at.y / height]))
-        });
-        places.collect()
     }
 
     /// How many places in the picture no bird has yet.

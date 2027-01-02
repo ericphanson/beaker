@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import stat
 import tempfile
 import unittest
@@ -134,7 +135,7 @@ class GitHub:
 class Pages(unittest.TestCase):
     def setUp(self):
         self.github = GitHub()
-        self.fetched = []
+        self.fetched, self.published = [], b""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.site = Path(temporary.name) / "site"
@@ -148,11 +149,13 @@ class Pages(unittest.TestCase):
             self.addCleanup(change.stop)
 
     def fetch(self, url):
+        if url.startswith(ADDRESS):
+            return self.published
         self.fetched.append(url)
         return MODEL
 
     def assemble(self):
-        self.comments = pages.assemble(self.site)
+        self.comments, self.commit = pages.assemble(self.site)
         files = [file for file in self.site.rglob("*") if file.is_file()]
         self.assertFalse(any(file.is_symlink() for file in self.site.rglob("*")))
         return {str(file.relative_to(self.site)): file.read_bytes() for file in files}
@@ -186,6 +189,21 @@ class Pages(unittest.TestCase):
         self.github.build("main", 2, site("by hand"), "workflow_dispatch")
         self.github.build("main", 9, site("fork"), "pull_request", repository=FORK)
         self.assertEqual(self.assemble()["index.html"], b"by hand")
+
+    def test_only_a_new_main_site_is_visited(self):
+        self.github.build("eph/ultra", 11, site())
+        self.assemble()
+        self.assertEqual(self.commit, "")  # Its program must not run in pages.yml
+        shutil.rmtree(self.site)
+        self.github.build("main", 12, site())
+        self.github.build("a", 13, site("a"), "pull_request")
+        self.github.pull(1, "a")
+        commit = f"{12:040}"
+        for published, new in [("", commit), ("9" * 7, commit), (commit[:7], "")]:
+            self.published = f"{published} 2026-12-12T00:00:00+00:00\n".encode()
+            self.assemble()
+            self.assertEqual(self.commit, new)
+            shutil.rmtree(self.site)
 
     def test_without_a_main_site(self):
         self.github.build("a", 3, site("a"), "pull_request")

@@ -269,6 +269,8 @@ Most behavior belongs in the tests without a browser, because they are faster an
 
 They don't wait for a time either. `beaker.open()` lists everything that is still going to happen without any input, for example `["Cutouts 3 of 9", "photos"]`, and `calm(page)` in `web/orders.mjs` waits until that list is empty. It comes from `App::to_come`, which also decides when `settle` is done in the tests without a browser, and from the files that `page.js` is loading. To check that something doesn't happen, compare the page before and after `calm`.
 
+Two more functions describe the screen: `beaker.say()` returns the page, the design and the place of each bird in the collage, and `beaker.controls()` returns the role, name and area of every control, as a screen reader would get them. `live.mjs` uses both to [visit the published site](web.md#visiting-the-site).
+
 Some tests send orders to the web worker without the GUI, because certain things only go wrong at a certain moment, such as when a photo has been copied halfway. They take the messages from `web/messages.json`, which has one sample of each, and only change the fields that matter to them. If you change a message, the test `the_tests_in_browsers_have_a_sample_of_each_message` fails; run it with `BEAKER_WRITE_MESSAGES=1` to update the file.
 
 ## What is missing

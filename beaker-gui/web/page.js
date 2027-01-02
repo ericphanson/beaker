@@ -561,6 +561,9 @@ function open() {
   return [...new Set([...(isRunning ? app.to_come() : []), ...own, ...coming])];
 }
 
+// What is on the screen (see `on_screen` in beaker-gui/src/app.rs), and the version of the page, which is the directory of its files.
+const say = () => ({ version: import.meta.url.split('/').at(-2), ...JSON.parse((isRunning && app.say()) || '{}') });
+
 export const beaker = {
   add, pick, own, tile, askForLetters, removeOwn, startAnew, address, via, push, replace, stayAwake, stored, store,
   cutout: name => file(`${EXAMPLES}cutouts/${name}`),
@@ -569,7 +572,8 @@ export const beaker = {
   isMissing: name => [background, font, list].some(url => missing.has(url(name))),
   list: name => file(list(name)),
   tablesAreHere,
-  open,
+  open, say,
+  controls: () => JSON.parse((isRunning && app.controls()) || '[]'),
   // Loads the program of the workers.
   load,
   // Starts the worker. `program` has the functions that beaker-gui exports, once `ready` is resolved.

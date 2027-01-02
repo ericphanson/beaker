@@ -152,15 +152,30 @@ def add(artifact, folder, site):
         raise
 
 
+def is_live(commit, address):
+    """Whether this commit is published already. GitHub's CDN can have an old answer, but takes a path with
+    more slashes for another file."""
+    slashes = "/" * (1 + int(time.time()) // 5 % 100)
+    try:
+        now = fetch(f"{address}{slashes}commit.txt").decode().split()
+    except OSError:
+        return False
+    return bool(now) and commit.startswith(now[0])
+
+
 def assemble(site):
-    """Returns the comment for each pull request that has a build."""
+    """Returns the comment for each pull request that has a build, and the commit of the main site if it is new.
+
+    pages.yml runs a program of this commit, so it may only be one of the default branch."""
     address = api("pages")["html_url"]
     repository = int(os.environ["GITHUB_REPOSITORY_ID"])
-    main = main_build(repository)
+    main, commit = main_build(repository), ""
     if main:
         run, artifact = main
         add(artifact, site, site)
         print(f"main site: {run['head_branch']} {run['head_sha']}")
+        if run["head_branch"] == "main" and not is_live(run["head_sha"], address):
+            commit = run["head_sha"]
     else:
         site.mkdir()
         (site / "index.html").write_text(
@@ -187,7 +202,7 @@ def assemble(site):
                 f"publish it by adding the label `{LABEL}` and running the workflow Pages. Later commits "
                 "need the label again: remove it and add it back."
             )
-    return comments
+    return comments, commit
 
 
 def add_preview(number, build, site, address):
@@ -236,9 +251,9 @@ def comment(comments):
 if __name__ == "__main__":
     match sys.argv[1:]:
         case ["assemble", site]:
-            comments = json.dumps(assemble(Path(site)))
+            comments, commit = assemble(Path(site))
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                output.write(f"comments={comments}\n")
+                output.write(f"comments={json.dumps(comments)}\ncommit={commit}\n")
         case ["comment"]:
             comments = json.loads(os.environ["COMMENTS"])
             comment({int(number): body for number, body in comments.items()})

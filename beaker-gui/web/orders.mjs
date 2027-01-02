@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 export const SITE = process.env.SITE ?? join(import.meta.dirname, '../../target/site');
-const APP = readdirSync(SITE).find(name => name.startsWith('app-'));
 const LONGEST = 120_000; // Only a test that fails takes this long
 
 // ── The page ───────────────────────────────────────────────────────────────
@@ -185,7 +184,7 @@ const begin = page => page.evaluate(async app => {
   const ignore = () => {};
   beaker.begin({ hear: ignore, hear_own: ignore, has_program: ignore, resume: ignore, give_up: ignore }, Promise.resolve());
   beaker.load();
-}, APP);
+}, readdirSync(SITE).find(name => name.startsWith('app-')));
 
 // Loads an empty page again, as after the tab was closed.
 export async function again(page) {

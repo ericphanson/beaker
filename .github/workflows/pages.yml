@@ -4,6 +4,7 @@ name: Pages
 #
 # This workflow has write access and runs for pull requests from anybody. It must therefore never check out or run
 # anything from a pull request. scripts/pages.py, from the default branch, treats the builds as untrusted data.
+# The job `visit` runs the program of the commit that was published, which scripts/pages.py only names if it is on main.
 
 on:
   workflow_run:
@@ -33,6 +34,7 @@ jobs:
       pull-requests: read
     outputs:
       comments: ${{ steps.site.outputs.comments }}
+      commit: ${{ steps.site.outputs.commit }} # Only if the main site is new
     steps:
       - uses: actions/checkout@v7
         with:
@@ -65,6 +67,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      address: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
@@ -91,3 +95,51 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMENTS: ${{ needs.assemble.outputs.comments }}
+
+  # Uses the new main site as a visitor would. If something is wrong, this workflow fails, but the site stays.
+  # The next deployment waits until the visit is over, so the site can't change during it.
+  visit:
+    needs: [ assemble, deploy ]
+    if: needs.assemble.outputs.commit
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: phone, browser: webkit }
+          - { device: computer, browser: chromium }
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # The commit of the site and not the newest one, because its texts and buttons can be others.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.assemble.outputs.commit }}
+          sparse-checkout: |
+            .github/actions
+            beaker-gui/web
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - run: npm ci --prefix beaker-gui/web --ignore-scripts --no-audit --no-fund
+
+      - uses: ./.github/actions/browsers
+        with:
+          browsers: ${{ matrix.browser }}
+
+      - run: node beaker-gui/web/live.mjs "$ADDRESS" --commit "$COMMIT" --device "$DEVICE" --shots shots
+        env:
+          ADDRESS: ${{ needs.deploy.outputs.address }}
+          COMMIT: ${{ needs.assemble.outputs.commit }}
+          DEVICE: ${{ matrix.device }}
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: visit-${{ matrix.device }}
+          path: shots
+          if-no-files-found: ignore

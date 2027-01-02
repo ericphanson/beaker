@@ -211,6 +211,53 @@ pub fn to_come() -> Vec<String> {
     all.map(|what| what.to_string()).collect()
 }
 
+/// What is on the screen, as JSON: see [`App::on_screen`].
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
+pub fn say() -> Option<String> {
+    RUNNER.with_borrow(|runner| {
+        let app = runner.as_ref()?.app_mut::<App>()?;
+        Some(app.on_screen().to_string())
+    })
+}
+
+/// The controls of the last frame, as egui describes them for screen readers.
+#[derive(Default)]
+struct Controls(Vec<egui::accesskit::Node>);
+
+impl egui::Plugin for Controls {
+    fn debug_name(&self) -> &'static str {
+        "controls"
+    }
+
+    fn output_hook(&mut self, _: &egui::Context, output: &mut egui::FullOutput) {
+        let tree = output.platform_output.accesskit_update.take();
+        self.0 = tree.map_or(Vec::new(), |tree| {
+            tree.nodes.into_iter().map(|(_, node)| node).collect()
+        });
+    }
+}
+
+/// The controls and the texts on the screen, as JSON: what each one is, its name, its four sides, and whether it can be used. So tests can
+/// touch them by their names. They are only collected after the first call, which returns nothing.
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
+pub fn controls() -> Option<String> {
+    let ctx = CTX.with_borrow(Clone::clone)?;
+    let Some(controls) = ctx.plugin_opt::<Controls>() else {
+        ctx.add_plugin(Controls::default());
+        ctx.enable_accesskit();
+        ctx.request_repaint();
+        return None;
+    };
+    let controls = controls.lock();
+    let all = controls.0.iter().filter_map(|node| {
+        let (name, sides) = (node.label().or(node.value())?, node.bounds()?);
+        let sides = [sides.x0, sides.y0, sides.x1, sides.y1];
+        let role = format!("{:?}", node.role());
+        Some((role, name, sides, !node.is_disabled()))
+    });
+    serde_json::to_string(&Vec::from_iter(all)).ok()
+}
+
 /// Draws again, because something happened that egui does not know of.
 #[cfg_attr(not(feature = "workers"), wasm_bindgen)]
 pub fn wake() {

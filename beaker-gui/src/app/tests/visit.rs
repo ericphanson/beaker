@@ -819,6 +819,28 @@ fn birds_are_cut_out_while_somebody_reads_the_credits() {
     assert_eq!(app.views.collages.needs().birds.left(), 0);
 }
 
+/// A browser can tap the button as soon as the page reports that it is ready, even while the birds move.
+#[test]
+fn the_save_sheet_is_in_place_when_the_page_is_ready() {
+    let mut visit = Visit::of(1, 1, Orders::default(), Kind::Guide, Pace::Lively);
+    settle(&mut visit.gui);
+    visit.act(Act::Save);
+    let gui = &mut visit.gui;
+    let label = format!("Make the {}", animation::FileKind::Gif.noun());
+    let mut first = None;
+    watch(gui, |gui| {
+        if first.is_none() && gui.state().to_come().is_empty() {
+            first = Some(gui.get_by_label(&label).rect().center());
+        }
+    });
+    let at = first.expect("the page is ready");
+    assert!(
+        gui.ctx.content_rect().contains(at),
+        "{at:?} is off the screen"
+    );
+    assert_eq!(at, gui.get_by_label(&label).rect().center());
+}
+
 /// Somebody opens a sheet before all photos are analyzed, and it stays open. No bird joins the piece meanwhile, so nobody waits for more.
 #[test]
 fn an_open_sheet_waits_for_no_birds_that_cannot_join() {
