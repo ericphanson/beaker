@@ -36,7 +36,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       const ready = () => page.waitForFunction(() => crossOriginIsolated && window.started && !beaker.program());
       const programs = () => log.splice(0).filter(({ path }) => path.endsWith('.wasm.zst')).map(({ status }) => status);
       const isKept = () => page.evaluate(async () => {
-        const beaker = await (await navigator.storage.getDirectory()).getDirectoryHandle('beaker');
+        const beaker = await (await navigator.storage.getDirectory()).getDirectoryHandle('beaker', { create: true });
         return beaker.getDirectoryHandle('old').then(() => true, () => false);
       });
       await page.goto(`${own.address}#species!settings`);
@@ -44,7 +44,7 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       assert.deepEqual(programs(), [200, 200]);
       await page.evaluate(async () => {
         localStorage.setItem('beaker settings', '{"size":"Large"}');
-        const beaker = await (await navigator.storage.getDirectory()).getDirectoryHandle('beaker');
+        const beaker = await (await navigator.storage.getDirectory()).getDirectoryHandle('beaker', { create: true });
         await beaker.getDirectoryHandle('old', { create: true });
       });
       assert(await isKept());
