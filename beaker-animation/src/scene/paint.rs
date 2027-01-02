@@ -153,6 +153,11 @@ impl Scene {
         layer
     }
 
+    /// Whether a bird is behind the [cover](Self::cover). Birds in the air are, too.
+    pub(super) fn covers(&self, shown: &Shown) -> bool {
+        self.cover.is_some_and(|line| shown.depth < 1.5 + line)
+    }
+
     /// Everything that is in front of the stage at a moment, from back to front.
     pub fn layers(&self, time: f32, skins: &[Skin], air: Option<&Air>) -> Vec<Layer> {
         let named = self.named(time, skins, air).into_iter();
@@ -171,9 +176,8 @@ impl Scene {
         let moment = time;
         // For the birds.
         let time = time * self.speed;
-        // Birds in the air are behind the cover, too. `Scene::at` has sorted them.
-        let is_behind = |shown: &Shown| self.cover.is_some_and(|line| shown.depth < 1.5 + line);
-        let behind = shown.iter().filter(|shown| is_behind(shown)).count();
+        // `Scene::at` has sorted them.
+        let behind = shown.iter().filter(|shown| self.covers(shown)).count();
         let mut own = Vec::from_iter(self.own.iter().enumerate());
         // Those in the air are behind everything else, as they are in the picture.
         own.retain(|(_, own)| self.is_in_place(own));
@@ -404,6 +408,8 @@ pub struct Picture {
 
 /// The pictures of all birds of a scene.
 pub struct Stickers {
+    /// How large the pictures of the scene are in which they are.
+    size: [u32; 2],
     /// `None` for those that the scene leaves out.
     pictures: Vec<Option<Picture>>,
     /// Those that are in the picture of the stage, as large as on the canvas, and where they are.
@@ -594,15 +600,19 @@ impl Picture {
 }
 
 impl Stickers {
-    pub fn new(scene: &Scene, birds: &[Bird], skins: &[Skin]) -> Self {
+    /// For pictures of the scene in this size.
+    pub fn new(scene: &Scene, birds: &[Bird], skins: &[Skin], size: [u32; 2]) -> Self {
+        let times = scene.times(size);
         let pictures = birds
             .par_iter()
             .zip(skins)
             .enumerate()
             .map(|(k, (bird, skin))| {
-                Some(Picture::new(bird, skin, scene.largest(k)?, scene.light))
+                let largest = scene.largest(k)? * times.x;
+                Some(Picture::new(bird, skin, largest, scene.light))
             });
         Self {
+            size,
             pictures: pictures.collect(),
             own: Vec::new(),
             plants: Vec::new(),
@@ -623,9 +633,10 @@ impl Stickers {
     /// Adds the cutouts of the birds that are in the picture of the stage, in the order of [`Scene::own`]. Each is as wide and as
     /// high as its box there. Other birds go in front of those that are `None`.
     pub fn with_own(mut self, scene: &Scene, cutouts: &[Option<RgbaImage>]) -> Self {
+        let times = scene.times(self.size);
         let placed = |(cutout, area): (&Option<RgbaImage>, &Rect)| {
-            let [left, top, right, bottom] =
-                [area.left, area.top, area.right, area.bottom].map(|side| side.round() as i64);
+            let [left, right] = [area.left, area.right].map(|x| (x * times.x).round() as i64);
+            let [top, bottom] = [area.top, area.bottom].map(|y| (y * times.y).round() as i64);
             let size = [right - left, bottom - top].map(|side| side.max(1) as u32);
             let cutout = resize(cutout.as_ref()?, size[0], size[1], FilterType::CatmullRom);
             Some((cutout, [left, top]))
@@ -636,23 +647,26 @@ impl Stickers {
 
     /// Adds the cutouts of [`Scene::plants`], in the same order.
     pub fn with_plants(mut self, scene: &Scene, cutouts: &[Bird]) -> Self {
+        let scale = BENDS * scene.times(self.size).x;
         let plants = scene.plants.iter().zip(&scene.swaying).zip(cutouts);
         let plants = plants.map(|((plant, swaying), cutout)| {
-            Waving::new(swaying, &plant.planted, cutout, BENDS, scene.light)
+            Waving::new(swaying, &plant.planted, cutout, scale, scene.light)
         });
         self.plants = plants.collect();
         self
     }
 
-    /// Paints a frame onto the stage. `front` is the part of the stage that hides what is behind it.
+    /// Paints layers of the scene onto the stage. `front` is the part of the stage that hides what is behind it.
     pub fn paint(
         &self,
         canvas: &mut RgbaImage,
+        scene: &Scene,
         layers: &[Layer],
         skins: &[Skin],
         front: Option<&RgbaImage>,
     ) {
         for layer in layers {
+            let points = scene.larger(&layer.points, self.size);
             let bird = match layer.look {
                 Look::Bird(bird) => bird,
                 Look::Front => {
@@ -669,12 +683,12 @@ impl Stickers {
                 }
                 Look::Plant(number) => {
                     if let Some(plant) = self.plants.get(number) {
-                        plant.paint(canvas, &layer.points);
+                        plant.paint(canvas, &points);
                     }
                     continue;
                 }
                 Look::Plain(color) => {
-                    fill_plain(canvas, layer, color);
+                    fill_plain(canvas, layer, &points, color);
                     continue;
                 }
                 // `Reel` draws these.
@@ -693,22 +707,22 @@ impl Stickers {
             let mut rest = &skin.triangles[..];
             for count in skin.parts {
                 let (part, others) = rest.split_at(count.min(rest.len()));
-                fill(canvas, &layer.points, part, paint);
+                fill(canvas, &points, part, paint);
                 rest = others;
             }
         }
     }
 }
 
-/// Paints a layer in a plain color.
-fn fill_plain(canvas: &mut RgbaImage, layer: &Layer, [r, g, b]: [u8; 3]) {
+/// Paints a layer in a plain color. `points` is where its vertices are on this canvas.
+fn fill_plain(canvas: &mut RgbaImage, layer: &Layer, points: &[Point], [r, g, b]: [u8; 3]) {
     let color = [r, g, b, 255].map(f32::from);
     let paint = |k: [usize; 3], shares: [f32; 3]| {
         let all = k.into_iter().zip(shares);
         let opacity = all.map(|(k, share)| layer.opacity[k] * share).sum();
         (color, opacity)
     };
-    fill(canvas, &layer.points, &layer.triangles, paint);
+    fill(canvas, points, &layer.triangles, paint);
 }
 
 /// Fills triangles. They are drawn on a layer of their own first, because their edges would show otherwise. `paint` gives the

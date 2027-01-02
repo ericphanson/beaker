@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::iter::once;
 use std::path::{Path, PathBuf};
 
 use beaker::animation::live::Kind;
@@ -534,7 +535,7 @@ pub struct Collage {
     /// How the birds are arranged. The last seven are patterns, which repeat the birds that suit them best.
     /// [default: rosette for one bird, pairs for two, packed for more]
     #[arg(long, value_parser = layout())]
-    pub layout: Option<Design>,
+    pub layout: Option<Arranged>,
 
     /// The letters or numbers that the birds fill with --layout text, such as 2026
     #[arg(long, value_name = "TEXT", required_if_eq("layout", "text"))]
@@ -609,7 +610,8 @@ pub struct Collage {
 
     /// A color, such as white, "#d0e8f0" or 208,232,240, two colors from top to bottom, such as "#8fb7d3 to white", transparent, or
     /// auto for a color that suits the birds.
-    /// With --layout flower and tiles, auto is the background of the photo, and with branch a painting. Or a picture:
+    /// With --layout flower and tiles, auto is the background of the photo, with branch a painting, and with scene a landscape that
+    /// suits the birds. Or a picture:
     /// one that comes with beaker, such as sky, river or snow (`beaker pictures` lists them), picture for one of these that suits
     /// the birds, or a file of your own
     #[arg(long, value_name = "COLOR|PICTURE", default_value = "auto", value_parser = background)]
@@ -618,7 +620,8 @@ pub struct Collage {
     /// Put plants and other things from old paintings around the birds: some that suit them (auto), or yours, such as
     /// reeds,moon. Beaker finds a place for each: lilies, reeds, marigold, iris, grass, phlox, mushrooms, campion,
     /// poppies, thistle, cactus, fern, pine, shells, log, stump, rock, larch, jessamine, winterberry, willow, alder,
-    /// ardisia, nutmeg, apple, fir, oak, protium, mango, cacao, maple, kite, balloon or moon
+    /// ardisia, nutmeg, apple, fir, oak, protium, mango, cacao, maple, kite, balloon or moon. With --layout scene, birds sit on
+    /// them, so only some are possible
     #[arg(long, value_name = "auto|NAMES", value_parser = decorations)]
     pub decorations: Option<Decorations>,
 
@@ -648,6 +651,28 @@ pub struct Collage {
 
     #[command(flatten)]
     pub photos: Photos,
+}
+
+/// How the birds of a collage are arranged.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Arranged {
+    /// In places of a landscape that suit them, as in `beaker animate`.
+    Scene,
+    Design(Design),
+}
+
+impl Collage {
+    pub fn is_scene(&self) -> bool {
+        self.layout == Some(Arranged::Scene)
+    }
+
+    /// `None` for a scene, and if beaker chooses the design.
+    pub fn design(&self) -> Option<&Design> {
+        match &self.layout {
+            Some(Arranged::Design(design)) => Some(design),
+            _ => None,
+        }
+    }
 }
 
 /// What is written above or below the birds.
@@ -1064,12 +1089,18 @@ pub enum Decorations {
 /// Those on which birds can sit.
 fn plants(text: &str) -> Result<Decorations, String> {
     let chosen = decorations(text)?;
+    hold_birds(&chosen)?;
+    Ok(chosen)
+}
+
+/// An error if birds can't sit on one of these.
+pub(crate) fn hold_birds(chosen: &Decorations) -> Result<(), String> {
     let has_bough = |one: &&Decoration| one.origin().bough.is_some();
-    let Decorations::These(these) = &chosen else {
-        return Ok(chosen);
+    let Decorations::These(these) = chosen else {
+        return Ok(());
     };
     match these.iter().find(|one| !has_bough(one)) {
-        None => Ok(chosen),
+        None => Ok(()),
         Some(other) => {
             let all = Decoration::ALL.iter().filter(has_bough);
             let all = Vec::from_iter(all.map(|one| one.name())).join(", ");
@@ -1163,16 +1194,23 @@ fn adjustments() -> String {
     help
 }
 
-fn layout() -> impl TypedValueParser<Value = Design> {
+fn layout() -> impl TypedValueParser<Value = Arranged> {
+    let scene = (
+        "scene",
+        "In a landscape: on the ground, on the water, on a bough, in the sky",
+        Arranged::Scene,
+    );
     let layouts = LAYOUTS.map(|(name, help, layout)| (name, help, Design::Layout(layout)));
     let patterns = PATTERNS.map(|(pattern, help)| (pattern.name(), help, Design::Pattern(pattern)));
-    let all = Vec::from_iter(layouts.into_iter().chain(patterns));
+    let designs = layouts.into_iter().chain(patterns);
+    let designs = designs.map(|(name, help, design)| (name, help, Arranged::Design(design)));
+    let all = Vec::from_iter(once(scene).chain(designs));
     let names = all
         .iter()
         .map(|(name, help, _)| PossibleValue::new(*name).help(*help));
     PossibleValuesParser::new(names).map(move |name| {
         let named = all.iter().find(|(known, ..)| *known == name);
-        named.map_or(Design::of(0), |(_, _, design)| design.clone())
+        named.expect("the parser knows the names").2.clone()
     })
 }
 

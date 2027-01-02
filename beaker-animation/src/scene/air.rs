@@ -349,12 +349,17 @@ impl Air {
         }
     }
 
-    /// The canvas at a moment, without the birds. `picture` is what is behind them, or the part of it that is in front of some of
-    /// them, in the size that [`finer`] gives.
-    pub(super) fn draw(&self, scene: &Scene, time: f32, picture: &RgbaImage) -> RgbaImage {
-        let [width, height] = scene.size;
+    /// The stage at a moment in this size, without the birds. `picture` is what is behind them, or the part of it that is in front of
+    /// some of them, in the size that [`finer`] gives.
+    pub(super) fn draw(
+        &self,
+        scene: &Scene,
+        time: f32,
+        picture: &RgbaImage,
+        [width, height]: [u32; 2],
+    ) -> RgbaImage {
         let mut canvas = RgbaImage::new(width, height);
-        let points = self.moved(scene, time);
+        let points = scene.larger(&self.moved(scene, time), [width, height]);
         let size = Point::new(picture.width() as f32, picture.height() as f32);
         let cross = |a: Point, b: Point| a.x * b.y - a.y * b.x;
         let pixels = |from: f32, to: f32, count: u32| {

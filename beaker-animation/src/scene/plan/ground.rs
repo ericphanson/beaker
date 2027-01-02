@@ -130,17 +130,7 @@ impl Planner {
                 .map(|plant| plant.clone().after(in_picture))
                 .collect(),
             places,
-            cover: stage.cover.as_ref().map(|cover| Hides {
-                ridge: {
-                    let last = (cover.ridge.len() - 1) as f32;
-                    let at = |x: f32| (x / last - part.left) / part.size().x * width;
-                    let ridge = cover.ridge.iter().enumerate();
-                    let ridge = ridge.map(|(k, y)| Point::new(at(k as f32), on_canvas(*y)));
-                    ridge.collect()
-                },
-                across: cover.across.map(across),
-                feet: on_canvas(cover.feet),
-            }),
+            cover: (stage.cover.as_ref()).map(|cover| Hides::new(cover, &part, [width, height])),
             all: Own::new(choice.seed, PICTURE),
             count: players.len().max(1),
             long: choice.seconds * choice.lively.possible().speed,

@@ -3148,3 +3148,87 @@ fn a_file_shows_the_moving_picture() {
         assert!(off / (4.0 * 300.0 * 200.0) < 6.0, "{off}");
     }
 }
+
+/// How many birds are on the canvas as a whole.
+fn whole(scene: &Scene, birds: &[Bird], skins: &[Skin], seconds: f32) -> usize {
+    let [width, height] = scene.size.map(|side| side as f32);
+    let areas = areas(scene, birds, skins, seconds).into_iter();
+    let is_whole = |area: &Rect| {
+        area.left > -1.0
+            && area.top > -1.0
+            && area.right < width + 1.0
+            && area.bottom < height + 1.0
+    };
+    areas.filter(is_whole).count()
+}
+
+#[test]
+fn a_picture_shows_as_many_whole_birds_as_possible_with_open_wings() {
+    let sets = [
+        &MIXED[..],
+        &[Flying; 4],
+        &[Flying, OnGround, InVegetation],
+        &[InWater, Flying, InWater, OnGround],
+    ];
+    let (mut beats, mut flying) = (Vec::new(), 0);
+    for (seed, set) in (0..).zip(sets) {
+        let (birds, skins) = birds(set);
+        let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Natural));
+        let best = scene.best(&birds, &skins);
+        let here = whole(&scene, &birds, &skins, best);
+        let moments = (0..90).map(|k| k as f32 * SECONDS / 90.0);
+        let most = moments
+            .map(|time| whole(&scene, &birds, &skins, time))
+            .max();
+        assert!(here + 1 >= most.unwrap(), "{here} of {most:?} at {best}");
+        let shown = scene.at(best, &skins).into_iter();
+        let shown = shown.filter(|one| scene.actors[one.actor].role == Role::Fly);
+        for Pose { beat, wings, .. } in shown.map(|one| one.pose) {
+            flying += 1;
+            beats.push(beat * wings[0].abs().max(wings[1].abs()));
+        }
+    }
+    // While the wings beat, they are nearly as in the photo for a third of the time.
+    let open = beats.iter().filter(|beat| **beat < 0.4).count();
+    assert!(flying > 4 && open + 1 >= flying, "{beats:?}");
+}
+
+#[test]
+fn a_picture_has_the_proportions_of_its_canvas_and_any_size() {
+    use super::canvas;
+    assert_eq!(canvas([3000, 2000]), [840, 560]);
+    assert_eq!(canvas([840, 560]), [840, 560]);
+    let [width, height] = canvas([1000, 4000]);
+    assert!((4.0 - height as f32 / width as f32).abs() < 0.02);
+
+    let (birds, skins) = birds(&MIXED);
+    let choice = Choice {
+        size: canvas([300, 200]),
+        stage: Some(Stage::of(Scenery::Dunes)),
+        ..choice(2, Plot::Natural)
+    };
+    let scene = Arc::new(Scene::new(&birds, &skins, &choice));
+    let skins: Arc<[Skin]> = skins.into();
+    let time = scene.best(&birds, &skins);
+    let file = image::load_from_memory(Scenery::Dunes.file()).unwrap();
+    let file = file.thumbnail(900, 600).into_rgb8();
+    let picture = |size: [u32; 2]| {
+        let (scene, skins) = (Arc::clone(&scene), Arc::clone(&skins));
+        Painter::new(scene, &birds, skins, file.clone(), &[], None, size).picture(time)
+    };
+    let [small, large] = [[300, 200], [600, 400]].map(picture);
+    assert_eq!(large.dimensions(), (600, 400));
+    let large = image::imageops::thumbnail(&large, 300, 200);
+    let off = small.iter().zip(large.iter());
+    let off = off.map(|(a, b)| f32::from(a.abs_diff(*b))).sum::<f32>();
+    assert!(off / (4.0 * 300.0 * 200.0) < 4.0, "{off}");
+
+    // Birds are not enlarged much, so the picture is smaller than it should be if they have few pixels.
+    let size = scene.fitted(time, &birds, &skins, [30_000, 20_000]);
+    assert!(size[0] < 30_000, "{size:?}");
+    assert!((1.5 - size[0] as f32 / size[1] as f32).abs() < 0.01);
+    let times = scene.times(size).x;
+    for shown in scene.at(time, &skins) {
+        assert!(shown.size * times <= 2.01 * birds[shown.bird].unit);
+    }
+}

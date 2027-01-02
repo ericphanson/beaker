@@ -2,7 +2,6 @@
 //! flies. [`Takeoff`] knows how they fit together.
 
 use beaker_collage::geometry::Point;
-use beaker_collage::Place;
 
 use super::Shown;
 use crate::reason::Reason;
@@ -44,7 +43,7 @@ impl Trip {
     /// how it would sit otherwise. `None` if it can't be seen.
     pub fn at(&self, time: f32, shown: Shown) -> Option<Shown> {
         // A bird that swims drifts a little, also while it crouches.
-        let (seat, idle) = (Self::seat_of(&shown), &shown.pose);
+        let (seat, idle) = (shown.seat(), &shown.pose);
         let moment = if time < self.farthest() {
             let since = SLOWER * (time - self.leaves);
             self.ways[0].at(since, &seat, idle)
@@ -84,20 +83,5 @@ impl Trip {
     /// When the bird is at the edge of its way, and begins to come back from the other side. Nobody may see it then.
     pub fn farthest(&self) -> f32 {
         (self.leaves + self.lands) / 2.0
-    }
-
-    /// The place of a bird that is shown like this.
-    pub fn seat_of(shown: &Shown) -> Place {
-        let is_mirrored = shown.right.x * shown.down.y - shown.right.y * shown.down.x < 0.0;
-        let across = if is_mirrored {
-            -shown.right
-        } else {
-            shown.right
-        };
-        Place {
-            turn: across.angle(),
-            is_mirrored,
-            ..Place::new(shown.bird, shown.at, shown.size)
-        }
     }
 }

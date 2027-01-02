@@ -668,6 +668,13 @@ fn one_way(gaze: Gaze, birds: &[&Bird]) -> Gaze {
     }
 }
 
+/// How much smaller than `size` a picture is, in which no bird would be enlarged if it was smaller by `scale`. If that would be
+/// small on any screen, it is larger, as far as no bird is enlarged to more than twice its size.
+pub fn enlarged(scale: f32, size: [u32; 2]) -> f32 {
+    let least = (LEAST / size[0].max(size[1]) as f32).min(1.0);
+    scale.max(least.min(2.0 * scale))
+}
+
 impl Arrangement {
     /// The same arrangement on a canvas of this size, or on a smaller one, so that no bird is enlarged, except those that were
     /// not good enough in the first place. A picture that would be small on any screen is the exception: there, twice the
@@ -680,9 +687,7 @@ impl Arrangement {
         };
         let sound = self.places.iter().filter(is_sound);
         let scale = sound.map(|place| birds[place.bird].unit * full / place.size);
-        let scale = scale.fold(1.0, f32::min);
-        let least = (LEAST / size[0].max(size[1]) as f32).min(1.0);
-        let scale = scale.max(least.min(2.0 * scale));
+        let scale = enlarged(scale.fold(1.0, f32::min), size);
         self.scaled(scale / full)
     }
 

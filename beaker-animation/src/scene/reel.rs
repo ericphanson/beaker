@@ -8,9 +8,10 @@ use beaker_collage::image::{RgbImage, RgbaImage};
 use beaker_collage::Bird;
 use rayon::prelude::*;
 
-use super::air::{finer, Air};
+use super::air::Air;
 use super::explain::Tags;
-use super::paint::{area, backdrop, front, Layer, Stickers};
+use super::paint::Layer;
+use super::painter::{Painter, Set};
 use super::text::Writer;
 use super::Scene;
 use crate::clip::Made;
@@ -22,13 +23,7 @@ use crate::skin::Skin;
 const SAMPLES: usize = 4;
 
 pub struct Reel {
-    scene: Arc<Scene>,
-    skins: Arc<[Skin]>,
-    stickers: Stickers,
-    /// What is behind all birds, and what hides the feet of some of them. The wind moves both in the same way.
-    background: RgbaImage,
-    front: Option<RgbaImage>,
-    air: Option<Air>,
+    painter: Painter,
     notes: Option<Notes>,
     /// The time of a frame in hundredths of a second.
     delay: u16,
@@ -37,11 +32,8 @@ pub struct Reel {
     /// The next frame.
     next: usize,
     /// What the wind has moved for the last frames, and for which moments. Several frames in a row show the same.
-    moved: Vec<(f32, Moved)>,
+    moved: Vec<(f32, Set)>,
 }
-
-/// What is behind the birds at a moment, and what is in front of some of them.
-type Moved = (RgbaImage, Option<RgbaImage>);
 
 /// What people read if they want to see how it is made.
 struct Notes {
@@ -66,44 +58,34 @@ impl Reel {
         for actor in &mut scene.actors {
             actor.idle.in_steps();
         }
-        let (scene, air) = (Arc::new(scene), air.map(Air::in_steps));
-        let size = match &air {
-            Some(_) => finer(&scene, picture.dimensions().into(), scene.size),
-            None => scene.size,
-        };
-        let background = backdrop(&scene, picture, size);
-        let front = front(&scene, &background);
-        let stickers = Stickers::new(&scene, birds, &skins).with_own(&scene, own);
         let delay = (100.0 / per_second).round().max(2.0) as u16;
+        let (seconds, size) = (scene.seconds, scene.size);
+        let (scene, air) = (Arc::new(scene), air.map(Air::in_steps));
         Self {
-            stickers,
-            background,
-            front,
-            air,
+            painter: Painter::new(scene, birds, skins, picture, own, air, size),
             notes: None,
             delay,
-            frames: (100.0 * scene.seconds / f32::from(delay)).round().max(1.0) as usize,
+            frames: (100.0 * seconds / f32::from(delay)).round().max(1.0) as usize,
             film: None,
             next: 0,
             moved: Vec::new(),
-            scene,
-            skins,
         }
     }
 
     /// With the cutouts of [`Scene::plants`], in the same order.
     pub fn with_plants(mut self, cutouts: &[Bird]) -> Self {
-        self.stickers = self.stickers.with_plants(&self.scene, cutouts);
+        self.painter = self.painter.with_plants(cutouts);
         self
     }
 
     /// Also shows how it is made: the bones of the birds, why each one does what it does, where the water and the ground are, and
     /// the routes.
     pub fn explained(mut self) -> Self {
-        let writer = Writer::new(self.scene.size[1] as f32);
+        let (scene, skins) = (&self.painter.scene, &self.painter.skins);
+        let writer = Writer::new(scene.size[1] as f32);
         self.notes = Some(Notes {
-            tags: Tags::new(&self.scene, &self.skins, |lines| writer.size(lines)),
-            marks: self.scene.marks(&self.skins),
+            tags: Tags::new(scene, skins, |lines| writer.size(lines)),
+            marks: scene.marks(skins),
             writer,
         });
         self
@@ -114,56 +96,26 @@ impl Reel {
         self.frames
     }
 
-    /// The frame in which most of the birds can be seen, as a picture of the animation that doesn't move.
-    pub fn still(&self, birds: &[Bird]) -> RgbaImage {
-        const MOMENTS: usize = 60;
-        let (scene, areas) = (&self.scene, Vec::from_iter(birds.iter().map(area)));
-        let [width, height] = scene.size.map(|side| side as f32);
-        let seen = |number: usize| {
-            let time = scene.seconds * number as f32 / self.frames as f32;
-            let shares = scene.at(time, &self.skins).into_iter().map(|shown| {
-                let area = &areas[shown.bird];
-                let whole = shown.bounds(area.size() / 2.0, area.center());
-                let wide = whole.right.min(width) - whole.left.max(0.0);
-                let high = whole.bottom.min(height) - whole.top.max(0.0);
-                wide.max(0.0) * high.max(0.0) / (whole.size().x * whole.size().y).max(1.0)
-            });
-            shares.sum::<f32>()
-        };
-        let moments = (0..MOMENTS).map(|k| k * self.frames / MOMENTS);
-        let best = moments.max_by(|a, b| seen(*a).total_cmp(&seen(*b)));
-        self.frame(best.unwrap_or(0))
-    }
-
     pub fn frame(&self, number: usize) -> RgbaImage {
-        self.with_birds(number, &self.moved(self.moment(number)))
+        self.with_birds(number, &self.painter.set(self.moment(number)))
     }
 
     fn time(&self, number: usize) -> f32 {
-        self.scene.seconds * number as f32 / self.frames as f32
+        self.painter.scene.seconds * number as f32 / self.frames as f32
     }
 
     /// The moment whose wind a frame shows.
     fn moment(&self, number: usize) -> f32 {
-        (self.air.as_ref()).map_or(0.0, |air| air.step(self.time(number)))
+        let air = self.painter.air.as_ref();
+        air.map_or(0.0, |air| air.step(self.time(number)))
     }
 
-    fn moved(&self, moment: f32) -> Moved {
-        let moved = |picture: &RgbaImage| match &self.air {
-            Some(air) => air.draw(&self.scene, moment, picture),
-            None => picture.clone(),
-        };
-        (moved(&self.background), self.front.as_ref().map(moved))
-    }
-
-    fn with_birds(&self, number: usize, (behind, front): &Moved) -> RgbaImage {
-        let (scene, skins) = (&self.scene, &self.skins);
-        let (time, mut frame) = (self.time(number), behind.clone());
-        let paint = |canvas: &mut RgbaImage, layers: &[Layer]| {
-            self.stickers.paint(canvas, layers, skins, front.as_ref());
-        };
+    fn with_birds(&self, number: usize, set: &Set) -> RgbaImage {
+        let painter = &self.painter;
+        let (scene, skins) = (&painter.scene, &painter.skins);
+        let (time, mut frame) = (self.time(number), set.behind.clone());
         if let Some(Notes { writer, marks, .. }) = &self.notes {
-            paint(&mut frame, marks);
+            painter.paint(&mut frame, marks, set);
             if let Some((note, area)) = scene.note(|lines| writer.size(lines)) {
                 writer.plate(&mut frame, &[note], &area, 1.0);
             }
@@ -173,9 +125,9 @@ impl Reel {
                 writer.word(&mut frame, word.text, word.at - Point::new(0.0, up));
             }
         }
-        paint(&mut frame, &scene.layers(time, skins, self.air.as_ref()));
+        painter.add_birds(&mut frame, time, set);
         if let Some(Notes { writer, tags, .. }) = &self.notes {
-            for shown in scene.seen(time, skins, self.air.as_ref()) {
+            for shown in scene.seen(time, skins, painter.air.as_ref()) {
                 let bones = skins[shown.bird].bones(&shown.pose);
                 // Thin on small birds.
                 let width = (shown.size / 40.0).clamp(1.1, 2.0);
@@ -191,13 +143,18 @@ impl Reel {
     fn colors(&self) -> Colors {
         let some = (0..SAMPLES).into_par_iter();
         let some = some.map(|k| self.frame(k * self.frames / SAMPLES));
-        Colors::with_birds(Vec::from_par_iter(some), self.stickers.colors())
+        Colors::with_birds(Vec::from_par_iter(some), self.painter.stickers.colors())
     }
 
     /// Chooses the colors, or draws as many frames as there are threads. Not to be called again after the whole file has come.
     pub fn step(&mut self) -> Result<Made> {
         let Some(mut film) = self.film.take() else {
-            let film = Film::new(Vec::new(), self.scene.size, self.delay, self.colors())?;
+            let film = Film::new(
+                Vec::new(),
+                self.painter.scene.size,
+                self.delay,
+                self.colors(),
+            )?;
             self.film = Some(film);
             return Ok(Made::Share(0.0));
         };
@@ -210,7 +167,7 @@ impl Reel {
         let mut moved = std::mem::take(&mut self.moved);
         moved.retain(|(moment, _)| moments.contains(moment));
         moments.retain(|moment| moved.iter().all(|(old, _)| old != moment));
-        moved.par_extend(moments.into_par_iter().map(|k| (k, self.moved(k))));
+        moved.par_extend(moments.into_par_iter().map(|k| (k, self.painter.set(k))));
         let drawn = (self.next..end).into_par_iter().map(|k| {
             let now = moved.iter().find(|(moment, _)| *moment == self.moment(k));
             self.with_birds(k, &now.expect("it is there").1)

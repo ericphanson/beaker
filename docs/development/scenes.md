@@ -27,6 +27,8 @@ Three rules decided most of what follows:
 | `paint.rs` | `Scene::layers` returns everything that is in front of the stage as textured meshes, from back to front. `Stickers` paints them without a GPU, for files |
 | `explain.rs`, `text.rs` | The tags beside the birds, the marks on the stage, and their letters |
 | `frame.rs` | `Scene::frame` returns everything that a program has to draw at a moment, and `write` and `read` turn it into bytes and back, for a program that computes frames in one place and draws them in another |
+| `painter.rs` | A `Painter` draws moments of a scene for files, in any size |
+| `still.rs` | `Scene::best` finds the moment that makes the best [picture](#a-scene-as-a-picture) |
 | `reel.rs` | A GIF of a scene, made in steps, so that a program can show how far it is |
 | `../live/` | A scene or a moving collage as a [script for a website](../guide/website.md), which draws it on a canvas |
 
@@ -278,6 +280,15 @@ The page Animation shows a scene while it is made. It has three choices: "On the
 - **Plants** has the same choice as the [plants of a branch](collage.md#on-a-branch), and no plants at first. The picture of a plant is only downloaded when a scene has it, and the scene before stays until it is there.
 - **Show why** is the same as `--explain`. Point at a bird or tap it to see all of its reasons, and the column beside the scene has those for the picture.
 - **Frames per second:** with `?fps` in the address of the website, a small text shows how many pictures the screen gets, how many frames are ready, and how often one was late.
+
+## A scene as a picture
+
+`beaker collage --layout scene` plans a scene like `beaker animate` and draws one moment of it. Both commands use the same code for that (`beaker-cli/src/commands/scene.rs`), so the same photos, background and seed give the same scene, except that a film has at most 12 birds by default and a picture up to 50.
+
+- **Canvas.** The planner makes birds from small photos smaller if they would look blurred. On a canvas of 3000 x 2000 pixels, this would be true of more birds than in a film of 840 x 560, so the two scenes would differ. Therefore, `scene::canvas` gives a canvas with as many pixels as that film for the plan, and the `Painter` draws it larger. As in other collages, the picture is smaller than `--size` if a bird would have to be enlarged too much (`Scene::fitted`).
+- **Cutouts.** A plan depends on the edges of the birds, and a tiny difference can send a bird another way. Therefore, both commands cut the birds out at the same size, whatever the size of the picture or the film (`SHARP`).
+- **Moment.** `Scene::best` looks at ten moments per second of the film, so the result doesn't depend on the speed of the computer. Every bird that is on the canvas as a whole counts as 1, and less if another bird or the grass is in front of it, especially of its head, if another bird nearly touches it, if it is turning around, if its eyes are closed, if it hops, or if its wings are far from where they are in the photo. A bird that is cut off by the edge or mostly hidden counts as -1, because it looks worse than one that isn't there. For 20 birds, this takes about 0.07 seconds.
+- **Missing birds.** Birds that fly past do so one after the other, so a picture doesn't always show all of them. With five of them among 20 birds, two or three were in the picture. The command lists the others as left out.
 
 ## Would more answers from the detector help?
 

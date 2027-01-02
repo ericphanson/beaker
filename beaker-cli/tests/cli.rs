@@ -1627,6 +1627,102 @@ fn collage_has_a_picture_behind_the_birds() {
 }
 
 #[test]
+fn collage_can_be_a_scene_as_in_an_animation() {
+    let folder = Folder::with(&[(ONE, "a.jpg"), ("example-2-birds.jpg", "b.jpg")]);
+    let options = ["a.jpg", "b.jpg", "--background=sea", "--seed=3"];
+    let collage = &["collage", "--layout=scene", "--size=600x400"][..];
+    let told = folder.json(&[collage, &options].concat());
+    let made = image::open(folder.path("collage.png")).unwrap();
+    assert_eq!((made.width(), made.height()), (600, 400));
+    assert_eq!(made.color(), image::ColorType::Rgb8);
+    let moves = folder.json(&[SHORT, &options[..]].concat());
+    for (photo, other) in told.iter().zip(&moves) {
+        let (scene, film) = (&photo["collage"], &other["animation"]);
+        assert_eq!([&scene["background"], &film["background"]], ["sea", "sea"]);
+        // Both have the same birds.
+        let [places, birds] = [&scene["places"], &film["birds"]].map(|list| list.as_array());
+        assert_eq!(places.unwrap().len(), birds.unwrap().len(), "{scene}");
+        for place in places.unwrap() {
+            let side = |name: &str| place[name].as_u64().unwrap();
+            assert!(side("x") + side("width") <= 600 && side("y") + side("height") <= 400);
+        }
+    }
+
+    // The size changes nothing else.
+    let large = ["collage", "--layout=scene", "--size=1500x1000"];
+    let large = folder.json(&[&large, &options[..]].concat());
+    let sides = |photo: &Value, times: f64| {
+        let places = photo["collage"]["places"].as_array().unwrap();
+        let sides = places.iter().flat_map(|place| {
+            ["x", "y", "width", "height"].map(|side| place[side].as_f64().unwrap() * times)
+        });
+        Vec::from_iter(sides)
+    };
+    for (small, large) in told.iter().zip(&large) {
+        let [small, large] = [sides(small, 1.0), sides(large, 0.4)];
+        assert_eq!(small.len(), large.len());
+        let mut off = small.iter().zip(&large).map(|(a, b)| (a - b).abs());
+        assert!(off.all(|off| off < 4.0), "{small:?} {large:?}");
+    }
+
+    // Beaker chooses a picture in which birds have places, and the same one can be chosen by its name.
+    let make = |options: &[&str]| {
+        let all = [collage, &["a.jpg", "b.jpg"], options].concat();
+        let name = folder.json(&all)[0]["collage"]["background"].clone();
+        (name, fs::read(folder.path("collage.png")).unwrap())
+    };
+    let (name, chosen) = make(&[]);
+    let option = format!("--background={}", name.as_str().unwrap());
+    assert_eq!(make(&[&option]), (name, chosen));
+
+    let page = [
+        "--credits=credits.png",
+        "-o=scene.svg",
+        "--background=dunes",
+    ];
+    let told = folder.json(&[collage, &["a.jpg"], &page].concat());
+    assert_eq!(told[0]["collage"]["credits_files"], json!(["credits.png"]));
+    assert!(fs::read_to_string(folder.path("scene.svg"))
+        .unwrap()
+        .contains("<image"));
+
+    for (wrong, why) in [
+        (
+            &["--background=white"][..],
+            "a scene needs a --background with sky, water or ground",
+        ),
+        (
+            &["--background=transparent"],
+            "a scene needs a --background",
+        ),
+        (
+            &["--background=snow"],
+            "birds have no places in this --background",
+        ),
+        (
+            &["--gaze=in", "--spacing=3"],
+            "leave out --gaze and --spacing",
+        ),
+        (&["--border=2"], "leave out --border"),
+        (&["--title=Birds"], "a scene has no --title yet"),
+        (&["--print=inks"], "a scene cannot be a print"),
+        (&["--decorations=moon"], "birds can't sit on the moon"),
+        (&["--adjust=rings=2"], "--adjust rings has no effect"),
+        (
+            &["--main=a.jpg"],
+            "--main needs a layout with a special bird",
+        ),
+    ] {
+        let told = folder.beaker(&[&["collage", "a.jpg", "--layout=scene"], wrong].concat());
+        assert_eq!(told.status.code(), Some(2), "{wrong:?}");
+        let told = String::from_utf8_lossy(&told.stderr).into_owned();
+        assert!(told.contains(why), "{wrong:?}: {told}");
+    }
+    // These ask for what a scene has anyway.
+    folder.json(&[collage, &["a.jpg", "--border=0", "--shadow=0"]].concat());
+}
+
+#[test]
 fn collage_has_decorations_that_are_no_birds() {
     let folder = Folder::with(&[(ONE, "a.jpg")]);
     // A pale color is chosen for the birds, not for the decorations.

@@ -44,6 +44,7 @@ pub mod page;
 pub mod pictures;
 pub mod plan;
 pub mod quality;
+pub mod scene;
 pub mod version;
 
 pub fn run(cli: &Cli) -> Result<ExitCode> {

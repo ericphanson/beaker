@@ -1,7 +1,7 @@
 //! Birds that move through a scene: some circle in the sky or fly by, others swim in a pod, walk around or sit on a wire.
 //!
 //! [`Scene::new`] gives each bird a [`Role`] that suits what it does in its photo, chooses a [`Stage`], and plans a route for
-//! each bird. [`Scene::at`] says where all birds are at a moment, and [`paint::Stickers`] draws them.
+//! each bird. [`Scene::at`] says where all birds are at a moment, and a [`Painter`] draws them.
 //! `docs/development/scenes.md` explains the choices.
 
 pub mod air;
@@ -11,10 +11,12 @@ pub mod frame;
 mod habit;
 mod light;
 pub mod paint;
+mod painter;
 mod plan;
 mod reel;
 mod route;
 mod stage;
+mod still;
 mod surfaces;
 mod text;
 mod trip;
@@ -24,15 +26,17 @@ use std::ops::Range;
 
 use beaker_collage::bough::Planted;
 use beaker_collage::geometry::{Point, Rect};
-use beaker_collage::{Bird, Perch, Scenery};
+use beaker_collage::{Bird, Perch, Place, Scenery};
 use serde::{Deserialize, Serialize};
 
 use air::Air;
 pub use brief::{At, Brief, Deed, Does, To, Toward, Where, Who};
 pub use habit::{Role, View};
 pub use light::Light;
+pub use painter::Painter;
 pub use reel::Reel;
 pub use stage::{Needs, Stage};
+pub use still::canvas;
 pub use surfaces::CELLS;
 
 use crate::idle::Idle;
@@ -121,6 +125,17 @@ pub struct Shown {
 impl Shown {
     pub fn to_canvas(&self, p: Point) -> Point {
         self.at + self.right * p.x + self.down * p.y
+    }
+
+    /// Where it is on the canvas, as in a collage.
+    pub fn seat(&self) -> Place {
+        let is_mirrored = self.right.x * self.down.y - self.right.y * self.down.x < 0.0;
+        let across = if is_mirrored { -self.right } else { self.right };
+        Place {
+            turn: across.angle(),
+            is_mirrored,
+            ..Place::new(self.bird, self.at, self.size)
+        }
     }
 
     /// The box around the bird as it is in the photo.
@@ -293,6 +308,19 @@ impl Scene {
             flying.or((actor.bird == bird).then_some(size))
         });
         Some(1.25 * sizes.reduce(f32::max)?)
+    }
+
+    /// How many pixels one of the canvas becomes in a picture of this size, across and down.
+    pub fn times(&self, size: [u32; 2]) -> Point {
+        let [x, y] = [0, 1].map(|k| size[k] as f32 / self.size[k] as f32);
+        Point::new(x, y)
+    }
+
+    /// Where points of the canvas are in a picture of this size.
+    fn larger(&self, points: &[Point], size: [u32; 2]) -> Vec<Point> {
+        let times = self.times(size);
+        let larger = |p: &Point| Point::new(p.x * times.x, p.y * times.y);
+        points.iter().map(larger).collect()
     }
 
     /// The length of the loop for the birds.

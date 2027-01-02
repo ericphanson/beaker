@@ -1807,7 +1807,7 @@ mod tests {
                 }
                 match args.text {
                     Some(text) => assert_eq!((text.as_str(), kind), ("It's 2026", Kind::Word)),
-                    None => assert_eq!(args.layout, Some(plan.design)),
+                    None => assert_eq!(args.design(), Some(&plan.design)),
                 }
             }
         }

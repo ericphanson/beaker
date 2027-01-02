@@ -25,7 +25,7 @@ use super::habit::{has_open_wings, Habit, Role, View, ON_GROUND, STANDS, UNCLEAR
 use super::route::{
     pitch, Approach, Body, Circle, Flap, Float, Ground, Hover, Paddle, Pass, Route, Sit, Swim, SWAY,
 };
-use super::stage::{name_of, Needs, Stage};
+use super::stage::{name_of, Cover, Needs, Stage};
 use super::trip::Trip;
 use super::{Actor, Choice, Deed, Does, Plant, Plot, Scene, Where, Zones, IN_FRONT};
 use crate::act::Moves;
@@ -661,15 +661,30 @@ impl Plant {
 
 /// `Stage::cover` on the canvas.
 #[derive(Debug, Clone)]
-struct Hides {
+pub(super) struct Hides {
     ridge: Vec<Point>,
     across: [f32; 2],
     feet: f32,
 }
 
 impl Hides {
+    /// `part` is the part of the stage's picture that is on the canvas.
+    pub(super) fn new(cover: &Cover, part: &Rect, [width, height]: [f32; 2]) -> Self {
+        let right = |x: f32| (x - part.left) / part.size().x;
+        let down = |y: f32| (y - part.top) / part.size().y * height;
+        let last = (cover.ridge.len() - 1) as f32;
+        let ridge = cover.ridge.iter().enumerate();
+        Self {
+            ridge: ridge
+                .map(|(k, y)| Point::new(right(k as f32 / last) * width, down(*y)))
+                .collect(),
+            across: cover.across.map(|x| right(x).clamp(0.0, 1.0) * width),
+            feet: down(cover.feet),
+        }
+    }
+
     /// The height below which all of it between two places is hidden.
-    fn top(&self, left: f32, right: f32) -> f32 {
+    pub(super) fn top(&self, left: f32, right: f32) -> f32 {
         let at = |x: f32| {
             let pairs = self.ridge.windows(2);
             let mut pairs = pairs.filter(move |pair| (pair[0].x..=pair[1].x).contains(&x));
@@ -2247,7 +2262,7 @@ impl Planner {
         let others = takeoff.reasons[1..].iter().chain(&trip.reasons).cloned();
         reasons.extend(others.map(|why| Reason { text: None, ..why }));
         let (home, goes_right) = (shown.at, shown.right.x > 0.0);
-        let seat = Trip::seat_of(&shown);
+        let seat = shown.seat();
         let up = trip.ways[0].at(1.1, &seat, &Pose::default()).place.at;
         let count = actor.trips.len();
         actor.trips.push(Trip { reasons, ..trip });

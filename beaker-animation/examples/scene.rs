@@ -6,8 +6,10 @@
 //! OUT is the name of the GIF. The sheet gets the same name with `.jpg`. BIRDS is the `birds.json` of the example `birds` of
 //! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `seed=1`,
 //! `most=20`, `often=1`, `much=1`, `speed=1`, `wind=1`, `explain=1`, `every=1.0` for the seconds between the frames of the
-//! sheet, `still=2.5` for nothing but a PNG of this second, `plants=ardisia,log` or `plants=auto` for plants in front, `gif=0` for only the sheet, `raw=FILE` for all frames as RGB pixels, for a program that makes a video, and `map=FILE` for another
-//! map of the wind than the one in `beaker-collage/backgrounds/wind`.
+//! sheet, `still=2.5` or `still=best` for nothing but a PNG of this second or of the best moment, as `beaker collage --layout scene`
+//! makes it in this `size`, `plants=ardisia,log` or `plants=auto` for plants in front, `gif=0` for only the sheet, `raw=FILE` for
+//! all frames as RGB pixels, for a program that makes a video, and `map=FILE` for another map of the wind than the one in
+//! `beaker-collage/backgrounds/wind`.
 //!
 //! With `layout=ring`, or another name of a layout in capital letters or not, the birds of a collage move in their places.
 //!
@@ -28,7 +30,7 @@ use anyhow::{Context, Result};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::scene::air::Air;
-use beaker_animation::scene::{Choice, Plot, Reel, Scene, Stage};
+use beaker_animation::scene::{self, Choice, Painter, Plot, Reel, Scene, Stage};
 use beaker_animation::{Act, Clip, Moves, Part, Reason, Rig, Skin, Wish};
 use beaker_collage::geometry::median;
 use beaker_collage::image::imageops::{overlay, resize, FilterType};
@@ -68,7 +70,9 @@ fn main() -> Result<()> {
         }
         _ => (None, None, Vec::new()),
     };
-    let size = size(&options)?;
+    let wanted_size = size(&options)?;
+    let still = options.find("still");
+    let size = still.map_or(wanted_size, |_| scene::canvas(wanted_size));
     let wanted_plants = options.find("plants").unwrap_or_default();
     let plants = match wanted_plants {
         "auto" => vec![bough::suiting(
@@ -132,6 +136,33 @@ fn main() -> Result<()> {
         Ok(plant.cutout(picture.into_rgba8()))
     });
     let plants = plants.collect::<Result<Vec<_>>>()?;
+    if let Some(still) = still {
+        let start = Instant::now();
+        let moment = match still {
+            "best" => scene.best(&birds, &skins),
+            moment => moment.parse()?,
+        };
+        let chosen = start.elapsed();
+        let size = scene.fitted(moment, &birds, &skins, wanted_size);
+        let here = scene.at(moment, &skins).len();
+        for (bird, why) in &scene.left_out {
+            say(&format!("Bird {bird}"), std::slice::from_ref(why));
+        }
+        println!(
+            "{here} of {} birds of the scene, which are",
+            scene.actors.len()
+        );
+        for actor in &scene.actors {
+            println!("  {} {}", actor.bird, actor.verb);
+        }
+        let painter = Painter::new(scene, &birds, skins, picture, &own, air, size);
+        let picture = painter.with_plants(&plants).picture(moment);
+        println!(
+            "{moment:.1} s, {size:?}: {planned:.0?} for the plan, {chosen:.0?} for the moment"
+        );
+        let picture = DynamicImage::from(picture).into_rgb8();
+        return Ok(picture.save(out)?);
+    }
     let reel = Reel::new(
         Arc::clone(&scene),
         &birds,
@@ -161,13 +192,6 @@ fn main() -> Result<()> {
         scene.layers(choice.seconds * k as f32 / count as f32, &skins, None);
     }
     let meshes = start.elapsed().as_secs_f32() * 1e3 / count as f32;
-    if let Some(moment) = options.find("still") {
-        let moment: f32 = moment.parse()?;
-        let frame = (moment * FRAMES) as usize % reel.frames();
-        return Ok(reel
-            .frame(frame)
-            .save(Path::new(out).with_extension("png"))?);
-    }
     let every = options.get("every", 1.0) * FRAMES;
     sheet(|k| reel.frame(k), reel.frames(), every).save(Path::new(out).with_extension("jpg"))?;
     raw(|k| reel.frame(k), reel.frames(), &options)?;
