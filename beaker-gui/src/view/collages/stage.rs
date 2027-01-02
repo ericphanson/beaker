@@ -258,6 +258,13 @@ impl Stage {
         self.is_whole
     }
 
+    /// Whether all birds have their places and can be seen. Their pictures come one after the other.
+    #[cfg(test)]
+    pub fn has_all_birds(&self) -> bool {
+        let has_picture = |place: &Place| self.stickers.contains_key(&(place.bird as u32));
+        !self.poses.is_empty() && self.poses.iter().all(has_picture)
+    }
+
     /// The bird at a point of the screen: the one in front, or the nearest if the point is a little beside them.
     pub fn bird_at(&self, birds: &[Bird], at: Pos2) -> Option<u32> {
         let canvas = self.canvas.filter(|canvas| canvas.contains(at))?;

@@ -2629,7 +2629,7 @@ impl Collages {
         if self.original.is_waiting() || waits {
             return false;
         }
-        let is_whole = self.stage.is_whole() || !self.stage.poses().is_empty();
+        let is_whole = self.stage.is_whole() || self.stage.has_all_birds();
         let is_open = self.is_open() || self.expected > 0 || !self.has_joints(false);
         !is_open && self.ordered.is_some() && self.ordered_at().is_none() && is_whole
     }
