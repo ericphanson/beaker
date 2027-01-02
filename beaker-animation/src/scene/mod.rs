@@ -519,6 +519,13 @@ impl Scene {
         }
     }
 
+    /// The middle of the way of a bird that flies, on the canvas. This is where it is [placed](Where::at).
+    pub fn middle_of(&self, actor: &Actor) -> Option<Point> {
+        let flies = actor.role == Role::Fly;
+        let middle = actor.script.route.middle().filter(|_| flies);
+        middle.map(|at| self.camera().to_canvas(at))
+    }
+
     /// All birds that can be seen, as in [`Scene::at`], if the wind also moves what they sit on.
     fn seen(&self, time: f32, skins: &[Skin], air: Option<&Air>) -> Vec<Shown> {
         let states = self.states(time);
@@ -568,6 +575,16 @@ impl Actor {
     /// The point of the bird that touches the ground, the water or the wire, in units.
     pub fn base(&self) -> Point {
         self.body.base
+    }
+
+    /// Whether it looks to the other side than in its photo, if it stays in its place.
+    pub fn is_mirrored(&self) -> Option<bool> {
+        let goes_right = match &self.script.route {
+            route::Route::Sit(sit) => sit.goes_right,
+            route::Route::Float(float) => float.goes_right,
+            _ => return None,
+        };
+        Some(goes_right == matches!(self.view(), View::Side { goes_right: false }))
     }
 
     /// How it looks at a moment of the loop.

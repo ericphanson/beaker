@@ -53,6 +53,7 @@ impl<'a> Player<'a> {
             own: Own::new(choice.seed, key),
             is_wanted: choice.wanted.contains(&bird) || place.is_some_and(|one| one.at.is_some()),
             role,
+            own_role: role,
             habit: Habit::of(photo),
             view,
             why_view,
@@ -86,9 +87,10 @@ impl<'a> Player<'a> {
         player.is_extra =
             choice.plot == Plot::Rest && player.role == Role::Fly && !player.is_placed();
         let stays = |way: &Way| matches!(way, Way::Stay | Way::Drift | Way::Sit);
-        if choice.journeys.contains_key(&bird) && player.role != Role::Fly {
-            // It comes back to where it was.
-            player.ways.retain(stays);
+        let is_away = choice.journeys.contains_key(&bird);
+        if (is_away || player.is_placed()) && player.role != Role::Fly {
+            // It stays where somebody has put it, or comes back to there.
+            (player.ways).retain(|way| stays(way) || *way == Way::Leave && !is_away);
         }
         // If there is only one, nobody has to choose it. Whether a bird from the ground can sit on something depends on the stage.
         let is_open = |way: &Way| player.role == Role::Walk && *way == Way::Sit;

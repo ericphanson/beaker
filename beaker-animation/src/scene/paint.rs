@@ -35,6 +35,8 @@ pub enum Look {
     Tag(usize),
     /// The picture of the stage where the wind moves it. The triangles are those of its [`Air`](super::air::Air).
     Stage,
+    /// The point where a bird is, once for each of its layers, which follow. It can't be seen, and is for who wants to move them.
+    Foot(usize),
 }
 
 /// A picture or a color on triangles.
@@ -327,8 +329,9 @@ impl Scene {
         const POINTS: usize = 20;
         let mut layer = Layer::plain(WHITE);
         let size = shown.size;
-        let mut dice = Dice::new(shown.actor as u64);
-        let begins = dice.roll();
+        // They stay the same if the list of the birds changes.
+        let own = self.actors[shown.actor].script.route.start();
+        let begins = Dice::new(own.x.to_bits().into()).roll();
         // Rings of a bird that stands still are smaller and slower.
         let per_second = if wades { 0.2 } else { 0.35 };
         let rate = (per_second * self.long()).round().max(1.0) / self.long();
@@ -732,7 +735,7 @@ impl Stickers {
                     continue;
                 }
                 // `Reel` draws these.
-                Look::Bones(_) | Look::Tag(_) | Look::Stage => continue,
+                Look::Bones(_) | Look::Tag(_) | Look::Stage | Look::Foot(_) => continue,
             };
             let (Some(picture), skin) = (&self.pictures[bird], &skins[bird]) else {
                 continue;

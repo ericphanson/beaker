@@ -48,7 +48,7 @@ use crate::wind::Wind;
 use beaker_collage::reason::{number, Reason, Source};
 use cast::{has_heads, Cast};
 pub(super) use fill::{fill, rearrange};
-use fill::{Asked, Was};
+use fill::{Asked, Kept, Was};
 use ground::needs_on;
 use place::Fixed;
 use size::Measure;
@@ -110,6 +110,8 @@ struct Player<'a> {
     /// Somebody has chosen it.
     is_wanted: bool,
     role: Role,
+    /// What it does in its photo.
+    own_role: Role,
     habit: Habit,
     view: View,
     why_view: Reason,
@@ -212,6 +214,8 @@ struct Planner {
     /// The keys of the birds in the list, and what was asked about each of them.
     keys: Vec<u32>,
     asked: BTreeMap<u32, Asked>,
+    /// Those that somebody has changed since then, as they were before.
+    kept: BTreeMap<u32, Kept>,
     /// Why this is the stage, and what is true of all birds.
     reasons: Vec<Reason>,
     stage: Stage,
@@ -1233,6 +1237,10 @@ impl Player<'_> {
     fn base(&self) -> Point {
         let rig = &self.skin.rig;
         let bounds = &self.bounds;
+        let held = self.place.and_then(|place| place.held);
+        if let (Some(held), false) = (held, matches!(self.role, Role::Fly | Role::Perch)) {
+            return held;
+        }
         // As in a collage, but a little lower. Exactly on the perch, its body seems to float.
         if let (Role::Perch, Some(at)) = (self.role, self.sits_on) {
             return at - Point::new(0.0, DEEP);

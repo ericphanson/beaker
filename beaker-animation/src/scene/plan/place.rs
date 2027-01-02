@@ -13,6 +13,9 @@ use crate::scene::habit::{Role, View, ON_GROUND, STANDS};
 use crate::scene::route::{Float, Route, Sit};
 use crate::scene::stage::{Needs, Stage};
 
+/// A point that is so close to a perch means the perch, as a part of the height of the picture.
+const NEAR: f32 = 0.025;
+
 /// A chosen place on the canvas.
 #[derive(Clone, Copy)]
 pub(super) struct Fixed {
@@ -73,6 +76,25 @@ impl Player<'_> {
         self.view != View::Front && self.place.is_none_or(is_open)
     }
 
+    /// Whether it sits on a perch if somebody has put it beside one: because it does so in its photo, or because it would stand in
+    /// front of nothing otherwise.
+    fn would_sit(&self) -> bool {
+        let own = self.own_role;
+        let can = own == Role::Perch || self.is_free && own != Role::Fly;
+        can && self.is_placed() && self.on().is_none()
+    }
+
+    /// Whether somebody has put it beside something in the background that it sits on then.
+    pub fn is_put_onto(&self, stage: &Stage) -> bool {
+        let at = self.place.and_then(|place| place.point(stage));
+        let in_heights = |at: Point| Point::new(at.x * stage.ratio, at.y);
+        let is_at = |at: Point| {
+            let mut perches = stage.perches.iter().map(|perch| perch.mapped(in_heights));
+            perches.any(|perch| (perch.at(perch.nearest(at)) - at).length() < NEAR)
+        };
+        self.would_sit() && at.is_some_and(|at| is_at(in_heights(at)))
+    }
+
     /// Gives it the role that suits what somebody has chosen, whatever it does in its photo. Without `on`, its place decides that: a
     /// bird swims or wades if it does so in its photo and there is water, and otherwise it stands there, on the ground or in front
     /// of anything else. Somebody who says what is there can know more about the picture than beaker, but there is nothing above
@@ -109,9 +131,14 @@ impl Player<'_> {
 impl Planner {
     /// The place of this bird, which is at this point of the canvas. `has_distance` is whether the water or the ground is there.
     pub fn fixed(&self, player: &Player, at: Point, has_distance: bool) -> Fixed {
-        let mut perches = self.places.iter().enumerate();
-        let is_it = |(_, perch): &(usize, &Perch)| player.on() == Some(perch.called());
-        let perch = perches.find(|one| player.role == Role::Perch && is_it(one));
+        let sits = player.role == Role::Perch;
+        let perch = match player.on() {
+            Some(on) => {
+                let mut perches = self.to_sit_on().iter().enumerate();
+                perches.find(|(_, perch)| sits && perch.called() == on)
+            }
+            None => self.perch_at(at).filter(|_| sits),
+        };
         let near = match perch {
             Some((_, perch)) => self.ruler(perch).near(perch.nearest(at)),
             None if has_distance => self.sizes.at(at.y),
@@ -119,6 +146,32 @@ impl Planner {
         };
         let perch = perch.map(|(number, perch)| (number, perch.nearest(at)));
         Fixed { at, near, perch }
+    }
+
+    /// What birds can sit on, including wires as soon as there are some.
+    fn to_sit_on(&self) -> &[Perch] {
+        match self.perches.is_empty() {
+            true => &self.places,
+            false => &self.perches,
+        }
+    }
+
+    /// The nearest perch, if it is so near to this point of the canvas that somebody who chooses this point means the perch.
+    fn perch_at(&self, at: Point) -> Option<(usize, &Perch)> {
+        let perches = self.to_sit_on().iter().enumerate();
+        let far = |perch: &Perch| (perch.at(perch.nearest(at)) - at).length();
+        let all = perches.map(|(number, perch)| (far(perch), number, perch));
+        let (far, number, perch) = all.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        (far < NEAR * self.canvas.y).then_some((number, perch))
+    }
+
+    /// Lets a bird sit on the perch at this point if it does so in its photo, or if it would stand in front of nothing otherwise.
+    pub fn go_onto(&self, player: &mut Player, at: Point) {
+        if player.would_sit() && self.perch_at(at).is_some() {
+            player.is_up = player.own_role != Role::Perch;
+            (player.role, player.is_free) = (Role::Perch, false);
+            (player.ways, player.why_stays) = (vec![Way::Sit], None);
+        }
     }
 
     /// How large a bird usually is in this scene, compared with its full size. In the sky or on a wall, nobody can say how far away it
@@ -131,7 +184,7 @@ impl Planner {
         zone.map_or(1.0, |[far, near]| self.sizes.at((far + near) / 2.0))
     }
 
-    /// Lets a bird that flies do so around the place that somebody has chosen for it.
+    /// Lets a bird that flies do so around the place that somebody has chosen for it, and as before if it was there already.
     pub fn fly_around(&mut self, player: &Player) {
         let Some(Fixed { at, .. }) = player.fixed else {
             return;
@@ -140,7 +193,12 @@ impl Planner {
         self.hover(&[player]);
         self.fly(&[player]);
         for number in count..self.actors.len() {
-            self.actors[number].script.route.go_to(at);
+            // So it goes on from where somebody has let go of it.
+            let way = self.actors[number].way;
+            let before = player.was.and_then(|was| player.flight_as(was.actor, way));
+            let route = &mut self.actors[number].script.route;
+            *route = before.unwrap_or_else(|| route.clone());
+            route.go_to(at);
             self.tracks[number] = self.track(&self.actors[number], player);
         }
     }

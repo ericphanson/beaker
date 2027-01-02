@@ -11,7 +11,7 @@ use crate::skin::Skin;
 
 impl Scene {
     /// Everything in front of the stage, from back to front. With `air`, this begins with the stage itself, which moves in the wind.
-    /// With `tags`, it includes the bones of the birds and the tags beside them.
+    /// The point where a bird is comes before its layers. With `tags`, this includes the bones of the birds and the tags beside them.
     pub fn frame(
         &self,
         time: f32,
@@ -19,14 +19,27 @@ impl Scene {
         air: Option<&Air>,
         tags: Option<&Tags>,
     ) -> Vec<Layer> {
-        let mut layers = self.layers(time, skins, air);
-        if let Some(air) = air {
-            layers.insert(0, air.layer(self, time));
+        let seen = self.seen(time, skins, air);
+        let mut layers = Vec::from_iter(air.map(|air| air.layer(self, time)));
+        // The bird to which the last layer belongs, and the position of its foot.
+        let mut last = None;
+        for ([actor, _], layer) in self.named(time, skins, air) {
+            let shown = seen.iter().find(|shown| shown.actor == actor);
+            last = shown.map(|shown| {
+                let foot = last.filter(|(own, _)| *own == actor);
+                let (_, foot) = foot.unwrap_or_else(|| {
+                    layers.push(Layer::new(Look::Foot(shown.bird)));
+                    (actor, layers.len() - 1)
+                });
+                layers[foot].points.push(shown.base);
+                (actor, foot)
+            });
+            layers.push(layer);
         }
         let Some(tags) = tags else {
             return layers;
         };
-        for shown in self.seen(time, skins, air) {
+        for shown in seen {
             let bones = skins[shown.bird].bones(&shown.pose);
             let ends = bones.iter().flat_map(|bone| &bone.ends);
             layers.push(Layer {
@@ -65,6 +78,7 @@ pub fn write(layers: &[Layer]) -> Vec<u8> {
             Look::Tag(text) => (5, text as u32),
             Look::Stage => (6, 0),
             Look::Plant(number) => (7, number as u32),
+            Look::Foot(bird) => (8, bird as u32),
         };
         let counts = [
             layer.points.len(),
@@ -109,7 +123,8 @@ pub fn read(bytes: &[u8]) -> Option<Vec<Layer>> {
             4 => Look::Bones(number),
             5 => Look::Tag(number),
             6 => Look::Stage,
-            7 => Look::Plant(which as usize),
+            7 => Look::Plant(number),
+            8 => Look::Foot(number),
             _ => return None,
         };
         let pairs = points.as_chunks::<2>().0.iter();

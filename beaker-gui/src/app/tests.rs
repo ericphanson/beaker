@@ -1,5 +1,6 @@
 mod animation;
 mod bench;
+mod hand;
 mod library;
 mod scene;
 mod series;

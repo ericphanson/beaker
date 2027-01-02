@@ -9,7 +9,7 @@ use beaker_collage::reason::{Reason, Source};
 use beaker_collage::Bird;
 
 use super::cast::Cast;
-use super::{full, once, Plan, Planner, Player, LEFT_OUT, MOMENTS};
+use super::{full, once, Plan, Planner, Player, Track, LEFT_OUT, MOMENTS};
 use crate::dice::{distinct, For};
 use crate::pace::{Way, Wish};
 use crate::rig::Rig;
@@ -33,11 +33,21 @@ pub(super) struct Asked {
     journey: Option<(Option<u32>, Vec<[f32; 2]>)>,
 }
 
+/// A bird as beaker had it before somebody has changed it. So it can be exactly that again.
+#[derive(Debug, Clone)]
+pub(super) struct Kept {
+    asked: Asked,
+    actor: Actor,
+    track: Track,
+    /// The loop takes another time since then, or is livelier.
+    is_old: bool,
+}
+
 /// What was decided about a bird, and what was asked for then.
 #[derive(Clone, Copy)]
 pub(super) struct Was<'a> {
     asked: &'a Asked,
-    actor: &'a Actor,
+    pub actor: &'a Actor,
 }
 
 impl Asked {
@@ -64,6 +74,12 @@ impl Asked {
             (*key, asked)
         });
         all.collect()
+    }
+
+    /// Whether beaker decides everything about the bird.
+    fn is_open(&self) -> bool {
+        let is_asked = self.place.is_some() || !self.deeds.is_empty() || self.journey.is_some();
+        self.wish == Wish::default() && !is_asked
     }
 
     /// Whether this is the same, and only the joints or the species of the bird were not known before.
@@ -98,13 +114,18 @@ pub(in crate::scene) fn fill(
         return super::plan(birds, skins, choice, before.stage_for(choice), &[]);
     };
     let was_wanted = old.wanted();
+    let keys = distinct(&choice.keys, birds.len());
+    let asked = Asked::all(birds, skins, choice, &keys);
+    let moves_otherwise = old.recall(&asked);
     let takes_as_long = choice.lively == old.choice.lively && choice.seconds == old.choice.seconds;
     if !takes_as_long {
         old.stretch(choice.seconds * choice.lively.possible().speed);
     }
-    let left_out = old.renumber(distinct(&choice.keys, birds.len()), &before.left_out);
-    let asked = Asked::all(birds, skins, choice, &old.keys);
-    let is_same = |bird: usize| old.asked.get(&old.keys[bird]) == asked.get(&old.keys[bird]);
+    let left_out = old.renumber(keys, &before.left_out);
+    let is_same = |bird: usize| {
+        let key = &old.keys[bird];
+        old.asked.get(key) == asked.get(key) && !moves_otherwise.contains(key)
+    };
     let player = |bird: usize| {
         let (photo, skin, key) = (&birds[bird], &skins[bird], old.keys[bird]);
         let mut player = Player::new(bird, photo, skin, key, choice, Some(&old.stage));
@@ -144,10 +165,12 @@ pub(in crate::scene) fn fill(
     let (_, suiting, _) = cast.stage(Some(&old.stage), false);
 
     let mut planner = old.clone();
+    planner.remember(&asked);
     (planner.choice, planner.asked) = (choice.clone(), asked.clone());
     for actor in &old.actors {
         if !cast.players.iter().any(|player| player.bird == actor.bird) {
             planner.take_out(actor.bird);
+            planner.kept.remove(&old.keys[actor.bird]);
         }
     }
     if !takes_as_long {
@@ -349,10 +372,9 @@ impl Planner {
             let why = why.because("it flies in your photo");
             left_out.extend(actor.in_flight().map(|(flying, _)| (flying, why)));
         }
-        let all = std::mem::take(&mut self.actors).into_iter();
-        for (mut actor, track) in all.zip(std::mem::take(&mut self.tracks)) {
+        let renumber = |actor: &mut Actor| {
             let Some(bird) = now(actor.bird) else {
-                continue;
+                return false;
             };
             actor.bird = bird;
             let flight = actor.body.flight.take();
@@ -363,9 +385,16 @@ impl Planner {
             if actor.body.flight.is_none() && !actor.script.darts() {
                 actor.script.trips.clear();
             }
-            self.actors.push(actor);
-            self.tracks.push(track);
+            true
+        };
+        let all = std::mem::take(&mut self.actors).into_iter();
+        for (mut actor, track) in all.zip(std::mem::take(&mut self.tracks)) {
+            if renumber(&mut actor) {
+                self.actors.push(actor);
+                self.tracks.push(track);
+            }
         }
+        self.kept.retain(|_, kept| renumber(&mut kept.actor));
         let away = self
             .actors
             .iter()
@@ -421,13 +450,48 @@ impl Planner {
         self.long = long;
         self.begin *= times;
         for actor in &mut self.actors {
-            actor.script.route.stretch(times, long);
-            actor.script.long = long;
-            for trip in &mut actor.script.trips {
-                trip.leaves *= times;
-                trip.lands *= times;
+            actor.stretch(long);
+        }
+        for kept in self.kept.values_mut() {
+            kept.actor.stretch(long);
+            kept.is_old = true;
+        }
+    }
+
+    /// Keeps the birds about which somebody asks for something for the first time.
+    fn remember(&mut self, asked: &BTreeMap<u32, Asked>) {
+        for (actor, track) in self.actors.iter().zip(&self.tracks) {
+            let key = self.keys[actor.bird];
+            let before = &self.asked[&key];
+            if before.is_open() && asked.get(&key).is_some_and(|now| !now.is_open()) {
+                let kept = Kept {
+                    asked: before.clone(),
+                    actor: actor.clone(),
+                    track: track.clone(),
+                    is_old: false,
+                };
+                self.kept.insert(key, kept);
             }
         }
+    }
+
+    /// Lets birds be as beaker had them if nobody asks for anything else any more. Returns the keys of those that have to move in
+    /// another way than then.
+    fn recall(&mut self, asked: &BTreeMap<u32, Asked>) -> Vec<u32> {
+        let is_open = |key: &u32| asked.get(key).is_some_and(Asked::is_open);
+        let open = Vec::from_iter(self.kept.keys().copied().filter(is_open));
+        let mut old = Vec::new();
+        for key in open {
+            let Some(kept) = self.kept.remove(&key) else {
+                continue;
+            };
+            self.take_out(kept.actor.bird);
+            self.actors.push(kept.actor);
+            self.tracks.push(kept.track);
+            self.asked.insert(key, kept.asked);
+            old.extend(kept.is_old.then_some(key));
+        }
+        old
     }
 
     /// Lets a bird stand, sit or fly exactly where it did before. Returns whether it goes the same way in the same size.
@@ -467,6 +531,17 @@ impl Planner {
 }
 
 impl Actor {
+    /// Fits everything that it does into a loop that takes so long.
+    fn stretch(&mut self, long: f32) {
+        let times = long / self.script.long;
+        self.script.route.stretch(times, long);
+        self.script.long = long;
+        for trip in &mut self.script.trips {
+            trip.leaves *= times;
+            trip.lands *= times;
+        }
+    }
+
     /// When it leaves and when it is back.
     fn away(&self) -> Vec<[f32; 2]> {
         let trips = self.script.trips.iter();
@@ -526,7 +601,14 @@ impl<'a> Player<'a> {
 
     /// Its way through the air or in the pod, if it still does the same.
     pub fn flight_before(&self, way: Way) -> Option<Route> {
-        let actor = self.place_before().filter(|actor| actor.way == way)?;
+        self.flight_as(self.place_before()?, way)
+    }
+
+    /// The same way as that of another bird, which may be this one in another place.
+    pub fn flight_as(&self, actor: &Actor, way: Way) -> Option<Route> {
+        if actor.way != way {
+            return None;
+        }
         let mut route = actor.script.route.clone();
         match &mut route {
             Route::Pass(passes) => {

@@ -167,6 +167,9 @@ pub struct Where {
     pub on: Option<String>,
     /// A bird with a place stays there, and is never left out. One that flies does so around that place.
     pub at: Option<At>,
+    /// The point of the bird that is there, in its own units. Otherwise, it is the one on which a bird stands, and this depends on what
+    /// it does, so a bird that somebody carries from a wire to the ground would hop. One that sits or flies ignores it.
+    pub held: Option<Point>,
     /// The side to which it looks.
     pub faces: Option<Side>,
     /// How many times as large as it would be there, if the scale of the background is known, and otherwise, as usual. What is usual
@@ -200,6 +203,7 @@ impl Brief {
         let place = who.map(|who| Where {
             on: who.on.clone(),
             at: who.at,
+            held: None,
             faces: who.faces,
             scale: who.scale,
             height: who.height,

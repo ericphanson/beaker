@@ -986,15 +986,20 @@ impl Recipe {
     }
 }
 
-/// How a person changed the place of a bird.
+/// What a person did to a bird in a collage or a scene. Everything else about it is left to beaker.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Hand {
-    /// In fractions of the width and height of the picture.
+    /// In fractions of the width and height of the picture: the middle of the bird. In a scene, they are those of the whole
+    /// background, and this is where the bird stands, or the middle of its way through the air.
     pub at: Option<Point>,
-    /// Compared with the size that the bird had.
+    /// How it was in a scene when somebody has put it there, so that it neither hops nor turns around.
+    pub held: Option<Held>,
+    /// Compared with the size that the bird would have there.
     pub grown: f32,
-    /// How it is turned, wherever the others look.
+    /// How it is turned, wherever the others look. In a scene, it is upright.
     pub stance: Option<Stance>,
+    /// What it does in a scene, if it can do that there.
+    pub way: Option<beaker_animation::Way>,
     /// The bird that was changed last has the highest number, and is in front.
     pub raised: u32,
 }
@@ -1003,11 +1008,24 @@ impl Default for Hand {
     fn default() -> Self {
         Self {
             at: None,
+            held: None,
             grown: 1.0,
             stance: None,
+            way: None,
             raised: 0,
         }
     }
+}
+
+/// How somebody holds a bird of a scene that stays where they let go of it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Held {
+    /// The number of the bird. If another photo has taken its place, the rest isn't about that one.
+    pub bird: u32,
+    /// The point of the bird that is at the place, in its own units.
+    pub at: Point,
+    /// Whether it looks to the other side than in its photo.
+    pub is_mirrored: bool,
 }
 
 impl Hand {
@@ -1202,6 +1220,8 @@ pub enum Make {
     TakeOut,
     Flip,
     Grow(f32),
+    /// Lets it be as beaker had it.
+    Back,
     /// Puts it in the middle, or makes it the one whose shape is filled.
     Star,
     /// Puts a decoration in front of the birds or behind them.

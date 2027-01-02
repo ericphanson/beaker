@@ -120,7 +120,7 @@ impl Planner {
             .iter_mut()
             .filter(|player| player.role == Role::Walk)
         {
-            if player.on().is_some() || !player.can_go_up(self.in_picture()) {
+            if player.is_placed() || player.on().is_some() || !player.can_go_up(self.in_picture()) {
                 player.wish.way = player.wish.way.filter(|way| *way != Way::Sit);
                 continue;
             }

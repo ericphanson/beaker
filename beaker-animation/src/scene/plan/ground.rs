@@ -122,6 +122,7 @@ impl Planner {
             choice: choice.clone(),
             keys: keys.to_vec(),
             asked: BTreeMap::new(),
+            kept: BTreeMap::new(),
             reasons: Vec::new(),
             canvas,
             pixel,
@@ -210,6 +211,9 @@ impl Planner {
         };
         let point = |at: Point| to_canvas(self.part, self.canvas, at);
         let at = chosen.point(&self.stage);
+        if let Some(at) = at {
+            self.go_onto(player, point(at));
+        }
         player.fixed = at.map(|at| {
             let has_distance = self.stage.surface(at).is_some();
             self.fixed(player, point(at), has_distance)
@@ -236,7 +240,7 @@ fn to_canvas(part: Rect, canvas: Point, at: Point) -> Point {
 pub(super) fn needs_on(players: &[Player], stage: &Stage, seats: &[Perch]) -> Needs {
     let goes_up = |player: &&Player| {
         let wants = stage.ground.is_none() || player.wish.way == Some(super::Way::Sit);
-        wants && player.can_go_up(seats)
+        wants && player.can_go_up(seats) || player.is_put_onto(stage)
     };
     let needs = super::needs_of(players);
     Needs {

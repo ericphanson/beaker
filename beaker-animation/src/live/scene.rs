@@ -207,7 +207,7 @@ impl Source for Staged {
                     mask: File::mask(&front)?,
                 }
             }
-            Look::Bones(_) | Look::Tag(_) => bail!("these are only for a GUI"),
+            Look::Bones(_) | Look::Tag(_) | Look::Foot(_) => bail!("these are only for a GUI"),
         })
     }
 }

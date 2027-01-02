@@ -19,7 +19,7 @@ use crate::stir::{self, Bulge, Stir, Way};
 use crate::style::{blue, hair, paper, rail};
 
 /// Birds that are so close to a finger or a pointer are touched, in points.
-const REACH: f32 = 8.0;
+pub const REACH: f32 = 8.0;
 /// How long a picture takes to fade in, in seconds, and how long if nobody has asked for it.
 const FADE: f64 = 0.22;
 const SLOW_FADE: f64 = 1.2;

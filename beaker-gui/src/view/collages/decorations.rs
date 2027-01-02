@@ -126,14 +126,14 @@ impl Collages {
     /// The decorations whose files the picture needs.
     pub fn needed(&self) -> Vec<Decoration> {
         let around = self.choice.decorations.iter().map(|one| one.what);
-        let around = around.filter(|_| self.can_move());
+        let around = around.filter(|_| self.is_loose());
         around.chain(self.plants().iter().copied()).collect()
     }
 
     /// Asks for the files of the decorations, and for what a finger can touch of them.
     pub fn look_at_decorations(&mut self, ctx: &Context) {
         self.decor.look(&self.needed());
-        if !self.can_move() {
+        if !self.is_loose() {
             return;
         }
         if self.decorates_soon && !self.is_open() {

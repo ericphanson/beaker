@@ -8,14 +8,14 @@ use beaker::collage::{bough, Bird, Decoration, Names, Place, Point, Rect, Scener
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
-use beaker_animation::scene::{frame, Choice, Home, Light, Paper, Plot, Stage};
-use beaker_animation::{Bone, End, Fix, Lively, Reason, Rig, Scene, Skin};
+use beaker_animation::scene::{frame, At, Choice, Home, Light, Paper, Plot, Stage, View, Where};
+use beaker_animation::{Bone, End, Fix, Lively, Reason, Rig, Scene, Side, Skin, Way};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 
 use super::{premultiplied, Found, Member, Studio, Told, PLANTS, STALE};
 use crate::collage::animation::{How, Motion, SECONDS};
-use crate::collage::Plan;
+use crate::collage::{Hand, Plan};
 use crate::examples;
 
 /// How many frames the page gets for each second. It draws more if the screen can show more.
@@ -45,6 +45,8 @@ pub struct Wish {
     pub expected: usize,
     /// Those that a person has put in.
     pub wanted: Vec<u32>,
+    /// What a person did to them.
+    pub hands: BTreeMap<u32, Hand>,
     pub seed: u64,
     pub size: [u32; 2],
     /// See `collage::Choice::arranged`.
@@ -153,6 +155,8 @@ pub struct Planned {
     /// For a picture that is still, and once all birds are there: its moment in seconds.
     pub best: Option<f32>,
     pub size: [u32; 2],
+    /// The part of the background that it shows, in fractions.
+    pub part: Rect,
     /// The picture of beaker behind the birds, unless it is another photo.
     pub scenery: Option<Scenery>,
     pub has_front: bool,
@@ -194,6 +198,14 @@ pub struct Acting {
     /// What it looks like most of the time, and while it is away.
     pub birds: Vec<u32>,
     pub reasons: Vec<Reason>,
+    /// Whether it looks to the other side than in its photo, if it stays in its place.
+    pub is_mirrored: Option<bool>,
+    /// What it does in a scene.
+    pub way: Way,
+    /// The middle of its way through the air, on the canvas.
+    pub middle: Option<Point>,
+    /// The point of the bird that is on the ground, in its own units.
+    pub base: Point,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -528,6 +540,7 @@ impl Studio {
                 .any(|set| set.number == shown && set.collage.is_some()),
             best: None,
             size,
+            part: scene.part,
             scenery: None,
             has_front: false,
             plants: Vec::new(),
@@ -540,6 +553,10 @@ impl Studio {
                 .map(|actor| Acting {
                     birds: vec![numbers[actor.bird]],
                     reasons: actor.reasons.clone(),
+                    is_mirrored: actor.is_mirrored(),
+                    way: actor.way,
+                    middle: scene.middle_of(actor),
+                    base: actor.base(),
                 })
                 .collect(),
             left_out: Vec::new(),
@@ -634,6 +651,32 @@ impl Studio {
             Some(base) => base.choice.plants.clone(),
             None => bough::stand(&plants, Point::new(width, height), wish.seed),
         };
+        let hands = numbers.iter().enumerate();
+        let hands = hands.filter_map(|(k, number)| Some((k, wish.hands.get(number)?)));
+        let places = hands.clone().map(|(k, hand)| {
+            let held = hand.held.filter(|held| held.bird == numbers[k]);
+            let stance = hand.stance.map(|stance| stance.is_mirrored);
+            let place = Where {
+                at: hand.at.map(|at| At::Point([at.x, at.y])),
+                held: held.map(|held| held.at),
+                faces: (stance.or(held.map(|held| held.is_mirrored))).map(|is_mirrored| {
+                    let view = View::of(&birds[k], &skins[k].rig).0;
+                    let goes_left = matches!(view, View::Side { goes_right: false });
+                    match is_mirrored == goes_left {
+                        true => Side::Right,
+                        false => Side::Left,
+                    }
+                }),
+                scale: (hand.grown != 1.0).then_some(hand.grown),
+                ..Where::default()
+            };
+            (k, place)
+        });
+        let ways = hands.clone().filter_map(|(k, hand)| {
+            let way = Some(hand.way?);
+            let all = beaker_animation::Wish::default();
+            Some((k, beaker_animation::Wish { way, ..all }))
+        });
         let choice = Choice {
             stage,
             size: wish.size,
@@ -641,8 +684,10 @@ impl Studio {
             seed: wish.seed,
             lively: wish.lively,
             wind: wish.wind,
-            wishes: BTreeMap::new(),
-            places: BTreeMap::new(),
+            wishes: ways.collect(),
+            places: places
+                .filter(|(_, place)| *place != Where::default())
+                .collect(),
             journeys: BTreeMap::new(),
             deeds: BTreeMap::new(),
             part: None,
@@ -712,6 +757,7 @@ impl Studio {
                 .any(|set| scene.has_places_of(&set.scene)),
             best: (wish.is_still && wish.expected == 0).then(|| scene.best(&birds, &skins)),
             size: scene.size,
+            part: scene.part,
             scenery: scene.stage.scenery,
             has_front: scene.cover.is_some(),
             plants: (scene.plants.iter())
@@ -730,6 +776,10 @@ impl Studio {
                         .map(number_of)
                         .collect(),
                     reasons: actor.reasons.clone(),
+                    is_mirrored: actor.is_mirrored(),
+                    way: actor.way,
+                    middle: scene.middle_of(actor),
+                    base: actor.base(),
                 })
                 .collect(),
             left_out: (scene.left_out.iter())

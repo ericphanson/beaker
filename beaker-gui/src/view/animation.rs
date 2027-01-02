@@ -205,7 +205,10 @@ impl Collages {
         match make {
             Make::Play => animation.is_paused = Some(!animation.is_paused()),
             Make::Pace(pace) => self.commit(|choice| choice.recipe.motion.pace = Some(pace)),
-            Make::Arrange => self.commit(|choice| choice.arranged += 1),
+            Make::Arrange => self.commit(|choice| {
+                choice.arranged += 1;
+                (choice.hands.values_mut()).for_each(|hand| (hand.at, hand.held) = (None, None));
+            }),
             Make::File(kind) => {
                 animation.number += 1;
                 let number = animation.number;

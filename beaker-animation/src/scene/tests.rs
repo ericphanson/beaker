@@ -2260,12 +2260,6 @@ fn birds_are_where_one_can_see_them() {
     }
 }
 
-/// The middle of the way of a bird that flies, on the canvas.
-fn middle_of(scene: &Scene, actor: &Actor) -> Point {
-    let middle = actor.script.route.middle();
-    scene.camera().to_canvas(middle.expect("it flies"))
-}
-
 /// A point of the background on the canvas.
 fn on_canvas(scene: &Scene, [x, y]: [f32; 2]) -> Point {
     let whole = scene.part.size();
@@ -2322,7 +2316,7 @@ fn a_bird_can_be_anywhere() {
             assert!(!scene.perches.iter().any(|perch| perch.is_drawn));
             let middle = on_canvas(&scene, places[3]);
             let flies = scene.actors.iter().find(|actor| actor.bird == 3).unwrap();
-            assert!((middle_of(&scene, flies) - middle).length() < 0.1);
+            assert!((scene.middle_of(flies).unwrap() - middle).length() < 0.1);
             for time in [0.0, 13.0] {
                 for shown in scene.at(time, &skins) {
                     let actor = &scene.actors[shown.actor];
@@ -2335,7 +2329,9 @@ fn a_bird_can_be_anywhere() {
                         continue;
                     }
                     let at = on_canvas(&scene, places[shown.bird]);
-                    assert!((shown.base - at).length() < 0.1);
+                    // Beside a fence, it sits on that.
+                    let most = actor.perch.map_or(0.1, |_| 0.03 * scene.size[1] as f32);
+                    assert!((shown.base - at).length() < most);
                     assert!(shown.ground.is_none() && shown.water.is_none());
                     // Never a speck.
                     assert!(shown.size > 25.0, "{plot:?} {is_wall}: {}", shown.size);
@@ -2366,6 +2362,108 @@ fn a_bird_can_be_anywhere() {
         let shown = shown.iter().find(|shown| shown.bird == 1).unwrap();
         assert_eq!(shown.ground.is_some(), is_there, "{y}");
     }
+}
+
+/// Otherwise it would jump when somebody lets go of it.
+#[test]
+fn a_bird_in_the_air_goes_on_as_before_around_another_place() {
+    let (birds, skins) = birds(&[Flying; 7]);
+    let mut choice = choice(1, Plot::Roam);
+    let before = Scene::new(&birds, &skins, &choice);
+    let mut circling = before.actors.iter().filter(|one| one.way == Way::Circle);
+    let own = circling.next().expect("some of them circle");
+    let to = [0.45, 0.25];
+    choice.places = BTreeMap::from([(own.bird, put(to[0], to[1]))]);
+    let after = before.fill(&birds, &skins, &choice);
+    let by = on_canvas(&after, to) - before.middle_of(own).unwrap();
+    for time in [0.0, 7.0, 20.0] {
+        let at = |scene: &Scene| {
+            let shown = scene.at(time, &skins);
+            shown.iter().find(|one| one.bird == own.bird).unwrap().base
+        };
+        assert!((at(&after) - at(&before) - by).length() < 0.1);
+    }
+}
+
+/// Nobody hits a branch exactly with a finger.
+#[test]
+fn a_bird_put_beside_a_perch_sits_on_it() {
+    let (birds, skins) = birds(&[InVegetation, OnGround]);
+    let with_perches = Stage::sceneries().map(Stage::of);
+    let mut with_perches = with_perches
+        .filter(|stage| !stage.perches.is_empty())
+        .peekable();
+    assert!(with_perches.peek().is_some());
+    for stage in with_perches {
+        let perch = &stage.perches[0];
+        let on_it = perch.at(0.5 * perch.length());
+        for (bird, far, sits) in [(0, 0.005, true), (1, 0.005, true), (0, 0.2, false)] {
+            let at = Point::new(on_it.x, on_it.y - far);
+            let chosen = Choice {
+                stage: Some(stage.clone()),
+                places: BTreeMap::from([(bird, put(at.x, at.y))]),
+                ..choice(1, Plot::Rest)
+            };
+            let scene = Scene::new(&birds, &skins, &chosen);
+            let actor = scene.actors.iter().find(|actor| actor.bird == bird);
+            let actor = actor.expect("somebody has put it there");
+            let is_on_ground = stage.surface(at) == Some("ground");
+            if bird == 0 || !is_on_ground {
+                assert_eq!(actor.perch.is_some(), sits, "{:?}, {bird}", stage.scenery);
+            }
+            let shown = scene.at(0.0, &skins);
+            let shown = shown.iter().find(|shown| shown.bird == bird).unwrap();
+            let off = (shown.base - on_canvas(&scene, [at.x, at.y])).length();
+            assert!(off < 0.03 * scene.size[1] as f32, "{off}");
+        }
+    }
+}
+
+/// A hand that carries a bird holds it at some point of its body, and this point stays under the finger when the bird gets there.
+#[test]
+fn a_bird_is_held_at_the_same_point_on_any_ground() {
+    let does = [InVegetation, OnGround, InWater];
+    let (birds, skins) = birds(&does);
+    // This point, and how far the middle of the bird is from it on the canvas, in its own units.
+    let held = |scene: &Scene, bird: usize| {
+        let shown = scene.at(0.0, &skins);
+        let shown = shown.into_iter().find(|shown| shown.bird == bird)?;
+        let base = scene.actors[shown.actor].body.base;
+        Some((base, (shown.at - shown.base).length() / shown.size))
+    };
+    let mut count = 0;
+    for stage in Stage::sceneries().map(Stage::of) {
+        let plain = Choice {
+            stage: Some(stage.clone()),
+            ..choice(1, Plot::Rest)
+        };
+        let before = Scene::new(&birds, &skins, &plain);
+        for bird in 0..birds.len() {
+            let Some((base, was)) = held(&before, bird) else {
+                continue;
+            };
+            for [x, y] in [[0.3, 0.15], [0.5, 0.6], [0.7, 0.9]] {
+                let place = Where {
+                    held: Some(base),
+                    ..put(x, y)
+                };
+                let chosen = Choice {
+                    places: BTreeMap::from([(bird, place)]),
+                    ..plain.clone()
+                };
+                let scene = Scene::new(&birds, &skins, &chosen);
+                let (now, off) = held(&scene, bird).expect("somebody has put it there");
+                let mut actors = scene.actors.iter();
+                if actors.any(|one| one.bird == bird && one.perch.is_some()) {
+                    continue;
+                }
+                assert_eq!(now, base, "{:?}, {bird}", stage.scenery);
+                assert!((off - was).abs() < 0.02, "{was} {off}");
+                count += 1;
+            }
+        }
+    }
+    assert!(count > 20, "{count}");
 }
 
 #[test]
@@ -2456,7 +2554,7 @@ fn a_scene_tells_where_its_birds_are() {
                     .iter()
                     .find(|one| one.bird == shown.bird)
                     .unwrap();
-                let off = middle_of(&after, same) - middle_of(&scene, actor);
+                let off = after.middle_of(same).unwrap() - scene.middle_of(actor).unwrap();
                 assert!(off.length() < 0.1);
                 continue;
             };
@@ -2501,7 +2599,7 @@ fn birds_are_where_somebody_wants_them() {
             let scene = Scene::new(&birds, &skins, &choice);
             let of = |bird: usize| scene.actors.iter().find(|actor| actor.bird == bird);
             // A bird that flies in the photo can't stand there, so it flies.
-            let middle = middle_of(&scene, of(3).unwrap());
+            let middle = scene.middle_of(of(3).unwrap()).unwrap();
             assert!((middle - on_canvas(&scene, [0.3, 0.9])).length() < 0.1);
             for time in [0.0, 11.0, 29.0] {
                 let shown = scene.at(time, &skins);
@@ -3106,6 +3204,51 @@ fn a_change_of_one_bird_changes_nothing_about_the_others() {
             }
             scene = next;
         }
+    }
+}
+
+/// After any number of changes to one bird, and whatever happened to the others meanwhile.
+#[test]
+fn a_bird_can_be_as_beaker_had_it_again() {
+    for (number, (mut list, mut choice)) in lists().into_iter().enumerate() {
+        let mut dice = Dice::new(number as u64);
+        let first = scene_of(&list, &choice, None);
+        let Some(actor) = first.actors.get(number % 3) else {
+            continue;
+        };
+        let (k, ways) = (actor.bird, actor.ways.clone());
+        let had = all_about(&first, &list);
+        let mut scene = first.clone();
+        for _ in 0..1 + dice.below(4) {
+            let one = &mut list[k];
+            let place = one.place.get_or_insert_default();
+            match dice.below(5) {
+                0 => place.scale = Some(dice.between(0.5, 1.8)),
+                1 => place.faces = Some([Side::Left, Side::Right][dice.below(2)]),
+                2 | 3 => {
+                    let at = [dice.between(0.1, 0.9), dice.between(0.1, 0.9)];
+                    place.at = Some(At::Point(at));
+                }
+                _ => one.wish.way = Some(ways[dice.below(ways.len())]),
+            }
+            scene = scene_of(&list, &choice, Some(&scene));
+        }
+        (list[k].place, list[k].wish) = (None, Wish::default());
+        let again = all_about(&scene_of(&list, &choice, Some(&scene)), &list);
+        for (key, about) in &had {
+            assert_same(about, &again[key], &format!("scene {number}: bird {key}"));
+        }
+        assert_eq!(had.len(), again.len(), "{number}");
+
+        // It is also there again if everything moves in another way since then.
+        choice.lively.speed = 0.7;
+        let start = |scene: &Scene| {
+            let mut its = scene.actors.iter().filter(|actor| actor.bird == k);
+            its.next().map(|actor| actor.script.route.start())
+        };
+        let calm = scene_of(&list, &choice, Some(&first));
+        let last = scene_of(&list, &choice, Some(&scene));
+        assert_eq!(start(&calm), start(&last), "{number}");
     }
 }
 
