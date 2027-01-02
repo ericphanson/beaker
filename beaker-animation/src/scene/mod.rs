@@ -48,6 +48,7 @@ pub use habit::{Role, View};
 pub use light::Light;
 pub use painter::Painter;
 pub use paper::{Home, Paper};
+pub use play::Game;
 pub use reel::{Made, Reel};
 pub use stage::{Needs, Stage};
 pub use still::canvas;

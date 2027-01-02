@@ -421,6 +421,7 @@ impl FileKind {
 pub enum Make {
     /// Plays or pauses.
     Play,
+    Seeds,
     Pace(Pace),
     /// The best places for the birds that are in the scene.
     Arrange,

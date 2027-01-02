@@ -18,6 +18,7 @@ pub enum Icon {
     Why,
     Pause,
     Play,
+    Seeds,
     Undo,
 }
 
@@ -116,6 +117,18 @@ impl Icon {
             Icon::Play => {
                 let play = vec![at(-4.5, -7.0), at(7.0, 0.0), at(-4.5, 7.0)];
                 painter.add(Shape::convex_polygon(play, color, Stroke::NONE));
+            }
+            Icon::Seeds => {
+                for (x, y, angle) in [(-3.0, -5.0, 0.9_f32), (5.0, 1.0, -0.8), (-4.5, 5.0, -0.3)] {
+                    let axis = vec2(angle.cos(), angle.sin());
+                    let rim = (0..16).map(|k| {
+                        let (sin, cos) = (PI * k as f32 / 8.0).sin_cos();
+                        at(x, y)
+                            + axis * (4.4 * cos)
+                            + axis.rot90() * (2.5 * sin * (1.0 - 0.4 * cos))
+                    });
+                    painter.add(Shape::convex_polygon(rim.collect(), color, Stroke::NONE));
+                }
             }
             // An arrow that goes back to the left.
             Icon::Undo => {

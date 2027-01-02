@@ -1,6 +1,7 @@
 //! Scenes in which people do something: they put food somewhere, or tap a bird. `docs/development/world.md` explains how the birds
 //! decide what to do then.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use beaker_collage::geometry::{median, Point, Rect};
@@ -23,8 +24,8 @@ const SWIMS: f32 = 0.9;
 /// What happens in a loop from its beginning to its end.
 #[derive(Debug, Clone)]
 pub(super) struct Play {
-    /// The world before the first step, and after each one.
-    worlds: Arc<[World]>,
+    /// Consecutive steps. A film keeps all of them and a game keeps the ones ahead of the screen.
+    worlds: Arc<VecDeque<World>>,
     /// The visitors that sit on plants, each with the position of the plant.
     loads: Arc<[(usize, Load)]>,
 }
@@ -37,9 +38,11 @@ impl Play {
         passed: f32,
         scripts: impl Iterator<Item = Option<State>>,
     ) -> Vec<Option<State>> {
-        let steps = (passed * STEPS as f32).clamp(0.0, (self.worlds.len() - 2) as f32);
+        let last = self.worlds.len() - 1;
+        let steps = (passed * STEPS as f32 - self.worlds[0].step as f32).clamp(0.0, last as f32);
         let step = steps.floor();
-        let [before, after] = [0, 1].map(|next| &self.worlds[step as usize + next].birds);
+        let [before, after] =
+            [0, 1].map(|next| &self.worlds[(step as usize + next).min(last)].birds);
         let birds = before.iter().zip(after).zip(scripts);
         let states = birds.map(|((before, after), script)| {
             if (before.doing, after.doing) == (Doing::Script, Doing::Script) {
@@ -63,6 +66,74 @@ impl Play {
             *its == plant && load.from < passed && passed < load.until + SWINGS
         });
         loads.map(|(_, load)| load).collect()
+    }
+}
+
+/// A scene that keeps playing across loop boundaries. Times are seconds since playback began.
+/// The studio can redraw any frame from the last displayed one onward.
+pub struct Game {
+    scene: Scene,
+    record: Record,
+}
+
+impl Game {
+    /// Until the first input all birds follow their scripts, so we can start at the current step.
+    pub fn new(scene: &Scene, skins: &[Skin], now: f32) -> Self {
+        use beaker_world::Script;
+        let record = scene.record(skins, Vec::new());
+        let mut world = record.world(scene);
+        world.step = scene.step(now);
+        for actor in &mut world.birds {
+            actor.state = scene.state(actor.bird.key, world.step);
+        }
+        let mut scene = scene.clone();
+        scene.play = Some(Play {
+            worlds: Arc::new(VecDeque::from([world])),
+            loads: Arc::default(),
+        });
+        Self { scene, record }
+    }
+
+    pub fn record(&self) -> &Record {
+        &self.record
+    }
+
+    /// Keep the world just before this step. Several inputs can arrive for the same step.
+    pub fn input(&mut self, time: f32, input: Input) {
+        let step = self.scene.step(time);
+        let play = self.scene.play.as_mut().unwrap();
+        let worlds = Arc::make_mut(&mut play.worlds);
+        let index = step - worlds[0].step;
+        worlds.truncate(index as usize + 1);
+        self.record.inputs.push((step, input));
+    }
+
+    /// Forget the past only when the screen catches up. Returns whether playback can resume the ordinary loop.
+    pub fn shown(&mut self, time: f32) -> bool {
+        let step = self.scene.step(time);
+        let play = self.scene.play.as_mut().unwrap();
+        let worlds = Arc::make_mut(&mut play.worlds);
+        while worlds.len() > 1 && worlds[0].step < step {
+            worlds.pop_front();
+        }
+        let world = &worlds[0];
+        world.step >= self.record.end()
+            && world.things.is_empty()
+            && world.birds.iter().all(|actor| actor.doing == Doing::Script)
+    }
+
+    /// Advance through the next step so the same interpolation works for live playback and films.
+    pub fn at(&mut self, time: f32) -> &Scene {
+        let step = self.scene.step(time);
+        let mut play = self.scene.play.take().unwrap();
+        let worlds = Arc::make_mut(&mut play.worlds);
+        while worlds.back().unwrap().step <= step {
+            let mut world = worlds.back().unwrap().clone();
+            world.step(&self.record.at(world.step), &self.scene);
+            worlds.push_back(world);
+        }
+        self.scene.play = Some(play);
+        &self.scene
     }
 }
 
@@ -185,7 +256,7 @@ impl Scene {
         }
         self.play = Some(Play {
             loads: self.loads(&worlds).into(),
-            worlds: worlds.into(),
+            worlds: Arc::new(worlds.into()),
         });
         self
     }
@@ -198,7 +269,10 @@ impl Scene {
     /// What happens, each with the second of the film: who flies away and comes back, and what birds do because of the inputs. Birds
     /// have the names of their species there.
     pub fn events(&self) -> Vec<(f32, Event)> {
-        let worlds = self.play.iter().flat_map(|play| play.worlds.windows(2));
+        let worlds = self
+            .play
+            .iter()
+            .flat_map(|play| play.worlds.iter().zip(play.worlds.iter().skip(1)));
         let name = |key: u32| {
             let actor = self.actors.iter().find(|actor| actor.key == key);
             // The names of groups are plural.
@@ -206,9 +280,9 @@ impl Scene {
             let name = actor.and_then(|actor| actor.name.clone());
             name.unwrap_or_else(|| "another bird".into())
         };
-        let events = worlds.flat_map(|pair| {
-            let time = pair[1].step as f32 / (self.speed * STEPS as f32);
-            let events = kit::tell(&pair[0], &pair[1], name);
+        let events = worlds.flat_map(|(before, after)| {
+            let time = after.step as f32 / (self.speed * STEPS as f32);
+            let events = kit::tell(before, after, name);
             events.into_iter().map(move |event| (time, event))
         });
         let events = events.chain(self.trips());
@@ -225,7 +299,8 @@ impl Scene {
     /// The world at a moment of the film. `None` without [inputs](Self::with_inputs).
     pub fn world(&self, time: f32) -> Option<&World> {
         let worlds = &self.play.as_ref()?.worlds;
-        worlds.get(self.step(time) as usize).or(worlds.last())
+        let index = self.step(time).checked_sub(worlds.front()?.step)?;
+        worlds.get(index as usize).or(worlds.back())
     }
 
     /// How many birds are still on their way at the end. They jump when the film begins again.

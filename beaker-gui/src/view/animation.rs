@@ -50,6 +50,7 @@ pub type Bend<'a> = &'a dyn Fn(u32, TextureId, [f32; 4], &dyn Fn(Point) -> Pos2)
 pub struct Animation {
     /// Until somebody touches the button, this is what the system asks for.
     is_paused: Option<bool>,
+    pub(super) feeds: bool,
     /// The seat of the bird whose joints a person corrects, as long as it is held.
     corrected: Option<u32>,
     /// The joint that is dragged, and how far it was from the finger.
@@ -62,7 +63,7 @@ pub struct Animation {
     /// The bird under the pointer, and since when.
     pointed: (Option<u32>, f64),
     /// Since when there was each hint over the picture, see `Collages::hint`.
-    hints: [Option<f64>; 3],
+    hints: [Option<f64>; 4],
 }
 
 struct Tags {
@@ -205,6 +206,14 @@ impl Collages {
         let animation = &mut self.animation;
         match make {
             Make::Play => animation.is_paused = Some(!animation.is_paused()),
+            Make::Seeds => {
+                animation.feeds = !animation.feeds;
+                if animation.feeds {
+                    animation.hints[3] = None;
+                    self.let_go();
+                    (self.touch, self.pressed) = (None, None);
+                }
+            }
             Make::Pace(pace) => self.commit(|choice| choice.recipe.motion.pace = Some(pace)),
             Make::Arrange => self.commit(|choice| {
                 choice.arranged += 1;
@@ -328,6 +337,17 @@ impl Collages {
         self.moves().then(|| play.symbol(icon, false))
     }
 
+    pub(super) fn drop_seeds(&mut self, response: &Response, canvas: Rect) {
+        if !response.clicked() {
+            return;
+        }
+        if let Some((at, live)) = response.interact_pointer_pos().zip(self.live.as_ref()) {
+            self.animation.is_paused = Some(false);
+            self.scenes
+                .feed(live, super::inside(super::fraction(canvas, at)));
+        }
+    }
+
     /// What can be done with the file that somebody wants. `None` if there is none.
     pub(super) fn gif_verbs(&self) -> Option<Vec<Verb>> {
         let gif = self.animation.gif.as_ref()?;
@@ -422,7 +442,7 @@ impl Collages {
     ) {
         let waits = !cx.wait.missing.is_empty();
         let is_busy = self.held.is_some() || waits || !cx.nav.steps().is_empty();
-        if !self.moves() || !self.is_paused() || is_busy {
+        if !self.moves() || !self.is_paused() || is_busy || self.animation.feeds {
             return;
         }
         let birds = self.ready().into_iter();
@@ -746,8 +766,11 @@ impl Collages {
             cx.settings.shows_bones && self.has_set(),
         );
         let is_paused = self.moves() && self.is_paused() && self.animation.is_paused.is_none();
-        let why = is_paused.then_some((0, "Paused: your device is set to reduce motion"));
+        let why = (is_paused && !self.animation.feeds)
+            .then_some((0, "Paused: your device is set to reduce motion"));
         let what = match (explains, self.can_move()) {
+            _ if self.animation.feeds && is_desk => Some((3, "Click the picture to drop seeds")),
+            _ if self.animation.feeds => Some((3, "Tap the picture to drop seeds")),
             (true, _) if is_desk => Some((2, "Point at a bird to see why it does what it does")),
             (true, _) => Some((2, "Touch a bird to see why it does what it does")),
             _ if cx.settings.knows_collages => None,

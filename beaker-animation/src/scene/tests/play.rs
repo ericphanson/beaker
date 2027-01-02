@@ -412,3 +412,44 @@ fn feet_never_slide_on_the_way_to_food() {
     }
     assert!(eaten.iter().all(|eaten| *eaten > 2), "{eaten:?}");
 }
+
+#[test]
+fn live_frames_match_a_replay_even_when_the_birds_eat_across_the_end_of_the_loop() {
+    let birds = [common::wader().0, common::wader().0];
+    let skins = Vec::from_iter(birds.iter().map(skin));
+    let scene = on_paper(&birds, &skins, 2);
+    let start = scene.seconds - 1.0;
+    let mut game = Game::new(&scene, &skins, start);
+    let first = Input::Handful(Point::new(0.5, 0.4));
+    let second = Input::Food(Point::new(0.8, 0.6));
+    game.input(start, first);
+    game.at(start + 2.0);
+    let time = start + 0.5;
+    let before = game.at(time).states(time);
+    game.input(time, second);
+    assert_eq!(before, game.at(time).states(time));
+
+    // Record a longer film of the same scripts so the comparison covers the return journey too.
+    let mut film = scene.clone();
+    film.seconds *= 4.0;
+    let film = film.with_inputs(&skins, game.record().inputs.clone());
+    let mut left = false;
+    for frame in 0..((film.seconds - start) * STEPS as f32) as u32 {
+        let time = start + frame as f32 / STEPS as f32;
+        let live = game.at(time);
+        assert_eq!(live.world(time), film.world(time), "at {time}");
+        assert_eq!(live.states(time), film.states(time), "at {time}");
+        left |= live
+            .world(time)
+            .unwrap()
+            .birds
+            .iter()
+            .any(|a| a.doing.goes());
+        if game.shown(time) {
+            assert!(left);
+            assert_eq!(film.states(time), scene.states(time));
+            return;
+        }
+    }
+    panic!("the birds never finished eating and returned to their scripts");
+}

@@ -46,8 +46,29 @@ impl Frames {
         self.at = other.at;
     }
 
-    pub fn put(&mut self, frame: u32, layers: Vec<Layer>) {
-        self.known.insert(frame, (self.round, layers));
+    pub fn put(&mut self, round: u32, frame: u32, layers: Vec<Layer>) {
+        if round == self.round && frame >= self.now() {
+            self.known.insert(frame, (round, layers));
+        }
+    }
+
+    /// Keep both frames of the interpolation on the screen. The next one can change.
+    pub fn input(&mut self) -> u32 {
+        let from = self.now() + 2;
+        self.known.retain(|frame, _| *frame < from);
+        let current = self.round;
+        self.renew();
+        for frame in self.now()..from {
+            let Some((round, _)) = self.known.get_mut(&frame) else {
+                break;
+            };
+            if *round != current {
+                break;
+            }
+            *round = self.round;
+            self.next += 1;
+        }
+        from
     }
 
     /// From now on, other frames are needed. Those that are there are shown until then.
@@ -57,10 +78,10 @@ impl Frames {
     }
 
     /// Orders what is needed next: so many frames from a number on.
-    pub fn order(&mut self, mut order: impl FnMut(u32, u32)) {
+    pub fn order(&mut self, mut order: impl FnMut(u32, u32, u32, u32)) {
         self.next = self.next.max(self.now());
         while self.next + BATCH <= self.now() + AHEAD {
-            order(self.next, BATCH);
+            order(self.round, self.now(), self.next, BATCH);
             self.next += BATCH;
         }
     }
@@ -126,5 +147,44 @@ impl Frames {
     #[cfg(test)]
     pub fn first(&self) -> &[Layer] {
         &self.known[&0].1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use beaker::collage::Point;
+    use beaker_animation::scene::paint::Look;
+
+    #[test]
+    fn late_answers_never_replace_frames_after_an_input() {
+        let mut frames = Frames::default();
+        let layers = |frame: u32, round: u32| {
+            let mut bird = Layer::new(Look::Bird(0));
+            bird.points.push(Point::new(frame as f32, round as f32));
+            vec![bird]
+        };
+        let mut orders = Vec::new();
+        frames
+            .order(|round, _, from, count| orders.extend((from..from + count).map(|k| (round, k))));
+        for &(round, frame) in &orders {
+            frames.put(round, frame, layers(frame, round));
+        }
+        frames.go_on(0.5 / FRAMES);
+        let before = frames.layers()[0].points.clone();
+        let change = frames.input();
+        frames
+            .order(|round, _, from, count| orders.extend((from..from + count).map(|k| (round, k))));
+        frames.input();
+        frames
+            .order(|round, _, from, count| orders.extend((from..from + count).map(|k| (round, k))));
+        for (round, frame) in orders.into_iter().rev() {
+            frames.put(round, frame, layers(frame, round));
+            assert_eq!(frames.layers()[0].points, before);
+        }
+        assert!(frames.can_go_on());
+        for frame in change..=frames.ahead() {
+            assert_eq!(frames.known[&frame].1[0].points[0].y, frames.round as f32);
+        }
     }
 }

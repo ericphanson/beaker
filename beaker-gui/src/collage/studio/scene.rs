@@ -9,7 +9,9 @@ use beaker::collage::{bough, Bird, Decoration, Names, Place, Point, Rect, Scener
 use beaker_animation::scene::air::{finer, Air};
 use beaker_animation::scene::explain::Tags;
 use beaker_animation::scene::paint::{self, Layer, Look};
-use beaker_animation::scene::{frame, At, Choice, Home, Light, Paper, Plot, Stage, View, Where};
+use beaker_animation::scene::{
+    frame, At, Choice, Game, Home, Input, Light, Paper, Plot, Stage, View, Where,
+};
 use beaker_animation::{Bone, End, Fix, Lively, Rig, Scene, Side, Skin, Way};
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
@@ -107,13 +109,25 @@ pub enum Order {
         sheet: Box<Sheet>,
         shown: u64,
     },
-    /// So many frames from this one on. Their numbers only go up, and only the studio knows whether they repeat.
-    Frames {
+    /// The frame on the screen and the frame at which the input takes effect.
+    Input {
         number: u64,
-        from: u32,
-        count: u32,
-        is_explained: bool,
+        now: u32,
+        frame: u32,
+        input: Input,
     },
+    Frames(Batch),
+}
+
+/// The frames to make ahead of the one on the screen. A new round replaces outstanding answers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Batch {
+    pub number: u64,
+    pub round: u32,
+    pub now: u32,
+    pub from: u32,
+    pub count: u32,
+    pub is_explained: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -144,7 +158,7 @@ pub enum Answer {
     Frame {
         number: u64,
         frame: u32,
-        is_explained: bool,
+        round: u32,
     },
 }
 
@@ -225,7 +239,7 @@ pub struct Explained {
 #[derive(Default)]
 pub struct Work {
     plan: Option<Order>,
-    frames: VecDeque<(u64, u32, u32, bool)>,
+    frames: VecDeque<Batch>,
     pictures: VecDeque<Picture>,
     /// The version of the last one.
     version: u32,
@@ -263,6 +277,7 @@ struct Ready {
 pub(super) struct Set {
     number: u64,
     pub scene: Arc<Scene>,
+    game: Option<Game>,
     /// The number of the photo behind it, unless that is a picture of beaker.
     pub photo: Option<u32>,
     numbers: Vec<u32>,
@@ -377,12 +392,21 @@ impl Work {
     pub fn take(&mut self, order: Order) {
         match order {
             plan @ (Order::Plan { .. } | Order::Bend { .. }) => self.plan = Some(plan),
-            Order::Frames {
+            Order::Input {
                 number,
-                from,
-                count,
-                is_explained,
-            } => self.frames.push_back((number, from, count, is_explained)),
+                now,
+                frame,
+                input,
+            } => {
+                self.frames.retain(|batch| batch.number != number);
+                if let Some(set) = self.scenes.iter_mut().find(|set| set.number == number) {
+                    let game = set
+                        .game
+                        .get_or_insert_with(|| Game::new(&set.scene, &set.skins, seconds(now)));
+                    game.input(seconds(frame), input);
+                }
+            }
+            Order::Frames(batch) => self.frames.push_back(batch),
         }
     }
 
@@ -401,6 +425,10 @@ impl Work {
     }
 }
 
+fn seconds(frame: u32) -> f32 {
+    frame as f32 / FRAMES
+}
+
 fn told(answer: Answer, bytes: Option<Vec<u8>>) -> Told {
     (super::Answer::Scene(answer), bytes)
 }
@@ -408,7 +436,14 @@ fn told(answer: Answer, bytes: Option<Vec<u8>>) -> Told {
 impl Studio {
     /// The next frames, which are more urgent than everything else.
     pub(super) fn frames(&mut self) -> Option<Vec<Told>> {
-        let (number, from, count, is_explained) = self.scene.frames.pop_front()?;
+        let Batch {
+            number,
+            round,
+            now,
+            from,
+            count,
+            is_explained,
+        } = self.scene.frames.pop_front()?;
         let mut scenes = self.scene.scenes.iter_mut();
         let Some(set) = scenes.find(|set| set.number == number) else {
             return Some(Vec::new());
@@ -441,13 +476,17 @@ impl Studio {
         let tags = set.tags.as_ref();
         let tags = tags.filter(|_| is_explained || set.collage.is_some());
         let loops = (SECONDS * FRAMES) as u32;
+        set.game.take_if(|game| game.shown(seconds(now)));
         all.extend((from..from + count).map(|frame| {
-            let time = (frame % loops) as f32 / FRAMES;
+            let (scene, time) = match &mut set.game {
+                Some(game) => (game.at(seconds(frame)), seconds(frame)),
+                None => (scene.as_ref(), seconds(frame % loops)),
+            };
             let layers = frame::write(&scene.frame(time, skins, set.air.as_ref(), tags));
             let answer = Answer::Frame {
                 number,
                 frame,
-                is_explained,
+                round,
             };
             told(answer, Some(layers))
         }));
@@ -499,7 +538,7 @@ impl Studio {
                     Some((number, Ready::on_paper(member, bird, fix, area)))
                 })
             }
-            Order::Frames { .. } => None,
+            Order::Frames(_) | Order::Input { .. } => None,
         }
     }
 
@@ -577,6 +616,7 @@ impl Studio {
         };
         let set = Set {
             number,
+            game: None,
             tags: Some(Tags::of_font(&scene, &skins, 1.0)),
             scene: scene.into(),
             photo: None,
@@ -801,6 +841,7 @@ impl Studio {
         }
         let set = Set {
             number,
+            game: None,
             air: map.and_then(|map| Air::new(&scene, &map)),
             has_stage: false,
             planted: 0,

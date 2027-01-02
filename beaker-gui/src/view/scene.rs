@@ -12,7 +12,7 @@ use beaker::count;
 use beaker::geometry::PixelRect;
 use beaker_animation::scene::frame::read;
 use beaker_animation::scene::paint::{Layer, Look};
-use beaker_animation::scene::{Plot, Stage};
+use beaker_animation::scene::{Input, Plot, Stage};
 use beaker_animation::{Bone, Fix, Joint, Way};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
@@ -26,7 +26,7 @@ use super::stage::{REACH, SMOOTH};
 use super::{fraction, inside, is_choosing, pill, Collages};
 use crate::collage::animation::Pace;
 use crate::collage::studio::scene::{
-    Acting, Answer, Candidate, Explained, Jointed, Order, Planned, Sheet, Wish,
+    Acting, Answer, Batch, Candidate, Explained, Jointed, Order, Planned, Sheet, Wish,
 };
 use crate::collage::studio::{Desk, Order as Any};
 use crate::collage::{Detail, Hand, Held, Kind};
@@ -271,13 +271,15 @@ impl Set {
             self.frames.renew();
         }
         let number = self.plan.number;
-        self.frames.order(|from, count| {
-            live.order(Any::Scene(Order::Frames {
+        self.frames.order(|round, now, from, count| {
+            live.order(Any::Scene(Order::Frames(Batch {
+                round,
+                now,
                 number,
                 from,
                 count,
                 is_explained,
-            }));
+            })));
         });
     }
 
@@ -776,12 +778,10 @@ impl Scenes {
             Answer::Frame {
                 number,
                 frame,
-                is_explained,
+                round,
             } => {
-                let set = self.set(number);
-                let set = set.filter(|set| set.is_explained == is_explained);
-                if let Some((set, layers)) = set.zip(read(&bytes)) {
-                    set.frames.put(frame, layers);
+                if let Some((set, layers)) = self.set(number).zip(read(&bytes)) {
+                    set.frames.put(round, frame, layers);
                 }
             }
         }
@@ -870,6 +870,20 @@ impl Scenes {
     /// The scene on the screen, if it is no collage.
     fn scene(&self) -> Option<&Set> {
         self.shown.as_ref().filter(|set| set.of.scene().is_some())
+    }
+
+    /// The camera measures both coordinates in heights of the picture.
+    pub fn feed(&mut self, live: &Desk, at: Point) {
+        if let Some(set) = &mut self.shown {
+            let [width, height] = set.plan.size;
+            let at = Point::new(at.x * width as f32 / height as f32, at.y);
+            live.order(Any::Scene(Order::Input {
+                number: set.plan.number,
+                now: set.frames.now(),
+                frame: set.frames.input(),
+                input: Input::Handful(at),
+            }));
+        }
     }
 
     /// The bird of a scene at a point of the screen, or the nearest one if the point is a little beside it.
@@ -997,16 +1011,31 @@ impl Scenes {
         Some(mesh)
     }
 
+    /// On paper the only solid color layers are seeds. The stage draws the birds from their meshes.
+    pub fn paint_food(&self, ui: &Ui, canvas: Rect) {
+        let Some(set) = self.shown.as_ref().filter(|set| set.of.collage().is_some()) else {
+            return;
+        };
+        let painter = ui
+            .painter()
+            .with_clip_rect(canvas.intersect(ui.clip_rect()));
+        for layer in &set.layers {
+            if let Look::Plain(color) = layer.look {
+                painter.add(plain(layer, color, Part::Over(1.0), &set.to_screen(canvas)));
+            }
+        }
+    }
+
     /// Bends the birds of a collage as in the frames of this moment. One whose joints are others now stays as in its photo until there
     /// are frames with them.
     fn follow(&mut self, is_new: bool, fixes: &BTreeMap<u32, Fix>) {
-        let set = self.shown.as_ref().filter(|set| set.of.scene().is_none());
-        let sheet = set.and_then(|set| Some((set, set.of.collage()?)));
-        let Some((set, sheet)) = sheet else {
+        let set = self.shown.as_mut().filter(|set| set.of.collage().is_some());
+        let Some(set) = set else {
             self.bent = Bent::default();
             return;
         };
-        let layers = set.frames.layers();
+        set.layers = set.frames.layers();
+        let sheet = set.of.collage().unwrap();
         let share = self.share * self.share * (3.0 - 2.0 * self.share);
         let Bent {
             now,
@@ -1019,7 +1048,7 @@ impl Scenes {
         for (k, (bird, _)) in set.plan.birds.iter().enumerate() {
             let is_fixed = sheet.fixes.get(bird) == fixes.get(bird);
             let rest = set.rest(k);
-            let goal = set.shape(k, &layers).filter(|_| is_fixed && !*rests);
+            let goal = set.shape(k, &set.layers).filter(|_| is_fixed && !*rests);
             let mut goal = goal.unwrap_or_else(|| rest.clone());
             let was = before.remove(bird);
             if is_new {

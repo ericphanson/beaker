@@ -384,6 +384,9 @@ impl View for Collages {
         self.hear(ui.ctx());
         let time = ui.input(|input| input.time);
         self.look(cx, time);
+        if !self.moves() {
+            self.animation.feeds = false;
+        }
         if self.kind().has_ground() {
             self.survey_background(cx);
         }
@@ -481,9 +484,16 @@ impl View for Collages {
             verbs.extend(of_file);
             return verbs;
         }
+        if self.moves() {
+            let seeds = make("Seeds", Make::Animate(movement::Make::Seeds));
+            verbs.push(seeds.symbol(Icon::Seeds, self.animation.feeds));
+        }
         verbs.extend(undo);
         if self.held.is_none() {
-            let shuffle = make("Shuffle", Make::Shuffle).key(Key::S, "S");
+            let mut shuffle = make("Shuffle", Make::Shuffle).key(Key::S, "S");
+            if self.moves() && cx.frame == Frame::Hand {
+                shuffle = shuffle.look(Tone::Bare);
+            }
             verbs.push(shuffle.enabled(self.kind().can_shuffle()));
             if has_ground && is_desk {
                 verbs.push(make(
@@ -1899,6 +1909,7 @@ impl Collages {
             bend: Some(&bend),
         };
         self.stage.paint(ui, canvas, &self.cast.birds, &wish);
+        scenes.paint_food(ui, canvas);
         if let Some(Fresh { bird, area }) = &self.fresh {
             let at = |at: Pos2| canvas.min + at.to_vec2() * canvas.size();
             let area = Rect::from_min_max(at(area.min), at(area.max));
@@ -2112,6 +2123,9 @@ impl Collages {
                 self.answer(ui, response.interact_pointer_pos());
             }
             return;
+        }
+        if self.animation.feeds && self.moves() {
+            return self.drop_seeds(response, canvas);
         }
         let kind = self.kind();
         let had_two = matches!(self.touch, Some(Touch::Both(..)));
