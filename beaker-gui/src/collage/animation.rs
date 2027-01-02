@@ -80,7 +80,7 @@ impl Way {
     pub fn plot(self) -> Plot {
         match self {
             Self::Rest => Plot::Rest,
-            _ => Plot::Roam,
+            _ => Plot::Natural,
         }
     }
 }
