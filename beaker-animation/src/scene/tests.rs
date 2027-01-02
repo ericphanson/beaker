@@ -2865,7 +2865,6 @@ fn windy(scenery: Scenery, choice: Choice) -> (Scene, Vec<Skin>, Option<Air>) {
 fn the_wind_moves_grass_clouds_and_water_and_nothing_else() {
     for scenery in Stage::sceneries() {
         assert_eq!(wind_map(scenery).dimensions(), (160, 112));
-        let air = windy(scenery, choice(1, Plot::Rest)).2;
         let moves = matches!(
             scenery,
             Scenery::Grasses
@@ -2881,9 +2880,13 @@ fn the_wind_moves_grass_clouds_and_water_and_nothing_else() {
                 | Scenery::Railing
                 | Scenery::Benches
                 | Scenery::Tower
+                | Scenery::Ice
+                | Scenery::Desert
+                | Scenery::Harbor
                 | Scenery::Quay
         );
-        assert_eq!(air.is_some(), moves, "{scenery:?}");
+        let can_move = Air::can_move(&wind_map(scenery));
+        assert_eq!(can_move, moves, "{scenery:?}");
         let wind = 0.0;
         let still = Choice {
             wind,
@@ -2893,29 +2896,42 @@ fn the_wind_moves_grass_clouds_and_water_and_nothing_else() {
     }
 }
 
-/// If more of it moved, it would look as if the sand below the grass moved, too.
+/// If more of it moved, it would look as if the ground below the grass moved, too.
 #[test]
-fn only_single_tufts_move_on_the_dunes() {
-    let map = wind_map(Scenery::Dunes);
-    let sways = |x: u32, y: u32| {
-        let [right, down, how] = map.get_pixel(x, y).0;
-        how == 0 && right.abs_diff(128).max(down.abs_diff(128)) > 8
-    };
-    let (mut lowest, mut tufts) = (0, 0);
-    for y in 0..map.height() {
-        let row = Vec::from_iter((0..map.width()).map(|x| sways(x, y)));
-        let runs = row.chunk_by(|a, b| a == b).filter(|run| run[0]);
-        let widths = Vec::from_iter(runs.map(<[bool]>::len));
-        // The widest tuft takes a ninth of the picture.
-        assert!(widths.iter().all(|width| *width < 18), "{y}: {widths:?}");
-        tufts = tufts.max(widths.len());
-        if !widths.is_empty() {
-            lowest = y;
+fn only_single_tufts_of_grass_move() {
+    // Where the grass begins and where it ends, in parts of the height of the picture.
+    for (scenery, from, to) in [
+        (Scenery::Dunes, 0.6, 0.78),
+        (Scenery::Marsh, 0.56, 0.87),
+        (Scenery::Farm, 0.49, 0.67),
+    ] {
+        let map = wind_map(scenery);
+        let sways = |x: u32, y: u32| {
+            let [right, down, how] = map.get_pixel(x, y).0;
+            how == 0 && right.abs_diff(128).max(down.abs_diff(128)) > 8
+        };
+        let (mut lowest, mut tufts) = (0.0, 0);
+        for y in 0..map.height() {
+            let part = y as f32 / map.height() as f32;
+            if part < from {
+                continue;
+            }
+            let row = Vec::from_iter((0..map.width()).map(|x| sways(x, y)));
+            let runs = row.chunk_by(|a, b| a == b).filter(|run| run[0]);
+            let widths = Vec::from_iter(runs.map(<[bool]>::len));
+            // The widest tuft takes a ninth of the picture.
+            assert!(
+                widths.iter().all(|width| *width < 18),
+                "{scenery:?}, {y}: {widths:?}"
+            );
+            tufts = tufts.max(widths.len());
+            if !widths.is_empty() {
+                lowest = part;
+            }
         }
+        assert!(tufts >= 6, "{scenery:?}: {tufts}");
+        assert!(lowest < to, "{scenery:?}: {lowest}");
     }
-    assert!(tufts >= 6, "{tufts}");
-    // The sand in front begins at 0.78 of the height.
-    assert!(lowest * 100 < map.height() * 78, "{lowest}");
 }
 
 #[test]
@@ -2945,6 +2961,12 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
             (Scenery::Railing, 3.0),
             (Scenery::Benches, 1.0),
             (Scenery::Tower, 1.0),
+            (Scenery::Ice, 1.0),
+            (Scenery::Ice, 3.0),
+            (Scenery::Desert, 1.0),
+            (Scenery::Desert, 3.0),
+            (Scenery::Harbor, 1.0),
+            (Scenery::Harbor, 3.0),
             (Scenery::Quay, 1.0),
             (Scenery::Quay, 3.0),
         ] {
@@ -2961,9 +2983,11 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
                 ..choice(seed, Plot::Roam)
             };
             let (scene, _, air) = windy(scenery, choice);
-            // What is shown of a picture on a very wide canvas can have nothing that moves.
+            // What is shown of a picture on a very wide canvas can have nothing that moves. Above the harbor, a canvas that is a
+            // little wide also shows nothing but the sky if no bird sits on the posts.
             let Some(air) = air else {
-                assert_eq!(size, [1200, 300], "{case}");
+                let is_sky = scenery == Scenery::Harbor && size == [840, 560];
+                assert!(is_sky || size == [1200, 300], "{case}");
                 continue;
             };
             let at = |time: f32| air.layer(&scene, time).points;

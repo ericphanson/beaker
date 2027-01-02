@@ -6,7 +6,8 @@
 //! OUT is the name of the GIF. The sheet gets the same name with `.jpg`. BIRDS is the `birds.json` of the example `birds` of
 //! `beaker`. Options: `which=0,3,5` for some of the birds, `stage=sea`, `plot=rest`, `size=840x560`, `seconds=12`, `seed=1`,
 //! `most=20`, `often=1`, `much=1`, `speed=1`, `wind=1`, `explain=1`, `every=1.0` for the seconds between the frames of the
-//! sheet, `still=2.5` for nothing but a PNG of this second, `plants=ardisia,log` or `plants=auto` for plants in front, `gif=0` for only the sheet, and `raw=FILE` for all frames as RGB pixels, for a program that makes a video.
+//! sheet, `still=2.5` for nothing but a PNG of this second, `plants=ardisia,log` or `plants=auto` for plants in front, `gif=0` for only the sheet, `raw=FILE` for all frames as RGB pixels, for a program that makes a video, and `map=FILE` for another
+//! map of the wind than the one in `beaker-collage/backgrounds/wind`.
 //!
 //! With `layout=ring`, or another name of a layout in capital letters or not, the birds of a collage move in their places.
 //!
@@ -117,8 +118,13 @@ fn main() -> Result<()> {
             image::load_from_memory(scenery.file())?.into_rgb8()
         }
     };
-    let map = scene.stage.scenery.map(|one| one.origin().wind);
-    let map = map.map(image::load_from_memory).transpose()?;
+    let map = match options.find("map") {
+        Some(file) => Some(image::open(file)?),
+        None => {
+            let map = scene.stage.scenery.map(|one| one.origin().wind);
+            map.map(image::load_from_memory).transpose()?
+        }
+    };
     let air = map.and_then(|map| Air::new(&scene, &map.into_rgb8()));
     let plants = scene.plants.iter().map(|plant| {
         let plant = plant.planted.decoration;
