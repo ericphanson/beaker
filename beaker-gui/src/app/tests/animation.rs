@@ -161,12 +161,14 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
             gui.get_by_label(one.title()).click_accesskit();
             gui.run_steps(3);
         }
+        settle(&mut gui);
         // They need a moment to come to rest.
         gui.run_steps(20);
         let still = shapes(&gui);
         gui.run_steps(60);
         assert!(others(&still, &shapes(&gui)).is_empty());
         click(&mut gui, "Undo");
+        settle(&mut gui);
         gui.run_steps(20);
         // The last one was "Blink".
         assert!(!others(&still, &shapes(&gui)).is_empty());
