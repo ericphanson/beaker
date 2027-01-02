@@ -139,7 +139,7 @@ pub(super) fn shared(a: &Rect, b: &Rect) -> f32 {
     let wide = (a.right.min(b.right) - a.left.max(b.left)).max(0.0);
     let high = (a.bottom.min(b.bottom) - a.top.max(b.top)).max(0.0);
     let area = |r: &Rect| r.size().x * r.size().y;
-    wide * high / area(a).min(area(b)).max(1.0)
+    wide * high / area(a).min(area(b)).max(f32::MIN_POSITIVE)
 }
 
 /// How far two boxes are from each other.
@@ -181,7 +181,7 @@ impl Tags {
                 if let Some(line) = shown.water {
                     area.bottom = area.bottom.min(line);
                 }
-                let usual = scene.actors[shown.actor].body.size;
+                let usual = scene.usual(&scene.actors[shown.actor]);
                 // Far away, a tag would be larger than its bird.
                 let is_near = smooth((shown.size / usual - 0.25) / 0.2);
                 boxes[shown.actor][k] = Some((area, is_near));
@@ -629,22 +629,23 @@ impl Scene {
 
     /// Where each bird moves during the loop, as points at even distances. Birds that stay in their places have none.
     pub fn routes(&self, skins: &[Skin]) -> Vec<Vec<Point>> {
-        let [width, height] = self.size.map(|side| side as f32);
-        let apart = 0.022 * width.min(height);
+        let (camera, canvas) = (self.camera(), self.canvas());
+        let apart = 0.022 * canvas.x.min(canvas.y);
         let route = |actor: &Actor| {
             let skin = &skins[actor.bird];
             let mut points: Vec<Point> = Vec::new();
             let count = (self.long() * 25.0) as usize;
             for k in 0..count {
                 let time = k as f32 / 25.0;
-                let spot = actor.route.spot(time, self.long(), skin, &actor.body);
-                let at = match (spot, actor.at(time, self.long(), skin)) {
-                    (_, Some(shown)) if shown.bird != actor.bird => shown.at,
+                let shown = actor.at(time, &camera, skin);
+                let Some(shown) = shown.filter(|shown| !shown.is_outside(canvas)) else {
+                    continue;
+                };
+                let way = actor.script.route.state(time, self.long(), actor.body.size);
+                let at = match way {
                     // Steps and hops don't belong to the route.
-                    (Some(spot), Some(_)) => {
-                        spot.at + Point::new(0.0, spot.air * actor.body.size * spot.near)
-                    }
-                    _ => continue,
+                    Some(state) if shown.bird == actor.bird => camera.to_canvas(state.at),
+                    _ => shown.at,
                 };
                 if points.iter().all(|p| (*p - at).length() >= apart) {
                     points.push(at);

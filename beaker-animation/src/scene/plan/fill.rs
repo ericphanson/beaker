@@ -13,9 +13,9 @@ use crate::dice::{distinct, For};
 use crate::pace::{Way, Wish};
 use crate::reason::{Reason, Source};
 use crate::rig::Rig;
+use crate::scene::body::Flight;
 use crate::scene::habit::Role;
 use crate::scene::route::Route;
-use crate::scene::trip::Trip;
 use crate::scene::{Actor, Choice, Deed, Scene, Where};
 use crate::skin::Skin;
 
@@ -147,7 +147,7 @@ pub(in crate::scene) fn fill(
                 size: actor.body.size,
                 ..player.clone()
             });
-            let mut flying = actor.trips.iter().map(|trip| trip.flying);
+            let mut flying = actor.body.flight.iter().map(|flight| flight.bird);
             if takes_as_long && is_same(player.bird) && flying.all(is_same) {
                 continue;
             }
@@ -181,7 +181,7 @@ pub(in crate::scene) fn fill(
     reasons.extend(cast.left_out);
     let is_there = |bird: usize| {
         let is_it = |actor: &Actor| {
-            actor.bird == bird || actor.trips.iter().any(|trip| trip.flying == bird)
+            actor.bird == bird || actor.in_flight().is_some_and(|(flying, _)| flying == bird)
         };
         planner.actors.iter().any(is_it)
     };
@@ -241,12 +241,12 @@ impl Scene {
         let start = |scene: &Self, key: u32| {
             let Plan(Planner { keys, actors, .. }) = &scene.plan;
             let actor = actors.iter().find(|actor| keys[actor.bird] == key)?;
-            Some(actor.route.start())
+            Some(actor.script.route.start())
         };
         let both = self.plan.0.keys.iter();
         let both = both.filter_map(|key| Some((start(self, *key)?, start(other, *key)?)));
         let (same, others): (Vec<_>, Vec<_>) =
-            both.partition(|(one, other)| (*one - *other).length() < 1.0);
+            both.partition(|(one, other)| (*one - *other).length() < 1e-3);
         let is_here = (&self.stage, self.size, self.part) == (&other.stage, other.size, other.part);
         is_here && same.len() > others.len()
     }
@@ -274,7 +274,7 @@ impl Planner {
             // This is only another photo of a bird that is there.
             let why = Reason::new("In the air in its photo", Source::Photo, LEFT_OUT);
             let why = why.because("it flies in your photo");
-            left_out.extend(actor.trips.iter().map(|trip| (trip.flying, why.clone())));
+            left_out.extend(actor.in_flight().map(|(flying, _)| (flying, why)));
         }
         let all = std::mem::take(&mut self.actors).into_iter();
         for (mut actor, track) in all.zip(std::mem::take(&mut self.tracks)) {
@@ -282,15 +282,21 @@ impl Planner {
                 continue;
             };
             actor.bird = bird;
-            let trips = actor.trips.into_iter().filter_map(|trip| {
-                let flying = now(trip.flying)?;
-                Some(Trip { flying, ..trip })
+            let flight = actor.body.flight.take();
+            actor.body.flight = flight.and_then(|flight| {
+                let bird = now(flight.bird)?;
+                Some(Flight { bird, ..flight })
             });
-            actor.trips = trips.collect();
+            if actor.body.flight.is_none() {
+                actor.script.trips.clear();
+            }
             self.actors.push(actor);
             self.tracks.push(track);
         }
-        let away = self.actors.iter().filter(|actor| !actor.trips.is_empty());
+        let away = self
+            .actors
+            .iter()
+            .filter(|actor| !actor.script.trips.is_empty());
         let away = away.map(|actor| (actor.bird, actor.away()));
         self.away = away.collect();
         let left_out = left_out.into_iter();
@@ -303,7 +309,7 @@ impl Planner {
     fn journey(&self, player: &Player) -> Option<(usize, Vec<[f32; 2]>)> {
         let Some(journey) = self.choice.journeys.get(&player.bird) else {
             let Was { actor, .. } = player.was.filter(|was| was.asked.journey.is_none())?;
-            return Some((actor.trips.first()?.flying, actor.away()));
+            return Some((actor.in_flight()?.0, actor.away()));
         };
         let speed = self.choice.lively.possible().speed;
         let away = journey.away.iter().map(|[leaves, lands]| {
@@ -335,8 +341,9 @@ impl Planner {
         self.long = long;
         self.begin *= times;
         for actor in &mut self.actors {
-            actor.route.stretch(times, long);
-            for trip in &mut actor.trips {
+            actor.script.route.stretch(times, long);
+            actor.script.long = long;
+            for trip in &mut actor.script.trips {
                 trip.leaves *= times;
                 trip.lands *= times;
             }
@@ -355,7 +362,7 @@ impl Planner {
 impl Actor {
     /// When it leaves and when it is back.
     fn away(&self) -> Vec<[f32; 2]> {
-        let trips = self.trips.iter();
+        let trips = self.script.trips.iter();
         trips.map(|trip| [trip.leaves, trip.lands]).collect()
     }
 }
@@ -382,12 +389,12 @@ impl<'a> Player<'a> {
 
     /// Where it was.
     pub fn point_before(&self) -> Option<Point> {
-        self.place_before().map(|actor| actor.route.start())
+        self.place_before().map(|actor| actor.script.route.start())
     }
 
     /// To which side it looked there.
     pub fn faced_right(&self) -> Option<bool> {
-        match &self.place_before()?.route {
+        match &self.place_before()?.script.route {
             Route::Sit(sit) => Some(sit.goes_right),
             Route::Float(float) => Some(float.goes_right),
             _ => None,
@@ -413,12 +420,11 @@ impl<'a> Player<'a> {
     /// Its way through the air or in the pod, if it still does the same.
     pub fn flight_before(&self, way: Way) -> Option<Route> {
         let actor = self.place_before().filter(|actor| actor.way == way)?;
-        let mut route = actor.route.clone();
+        let mut route = actor.script.route.clone();
         match &mut route {
             Route::Pass(passes) => {
-                let body = self.body();
                 for pass in passes {
-                    pass.outside = (body.half.x + 0.3) * body.size * pass.near;
+                    pass.outside = (self.half().x + 0.3) * self.size * pass.near;
                 }
             }
             Route::Circle(_) | Route::Hover(_) | Route::Approach(_) | Route::Swim(_) => {}

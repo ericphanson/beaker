@@ -218,7 +218,7 @@ impl Scene {
                 layers.extend(plants.map(|(k, layer)| ([is_plant, k], layer)));
             }
             if let Some(next) = next {
-                let its = self.show(next, skins, time).into_iter().enumerate();
+                let its = self.layers_of(next, skins, time).into_iter().enumerate();
                 layers.extend(its.map(|(k, layer)| ([next.actor, k], layer)));
             }
         }
@@ -245,7 +245,7 @@ impl Scene {
     }
 
     /// A bird with its shadow, or with its reflection and the ripples around it.
-    fn show(&self, shown: &Shown, skins: &[Skin], time: f32) -> Vec<Layer> {
+    fn layers_of(&self, shown: &Shown, skins: &[Skin], time: f32) -> Vec<Layer> {
         let actor = &self.actors[shown.actor];
         let bent = skins[shown.bird].bent(&shown.pose);
         let points = Vec::from_iter(bent.iter().map(|p| shown.to_canvas(*p)));

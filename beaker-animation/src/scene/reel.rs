@@ -56,7 +56,7 @@ impl Reel {
     ) -> Self {
         let mut scene = Arc::unwrap_or_clone(scene);
         for actor in &mut scene.actors {
-            actor.idle.in_steps();
+            actor.body.manner.in_steps();
         }
         let delay = (100.0 / per_second).round().max(2.0) as u16;
         let (seconds, size) = (scene.seconds, scene.size);

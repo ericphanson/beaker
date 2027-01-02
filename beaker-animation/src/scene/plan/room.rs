@@ -72,7 +72,7 @@ impl Planner {
         let these = players.iter().filter(|player| is_beside(player, roles));
         let all = these.map(|player| wide(&player)).sum::<f32>();
         let room = MOST_COVERED * (self.room[1] - self.room[0]);
-        (room / all.max(1.0)).min(1.0)
+        (room / all.max(f32::MIN_POSITIVE)).min(1.0)
     }
 
     /// Makes all birds so much smaller that each of them has room, and returns how much. Those on the ground, on the water, in the air

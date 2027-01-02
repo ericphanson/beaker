@@ -29,7 +29,7 @@ use anyhow::{Context, Result};
 use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
-use beaker_animation::{Act, Clip, Moves, Pose, Rig, Skin, Takeoff};
+use beaker_animation::{Act, Ascent, Clip, Moment, Moves, Pose, Rig, Skin, Takeoff};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
 use beaker_collage::{About, Bird, Finish, Place};
@@ -429,7 +429,7 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     anyhow::ensure!(!rows.is_empty(), "there is no pair");
     for (row, (_, flying, takeoff, seat, _)) in rows.iter().enumerate() {
         let at = |time: f32, point: &dyn Fn(&[Point]) -> Point| {
-            let moment = takeoff.at(time, seat, &Pose::default());
+            let moment = on_its_way(takeoff, time, false, seat, &Pose::default());
             let bent = flying.skin.bent(&moment.pose);
             moment.place.frame().to_canvas(point(&bent))
         };
@@ -473,9 +473,9 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
             let time = if apart { time } else { time - 1.1 * k as f32 };
             let idle = act.pose(time);
             let moment = if time < (leaves + lands) / 2.0 {
-                takeoff.at(time - leaves, seat, &idle)
+                on_its_way(takeoff, time - leaves, false, seat, &idle)
             } else {
-                takeoff.landing(time - lands, seat, &idle)
+                on_its_way(takeoff, time - lands, true, seat, &idle)
             };
             let puppet = if moment.is_flying { flying } else { sitting };
             puppet.place = moment.place;
@@ -484,6 +484,23 @@ fn takeoff(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         frames.push(canvas);
     }
     save(out, &frames, rate)
+}
+
+/// A bird that leaves this place, or that lands there.
+fn on_its_way(takeoff: &Takeoff, time: f32, is_landing: bool, seat: &Place, idle: &Pose) -> Moment {
+    let ascent = Ascent::default();
+    let way = ascent.at(if is_landing { -time } else { time });
+    // It comes back from behind.
+    let goes_right = takeoff.goes_right != is_landing;
+    let forward = if goes_right { way.x } else { -way.x };
+    let seat = Place {
+        at: seat.at + Point::new(forward, -way.y) * seat.size,
+        ..*seat
+    };
+    match is_landing {
+        true => takeoff.landing(time, ascent.climb, &seat, idle),
+        false => takeoff.at(time, ascent.climb, &seat, idle),
+    }
 }
 
 /// Red follows the head, green the tail, and blue is held by the feet.

@@ -1,10 +1,12 @@
 //! Birds that move through a scene: some circle in the sky or fly by, others swim in a pod, walk around or sit on a wire.
 //!
 //! [`Scene::new`] gives each bird a [`Role`] that suits what it does in its photo, chooses a [`Stage`], and plans a route for
-//! each bird. [`Scene::at`] says where all birds are at a moment, and a [`Painter`] draws them.
+//! each bird. [`Scene::states`] says what all birds do at a moment, [`Scene::show`] what they look like then, and a [`Painter`]
+//! draws them.
 //! `docs/development/scenes.md` explains the choices.
 
 pub mod air;
+mod body;
 mod brief;
 pub mod explain;
 pub mod frame;
@@ -15,11 +17,11 @@ mod painter;
 mod plan;
 mod reel;
 mod route;
+mod script;
 mod stage;
 mod still;
 mod surfaces;
 mod text;
-mod trip;
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -39,14 +41,14 @@ pub use stage::{Needs, Stage};
 pub use still::canvas;
 pub use surfaces::CELLS;
 
-use crate::idle::Idle;
 use crate::pace::{Lively, Side, Way, Wish};
 use crate::reason::Reason;
 use crate::skin::{Pose, Skin};
+use crate::state::{Camera, On, State};
 use crate::sway::{Held, Moved, Swaying};
 use crate::wind::Wind;
-use route::{Body, Flap, Route, Spot};
-use trip::Trip;
+use body::Body;
+use script::Script;
 
 /// A bird of a scene with everything that its frames need.
 #[derive(Debug, Clone)]
@@ -66,25 +68,16 @@ pub struct Actor {
     pub flaw: Option<String>,
     /// Why it does that, and why it is where it is, the most important reason first. The first one is that of the role.
     pub reasons: Vec<Reason>,
+    /// What it does when, and what it looks like then.
+    script: Script,
     body: Body,
-    /// The point that is on the ground, the water line or the wire, in units.
-    base: Point,
-    route: Route,
-    flap: Option<Flap>,
-    idle: Idle,
-    /// When it flies away and comes back, and how.
-    trips: Vec<Trip>,
     /// What it should do, but can't with this photo or in this place.
     pub cannot: Vec<Does>,
     /// Its feet can't be seen in the photo, so it stands behind something.
     is_hidden: bool,
-    /// It stands on the ground, where it has a shadow.
-    is_on_ground: bool,
     /// What it sits on: the position in [`Scene::perches`].
     pub perch: Option<usize>,
-    /// It sits on a plant, which is in front of everything else.
-    is_in_front: bool,
-    /// The position of that plant in [`Scene::plants`], and the point of it at which the bird holds on.
+    /// If that is a twig of a plant, the position of the plant in [`Scene::plants`], and the point of it at which the bird holds on.
     holds_on: Option<(usize, Held)>,
 }
 
@@ -136,6 +129,13 @@ impl Shown {
             is_mirrored,
             ..Place::new(self.bird, self.at, self.size)
         }
+    }
+
+    /// Whether it is so far outside of a canvas of this size that nobody can see it.
+    fn is_outside(&self, canvas: Point) -> bool {
+        let far = 2.5 * self.size;
+        let is_near = |at: f32, side: f32| (-far..side + far).contains(&at);
+        !is_near(self.at.x, canvas.x) || !is_near(self.at.y, canvas.y)
     }
 
     /// The box around the bird as it is in the photo.
@@ -311,9 +311,11 @@ impl Scene {
     pub fn largest(&self, bird: usize) -> Option<f32> {
         let sizes = self.actors.iter().filter_map(|actor| {
             // A bough can be much nearer than the ground.
-            let size = actor.body.size * actor.route.near().max(1.0);
-            let trip = actor.trips.iter().find(|trip| trip.flying == bird);
-            let flying = trip.map(|trip| size * trip.ways[0].size);
+            let near = actor.script.route.near().max(1.0);
+            let size = self.usual(actor) * near;
+            let flight = actor.body.flight.as_ref();
+            let flight = flight.filter(|flight| flight.bird == bird);
+            let flying = flight.map(|flight| size * flight.takeoff.size);
             flying.or((actor.bird == bird).then_some(size))
         });
         Some(1.25 * sizes.reduce(f32::max)?)
@@ -337,34 +339,73 @@ impl Scene {
         self.seconds * self.speed
     }
 
+    /// What turns the places of the birds into points of the canvas.
+    pub fn camera(&self) -> Camera {
+        Camera::new(self.size[1] as f32)
+    }
+
+    /// How many pixels a unit of this bird has if it is neither near nor far.
+    fn usual(&self, actor: &Actor) -> f32 {
+        self.camera().scale * actor.body.size
+    }
+
+    /// The lower right corner of the canvas.
+    fn canvas(&self) -> Point {
+        let [width, height] = self.size.map(|side| side as f32);
+        Point::new(width, height)
+    }
+
     /// [The wind](Wind::at) at a moment and a place on the canvas, `x` pixels from its left edge.
     pub fn wind(&self, time: f32, x: f32) -> f32 {
         let time = self.begin + time * self.speed;
         self.wind.at(time, x / self.size[0] as f32)
     }
 
+    /// What each bird does at a moment, in the order of the actors. `None` if it is outside of the canvas.
+    pub fn states(&self, time: f32) -> Vec<Option<State>> {
+        let time = self.begin + time * self.speed;
+        let states = self.actors.iter().map(|actor| actor.script.state(time));
+        states.collect()
+    }
+
     /// All birds that can be seen at a moment, from back to front.
     pub fn at(&self, time: f32, skins: &[Skin]) -> Vec<Shown> {
-        let shown = self.actors.iter().enumerate();
-        let shown = shown.filter_map(|(k, actor)| {
+        self.show(&self.states(time), time, skins)
+    }
+
+    /// How birds look in these states, one for each actor, from back to front. The wind at the moment `time` moves them, too.
+    pub fn show(&self, states: &[Option<State>], time: f32, skins: &[Skin]) -> Vec<Shown> {
+        let (camera, canvas) = (self.camera(), self.canvas());
+        let birds = self.actors.iter().zip(states).enumerate();
+        let birds = birds.filter_map(|(k, (actor, state))| {
+            let state = state.as_ref()?;
             let skin = &skins[actor.bird];
-            let mut shown = actor.at(self.begin + time * self.speed, self.long(), skin)?;
+            let mut shown = actor.body.show(actor.bird, state, &camera, skin);
+            if shown.is_outside(canvas) {
+                return None;
+            }
             // Wires go past in front of the grass, and birds with hidden feet are behind it.
-            match self.cover {
-                _ if actor.is_in_front => {}
-                Some(line) if actor.role == Role::Perch => shown.depth = 2.0 + line,
-                Some(line) if actor.is_hidden => shown.depth = shown.depth.min(1.0 + line),
+            match (self.cover, state.on) {
+                (_, On::Perch(Some(perch))) if self.plant_of(perch).is_some() => {
+                    shown.depth = IN_FRONT;
+                }
+                (Some(line), On::Perch(_)) => shown.depth = 2.0 + line,
+                (Some(line), _) if actor.is_hidden => shown.depth = shown.depth.min(1.0 + line),
                 _ => {}
             }
             let rig = &skins[shown.bird].rig;
-            if matches!(actor.role, Role::Walk | Role::Perch | Role::Wade) && !rig.is_cut {
+            if !matches!(state.on, On::Air | On::Water) && !rig.is_cut {
                 // A bird that turns around is narrow for a moment. The wind hardly moves it then, so that it doesn't jump.
                 let right = shown.right.x / shown.size;
                 let forward = self.wind.side() * if rig.faces_right { right } else { -right };
-                let wind = self.wind(actor.idle.step(time), shown.base.x);
-                actor.idle.lean_with(wind, forward, &mut shown.pose);
+                let manner = &actor.body.manner;
+                let wind = self.wind(manner.step(time), shown.base.x);
+                manner.lean_with(wind, forward, &mut shown.pose);
             }
-            let perch = actor.perch.map(|perch| &self.perches[perch]);
+            let perch = match state.on {
+                On::Perch(Some(perch)) => Some(&self.perches[perch]),
+                _ => None,
+            };
             if let Some(
                 perch @ Perch {
                     stands: Some(y), ..
@@ -378,16 +419,24 @@ impl Scene {
             }
             Some(Shown { actor: k, ..shown })
         });
-        let mut shown = Vec::from_iter(shown);
-        shown.sort_by(|a, b| a.depth.total_cmp(&b.depth));
-        shown
+        let mut birds = Vec::from_iter(birds);
+        birds.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+        birds
+    }
+
+    /// The plant in front whose twig this perch is.
+    fn plant_of(&self, perch: usize) -> Option<usize> {
+        let mut plants = self.plants.iter();
+        plants.position(|plant| plant.twigs.contains(&perch))
     }
 
     /// The place of a bird at a moment, as in [`Choice::places`]. For one that flies, this is the middle of its way. Without the
     /// `height`, a bird that somebody moves gets larger and smaller with the distance.
     pub fn place(&self, shown: &Shown) -> Where {
         let actor = &self.actors[shown.actor];
-        let at = actor.route.middle().unwrap_or(shown.base);
+        let camera = self.camera();
+        let middle = actor.script.route.middle();
+        let at = middle.map_or(shown.base, |at| camera.to_canvas(at));
         let (part, [width, height]) = (self.part, self.size.map(|side| side as f32));
         let at = [
             part.left + at.x / width * part.size().x,
@@ -398,7 +447,7 @@ impl Scene {
         let side = if goes_right { Side::Right } else { Side::Left };
         // In the air, it gets larger and smaller on its way.
         let size = match actor.role {
-            Role::Fly => actor.body.size,
+            Role::Fly => self.usual(actor),
             _ => shown.size,
         };
         Where {
@@ -409,20 +458,12 @@ impl Scene {
         }
     }
 
-    /// Where a bird sits at a moment, because it can hop along its perch, or where it sat before it flew away.
-    fn seat(&self, actor: &Actor, time: f32) -> Option<Point> {
-        let Route::Sit(sit) = &actor.route else {
-            return None;
-        };
-        let time = (self.begin + time * self.speed).rem_euclid(self.long());
-        Some(sit.at + actor.idle.aside(time) * (actor.body.size * sit.near))
-    }
-
     /// All birds that can be seen, as in [`Scene::at`], if the wind also moves what they sit on.
     fn seen(&self, time: f32, skins: &[Skin], air: Option<&Air>) -> Vec<Shown> {
-        let mut shown = self.at(time, skins);
+        let states = self.states(time);
+        let mut shown = self.show(&states, time, skins);
         if let Some(air) = air {
-            air.carry(self, time, &mut shown);
+            air.carry(self, time, &states, &mut shown);
         }
         let plants = Vec::from_iter((0..self.plants.len()).map(|plant| self.bent(plant, time)));
         for bird in &mut shown {
@@ -443,8 +484,8 @@ impl Scene {
 impl Actor {
     /// The position in the list of birds of the one that is in the air while this bird is away, and why it is that one.
     pub fn in_flight(&self) -> Option<(usize, &[Reason])> {
-        let trip = self.trips.first()?;
-        Some((trip.flying, &trip.reasons))
+        let flight = self.body.flight.as_ref()?;
+        Some((flight.bird, &flight.reasons))
     }
 
     /// From where the photo shows the bird.
@@ -454,62 +495,13 @@ impl Actor {
 
     /// The point of the bird that touches the ground, the water or the wire, in units.
     pub fn base(&self) -> Point {
-        self.base
+        self.body.base
     }
 
-    fn at(&self, time: f32, seconds: f32, skin: &Skin) -> Option<Shown> {
-        let time = time.rem_euclid(seconds);
-        let mut spot = self.route.spot(time, seconds, skin, &self.body)?;
-        spot.at += self.idle.aside(time) * (self.body.size * spot.near);
-        let mut pose = self.idle.pose(time);
-        (pose.swing, pose.lift) = (spot.pose.swing, spot.pose.lift);
-        let mut above = 0.0;
-        if self.role == Role::Fly {
-            // In the air, a head that moves with each breath looks like shaking.
-            (pose.breath, pose.lean, pose.crouch) = (0.0, 0.0, 0.0);
-        }
-        if let Some(flap) = &self.flap {
-            above = flap.beat(time, &mut pose);
-        }
-        let shown = self.shown(&spot, pose, above);
-        let mut trips = self.trips.iter();
-        match trips.find_map(|trip| Some((trip, trip.moment(time, seconds)?))) {
-            Some((trip, moment)) => trip.at(moment, shown),
-            None => Some(shown),
-        }
-    }
-
-    fn shown(&self, spot: &Spot, pose: Pose, above: f32) -> Shown {
-        let size = self.body.size * spot.near;
-        let goes_right = !matches!(self.body.view, View::Side { goes_right: false });
-        let width = if goes_right { spot.width } else { -spot.width };
-        let across = Point::toward(spot.turn) * size;
-        let (right, down) = (across * width, Point::new(-across.y, across.x));
-        let base = spot.at - Point::new(0.0, above * size);
-        let at = base - right * self.base.x - down * self.base.y;
-        let is_in_water = matches!(self.role, Role::Swim | Role::Wade);
-        let depth = match self.role {
-            Role::Fly => 0.1 * spot.near,
-            Role::Perch if self.is_in_front => IN_FRONT,
-            Role::Perch => 0.2,
-            // Farther down in the picture is nearer.
-            _ => 1.0 + spot.at.y + spot.air * size,
-        };
-        Shown {
-            actor: 0,
-            bird: self.bird,
-            at,
-            right,
-            down,
-            base,
-            pose,
-            size,
-            depth,
-            water: is_in_water.then_some(spot.at.y + spot.air * size),
-            ground: (self.is_on_ground)
-                .then_some((spot.at + Point::new(0.0, spot.air * size), spot.air)),
-            speed: spot.speed,
-        }
+    /// How it looks at a moment of the loop.
+    fn at(&self, time: f32, camera: &Camera, skin: &Skin) -> Option<Shown> {
+        let state = self.script.state(time)?;
+        Some(self.body.show(self.bird, &state, camera, skin))
     }
 }
 

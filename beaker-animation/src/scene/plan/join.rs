@@ -78,7 +78,7 @@ impl Planner {
             let perch = actor.perch.filter(|perch| *perch < self.perches.len())?;
             let place = Place {
                 perch,
-                along: self.perches[perch].nearest(actor.route.start()),
+                along: self.perches[perch].nearest(actor.script.route.start()),
                 goes_right: player.faces_right(player.looks_right()),
             };
             Some(vec![place])

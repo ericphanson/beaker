@@ -21,9 +21,11 @@ Three rules decided most of what follows:
 | `plan/perch.rs` | Birds that sit, and on what: a place in the picture or a wire. Each is a `Perch` (`beaker-collage/src/perch.rs`), a line for the feet |
 | `plan/join.rs` | Birds that come after the scene was planned, and find a place between the others |
 | `../dice.rs` | The random numbers of each bird |
-| `route.rs` | The routes: where a bird is at a moment, how large, and how it is turned |
-| `../idle.rs`, `../pace.rs` | What a bird does in its place, such as looking around or pecking, and when. Collages use them, too |
-| `trip.rs` | A bird that flies away and comes back, with two photos |
+| `script.rs` | `Script`: everything that a bird does during the loop, and `Script::state` for what that is at a moment. It includes the trips of birds that fly away and come back |
+| `route.rs` | The routes of the script: where a bird is at a moment, how far away, and how it gets there |
+| `../state.rs` | `State`: what a bird does at a moment, in plain numbers, and the `Camera` |
+| `body.rs` | `Body::show`: what a bird looks like in a state |
+| `../idle.rs`, `../pace.rs`, `../manner.rs` | What a bird does in its place, such as looking around or pecking, when, and how that looks. Collages use them, too |
 | `paint.rs` | `Scene::layers` returns everything that is in front of the stage as textured meshes, from back to front. `Stickers` paints them without a GPU, for files |
 | `explain.rs`, `text.rs` | The tags beside the birds, the marks on the stage, and their letters |
 | `frame.rs` | `Scene::frame` returns everything that a program has to draw at a moment, and `write` and `read` turn it into bytes and back, for a program that computes frames in one place and draws them in another |
@@ -33,6 +35,14 @@ Three rules decided most of what follows:
 | `../live/` | A scene or a moving collage as a [script for a website](../guide/website.md), which draws it on a canvas |
 
 `Scene::new` needs the cutouts (`Bird`), their meshes (`paint::skin`) and a `Choice` with the size, the length, the seed, the plot and optionally a stage. Everything that beaker knows about a bird comes from `Bird::about`: the pose, the habitat, the joints, the name and the traits of its species. Each of them can be missing, and each use has a default that moves less.
+
+**What a bird does and how it looks** are separate. Its script only says what it does at a moment, as a `State` of plain numbers: its place, its distance, the side to which it looks, how many steps or wing beats it has done, and which small movements it has begun and when. Its body turns this into a pose, a turn and a place on the canvas (`Shown`), and doesn't know who has made the state. So a simulation such as the [world](world.md) can move the same birds: `Scene::states` returns the states of the script, and `Scene::show` shows any others. A state can be written as JSON.
+
+Three rules keep the two apart:
+
+- **Places are in lengths and not in pixels.** One length is the height of what the scene shows. Only the `Camera` of a scene knows how many pixels that is. Scenes are also planned in lengths, so a canvas with twice as many pixels shows the same birds in the same places. There are two exceptions. Birds from blurred or small photos are drawn smaller on a large canvas, because these photos don't have enough pixels for it. And birds that fly toward the viewer sway by 12 pixels on any canvas.
+- **Whoever moves a bird counts its steps.** The place moves evenly by the length of a step with each of them, and the body moves a little ahead of its place or behind it, so that the foot on the ground stays where it is.
+- **The wind isn't part of a state.** It belongs to the place and the moment, and bends the birds after their bodies have been shown.
 
 **Birds that somebody puts somewhere** (`Choice::places`, `plan/place.rs`) can be anywhere in the picture, because what suits a scene is only beaker's taste. Nothing that beaker would object to counts for them, such as a missing ground, a part that is cut off, or too many birds. They get their places first, and the others find theirs around them. Where there is no ground, a bird stands there as in its photo, without a shadow. It is as large as in the middle of the ground then, because the distance below the horizon would make it a speck. A bird that flies circles around its place. `Where::mistake` says what is impossible, and `Where::remark` what may surprise somebody.
 

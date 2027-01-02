@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dice::{distinct, For, Own, PICTURE};
 use crate::idle::{deal, Can, Idle, Member, SLOWLY};
+use crate::manner::Manner;
 use crate::pace::{Lively, Moments, Wish, GAP_IN_COLLAGE};
 use crate::reason::{Reason, Source};
 use crate::rig::{beats, Joint, Rig, WINGS_STILL};
@@ -128,6 +129,7 @@ pub struct Act {
     pub seconds: f32,
     speed: f32,
     idle: Idle,
+    manner: Manner,
     is_cut: bool,
     /// Why it does this.
     pub reasons: Vec<Reason>,
@@ -174,7 +176,7 @@ impl Act {
         let Lively { often, much, speed } = lively.possible();
         let long = seconds * speed;
         let picture = Own::new(seed, PICTURE);
-        let member = |(&(rig, at, wish, room), &own): (&(&Rig, Point, Wish, f32), &Own)| {
+        let one = |(&(rig, at, wish, room), &own): (&(&Rig, Point, Wish, f32), &Own)| {
             let mut moves = moves.times(much * wish.much);
             moves.wings *= room;
             if rig.is_flying {
@@ -183,7 +185,8 @@ impl Act {
             }
             let turns = rig.head.is_some();
             let looks_at_us = rig.head.is_some_and(|head| head.looks_at_us);
-            Member {
+            let (idle, manner) = Idle::new(long, moves, &mut own.dice(For::Body));
+            let member = Member {
                 own,
                 dice: own.dice(For::Does),
                 can: Can {
@@ -200,36 +203,41 @@ impl Act {
                 at,
                 wish,
                 busy: Vec::new(),
-                idle: Idle::new(long, moves, &mut own.dice(For::Body)),
+                idle,
                 stands: Vec::new(),
                 notices: Vec::new(),
                 slope: 0.0,
                 room: [0.0; 2],
-            }
+            };
+            (member, manner)
         };
-        let mut members = Vec::from_iter(birds.iter().zip(owns).map(member));
+        let all = birds.iter().zip(owns).map(one);
+        let (mut members, manners): (Vec<_>, Vec<_>) = all.unzip();
         let wishes = Vec::from_iter(birds.iter().map(|(_, _, wish, _)| *wish));
         let mut dice = picture.dice(For::Moments);
         let moments = Moments::new(long, often / GAP_IN_COLLAGE, &wishes, Vec::new(), &mut dice);
         deal(&mut members, moments, picture);
-        let act = |((rig, .., room), member): (&(&Rig, Point, Wish, f32), Member)| Self {
+        let bodies = birds.iter().zip(members.into_iter().zip(manners));
+        let acts = bodies.map(|((rig, .., room), (member, manner))| Self {
             seconds,
             speed,
             is_cut: rig.is_cut,
             reasons: reasons(rig, moves, &member.can, *room),
             idle: member.idle,
-        };
-        birds.iter().zip(members).map(act).collect()
+            manner,
+        });
+        acts.collect()
     }
 
     /// For a GIF: small movements that never stop go in steps, so that the file stays small.
     pub(crate) fn in_steps(mut self) -> Self {
-        self.idle.in_steps();
+        self.manner.in_steps();
         self
     }
 
     pub fn pose(&self, time: f32) -> Pose {
-        let mut pose = self.idle.pose(time.rem_euclid(self.seconds) * self.speed);
+        let (time, idle) = (time.rem_euclid(self.seconds) * self.speed, &self.idle);
+        let mut pose = self.manner.pose(time, idle.head(time), &idle.begun(time));
         if self.is_cut {
             (pose.lean, pose.crouch, pose.hop) = (0.0, 0.0, 0.0);
         }

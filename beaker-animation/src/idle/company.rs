@@ -8,6 +8,7 @@ use super::{Doing, Member, Spell, TURN};
 use crate::dice::{race, For, Own};
 use crate::pace::{ahead, share};
 use crate::skin::smooth;
+use crate::state::Gesture;
 
 /// In a shorter loop, there is no time for this, in seconds.
 pub(super) const SHORTEST: f32 = 10.0;
@@ -72,7 +73,7 @@ pub(crate) enum Notices {
 /// Lets one bird hop closer to its neighbor or away from it, and back.
 pub(super) fn sidle(members: &mut [Member], picture: Own) {
     let mut all = Vec::new();
-    let hops = |one: &Member| one.can.sidle && one.wish.often > 0.0 && one.idle.moves.hop > 0.0;
+    let hops = |one: &Member| one.can.sidle && one.wish.often > 0.0;
     for (k, one) in members.iter().enumerate().filter(|(_, one)| hops(one)) {
         let Some(stand) = one.stand(0.0) else {
             continue;
@@ -147,7 +148,7 @@ pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]]) {
             .does
             .iter()
             .filter_map(|(spell, doing)| match doing {
-                Doing::Look { nod, turn, .. } if nod.abs() > CLEAR => {
+                Doing::Does(Gesture::Look { nod, turn, .. }) if nod.abs() > CLEAR => {
                     Some((spell.from, *nod, *turn))
                 }
                 _ => None,
@@ -210,7 +211,10 @@ pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]]) {
         };
         let nod = nod.signum() * nod.abs().max(dice.between(SHOWS[0], SHOWS[1]));
         for (spell, doing) in &mut members[who].idle.does {
-            if let (true, Doing::Look { nod: old, .. }) = (spell.from == from, doing) {
+            let Doing::Does(Gesture::Look { nod: old, .. }) = doing else {
+                continue;
+            };
+            if spell.from == from {
                 *old = nod;
             }
         }
@@ -224,11 +228,11 @@ pub(super) fn notice(members: &mut [Member], quiet: &[[f32; 2]]) {
             // What the other one sees is behind it.
             (nod * dice.between(0.7, 1.1), dice.between(10.0, 14.0))
         };
-        let doing = Doing::Look {
+        let doing = Doing::Does(Gesture::Look {
             nod,
             turn,
             reach: 0.0,
-        };
+        });
         one.goes_on(look, doing);
         one.notices.push(Notices::Look);
         kept.extend([(who, from), (other, at)]);
@@ -268,7 +272,7 @@ mod tests {
                     ..Wish::default()
                 },
                 busy: Vec::new(),
-                idle: Idle::new(SECONDS, Moves::all(1.0), &mut own.dice(For::Body)),
+                idle: Idle::new(SECONDS, Moves::all(1.0), &mut own.dice(For::Body)).0,
                 stands: if see { vec![Some(stand)] } else { Vec::new() },
                 notices: Vec::new(),
                 slope: 0.5,
@@ -299,7 +303,7 @@ mod tests {
                     looks += 1;
                     let begins = |k: usize| {
                         let does = after[k].idle.does.iter();
-                        does.filter(|(_, doing)| matches!(doing, Doing::Look { .. }))
+                        does.filter(|(_, doing)| matches!(doing, Doing::Does(Gesture::Look { .. })))
                             .map(|(spell, _)| spell.from)
                     };
                     let follows = begins(one).any(|time| {

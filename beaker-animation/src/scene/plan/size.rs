@@ -14,7 +14,7 @@ use crate::scene::habit::Role;
 /// What the sizes of all birds depend on. Those that come later are measured in the same way.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Measure {
-    /// The size of a bird whose species is as large as the `middle` one, in pixels per unit, and the root of the true size of that
+    /// The size of a bird whose species is as large as the `middle` one, in lengths per unit, and the root of the true size of that
     /// species. The true sizes of a swan and a wren are too different for one picture, but not their roots.
     usual: f32,
     middle: Option<f32>,
@@ -121,11 +121,11 @@ impl Planner {
         // A blurred bird is smaller, but not by much, because the blur of dark and white birds is hard to measure.
         let crisp = match player.photo.about.detail {
             Some(detail) if detail <= BLURRED => {
-                (1.4 * player.photo.crisp() / near).max(0.75 * size)
+                (1.4 * player.photo.crisp() * self.pixel / near).max(0.75 * size)
             }
             _ => f32::MAX,
         };
-        let coarse = 1.6 * player.photo.unit / near;
+        let coarse = 1.6 * player.photo.unit * self.pixel / near;
         player.size = size.min(crisp).min(coarse);
         player.why_size = (player.size < size).then(|| {
             let why = |known| Reason::new(known, Source::Photo, "Made smaller");
@@ -198,7 +198,7 @@ impl Planner {
         let all = (players.iter_mut().filter(flying))
             .map(|player| area(player))
             .sum::<f32>();
-        let less = (FULL_SKY * self.canvas.x * self.air / all.max(1.0))
+        let less = (FULL_SKY * self.canvas.x * self.air / all.max(f32::MIN_POSITIVE))
             .sqrt()
             .min(1.0);
         for player in players.iter_mut().filter(flying) {

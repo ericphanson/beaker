@@ -167,7 +167,7 @@ impl Planner {
         Some(Larger { fly, most, nearest })
     }
 
-    /// The full size of a bird in such a place, in pixels for one of its units.
+    /// The full size of a bird in such a place, in lengths for one of its units.
     pub fn real_size(&self, player: &Player, larger: &Larger, side: f32) -> f32 {
         let times = match player.role {
             // It can be the first one there.

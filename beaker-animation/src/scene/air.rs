@@ -6,10 +6,11 @@ use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::{RgbImage, Rgba, RgbaImage};
 
 use super::paint::{Layer, Look};
-use super::{Actor, Scene, Shown};
+use super::{Scene, Shown};
 use crate::draw::FINER;
 use crate::gif;
 use crate::skin::smooth;
+use crate::state::{On, State};
 
 const TAU: f32 = std::f32::consts::TAU;
 
@@ -270,22 +271,30 @@ impl Air {
     }
 
     /// Birds on a twig go to and fro with it.
-    pub(super) fn carry(&self, scene: &Scene, time: f32, shown: &mut [Shown]) {
+    pub(super) fn carry(
+        &self,
+        scene: &Scene,
+        time: f32,
+        states: &[Option<State>],
+        shown: &mut [Shown],
+    ) {
         // A plant in front isn't a part of the picture.
-        let sits = |actor: &Actor| {
-            let perch = actor.perch.map(|perch| &scene.perches[perch]);
-            perch.is_some_and(|perch| !perch.is_drawn) && !actor.is_in_front
+        let sits = |state: &State| match state.on {
+            On::Perch(Some(perch)) => {
+                !scene.perches[perch].is_drawn && scene.plant_of(perch).is_none()
+            }
+            _ => false,
         };
-        if !scene.actors.iter().any(sits) {
+        if !states.iter().flatten().any(sits) {
             return;
         }
         let points = self.moved(scene, self.step(time));
         for bird in shown {
-            let actor = &scene.actors[bird.actor];
-            let Some(seat) = scene.seat(actor, time).filter(|_| sits(actor)) else {
+            let Some(state) = states[bird.actor].as_ref().filter(|state| sits(state)) else {
                 continue;
             };
-            let off = self.moved_at(seat, &points);
+            // Also where it sat before it flew away.
+            let off = self.moved_at(scene.camera().to_canvas(state.home()), &points);
             bird.at += off;
             bird.base += off;
         }

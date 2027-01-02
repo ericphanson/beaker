@@ -5,7 +5,7 @@ use beaker_collage::geometry::Dice;
 
 use crate::pace::ahead;
 use crate::rig::{Rig, FASTEST, SLOWEST};
-use crate::skin::{smooth, Pose};
+use crate::skin::smooth;
 
 /// How many times slow and fast wings beat in a row, and how many seconds they are still then.
 const ROW: [f32; 2] = [3.0, 5.0];
@@ -42,15 +42,8 @@ impl Rhythm {
         self.row + self.glide * self.beats
     }
 
-    /// Beats the wings in this pose. `count` is the time since a row began, in beats, also during the glides, and can grow
-    /// faster or slower.
-    pub fn flap(&self, count: f32, strength: f32, pose: &mut Pose) {
-        let (turns, share) = self.at(count);
-        pose.flap(turns, strength);
-        pose.wings = pose.wings.map(|wave| wave * share);
-    }
-
-    /// Where in a row it is, and how much of a beat the wings make: nothing in a glide.
+    /// Where in a row it is, and how much of a beat the wings make: nothing in a glide. `count` is the time since a row began, in
+    /// beats, also during the glides, and can grow faster or slower.
     pub(crate) fn at(&self, count: f32) -> (f32, f32) {
         if self.glide <= 0.0 {
             return (count, 1.0);
@@ -106,8 +99,8 @@ impl Rows {
         }
     }
 
-    /// Beats the wings in this pose, and returns how much of the time from one row to the next has passed, from 0 to 1.
-    pub fn flap(&self, time: f32, pose: &mut Pose) -> f32 {
+    /// As [`Rhythm::at`], and how much of the time from one row to the next has passed, from 0 to 1.
+    pub fn at(&self, time: f32) -> (f32, f32, f32) {
         let since = |row: &[f32; 2]| ahead(row[0], time, self.long);
         let now = (0..self.rows.len())
             .min_by(|a, b| since(&self.rows[*a]).total_cmp(&since(&self.rows[*b])));
@@ -130,7 +123,7 @@ impl Rows {
         } else {
             rhythm.glide
         };
-        Rhythm { glide, ..rhythm }.flap(since * self.beats, 1.0, pose);
-        since / whole
+        let (beats, power) = Rhythm { glide, ..rhythm }.at(since * self.beats);
+        (beats, power, since / whole)
     }
 }

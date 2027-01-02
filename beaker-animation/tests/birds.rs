@@ -6,8 +6,8 @@ use beaker_animation::clip::Made;
 use beaker_animation::draw::Puppet;
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::{
-    Act, Bone, Clip, Fix, Joint, Limb, Lively, Moves, Part as Member, Pose, Rig, Skin, Source,
-    Takeoff, Wish, SECONDS,
+    Act, Ascent, Bone, Clip, Fix, Joint, Limb, Lively, Moment, Moves, Part as Member, Pose, Rig,
+    Skin, Source, Takeoff, Wish, SECONDS,
 };
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgba, RgbaImage};
@@ -833,6 +833,26 @@ fn leftward() -> Bird {
     Bird::new(pixels, about).unwrap()
 }
 
+/// A bird that leaves this place, or that lands there. It looks to the right in its photo.
+fn on_its_way(takeoff: &Takeoff, time: f32, is_landing: bool, seat: &Place, idle: &Pose) -> Moment {
+    let ascent = Ascent::default();
+    let way = ascent.at(if is_landing { -time } else { time });
+    // It comes back from behind.
+    let forward = if seat.is_mirrored != is_landing {
+        -1.0
+    } else {
+        1.0
+    };
+    let seat = Place {
+        at: seat.at + Point::new(forward * way.x, -way.y) * seat.size,
+        ..*seat
+    };
+    match is_landing {
+        true => takeoff.landing(time, ascent.climb, &seat, idle),
+        false => takeoff.at(time, ascent.climb, &seat, idle),
+    }
+}
+
 #[test]
 fn both_photos_fit_when_a_bird_leaves_the_ground() {
     let (sitting, flying) = (skin(&wader().0), skin(&leftward()));
@@ -849,26 +869,25 @@ fn both_photos_fit_when_a_bird_leaves_the_ground() {
         nod: 5.0,
         ..Pose::default()
     };
+    let begins = takeoff.begins();
     for is_mirrored in [false, true] {
         let seat = Place {
             is_mirrored,
             ..Place::new(3, Point::new(400.0, 500.0), 80.0)
         };
         let right = if is_mirrored { -1.0 } else { 1.0 };
-        let early = takeoff.at(-takeoff.begins(), &seat, &idle);
+        let moment = |time, is_landing| on_its_way(&takeoff, time, is_landing, &seat, &idle);
+        let early = moment(-begins, false);
         assert!(!early.is_flying && early.pose == idle && early.place == seat);
         // The feet stay on the ground until the legs have pushed.
         for time in [-0.3, -0.2, -0.1] {
-            let moment = takeoff.at(time, &seat, &idle);
+            let moment = moment(time, false);
             assert!(!moment.is_flying && moment.place.at == seat.at);
             assert!(moved(&sitting, sitting.rig.legs[0].foot, &moment.pose).length() < 0.03);
         }
         // Then the bird goes up and forward without a jump, and gets faster.
         let neck = |time: f32, is_landing: bool| {
-            let moment = match is_landing {
-                true => takeoff.landing(time, &seat, &idle),
-                false => takeoff.at(time, &seat, &idle),
-            };
+            let moment = moment(time, is_landing);
             assert_eq!(moment.is_flying, (time > 0.0) != is_landing);
             let rig = if moment.is_flying {
                 &flying.rig
@@ -878,21 +897,20 @@ fn both_photos_fit_when_a_bird_leaves_the_ground() {
             let (neck, tail) = (rig.head.unwrap().neck, rig.tail.unwrap().from);
             let back = [neck, tail].map(|p| moment.place.frame().to_canvas(p));
             assert!((back[0].x - back[1].x) * right > 0.0, "it flies forward");
-            (back[0] * 0.7 + back[1] * 0.3, moment)
+            back[0] * 0.7 + back[1] * 0.3
         };
-        let ((before, _), (after, first)) = (neck(-0.001, false), neck(0.001, false));
+        let (before, after) = (neck(-0.001, false), neck(0.001, false));
         assert!((after - before).length() < 2.0, "{before:?} {after:?}");
-        let (one, _) = neck(0.5, false);
-        let (two, _) = neck(0.51, false);
+        let (one, two) = (neck(0.5, false), neck(0.51, false));
         assert!(one.y < after.y && (one.x - after.x) * right > 80.0);
-        assert!((two.x - one.x) * right > 0.011 * first.velocity.x.abs());
+        assert!((two.x - one.x) * right > 1.1 * (neck(0.011, false).x - after.x) * right);
         // It comes back from behind, and goes down.
-        let ((before, _), (after, _)) = (neck(-0.001, true), neck(0.001, true));
+        let (before, after) = (neck(-0.001, true), neck(0.001, true));
         assert!((after - before).length() < 2.0, "{before:?} {after:?}");
-        let (one, last) = neck(-0.5, true);
+        let (one, two) = (neck(-0.51, true), neck(-0.5, true));
         assert!(one.y < before.y && (before.x - one.x) * right > 80.0);
-        assert!(last.velocity.x * right > 0.0 && last.velocity.y > 0.0);
-        let late = takeoff.landing(takeoff.begins(), &seat, &idle);
+        assert!((two.x - one.x) * right > 0.0 && two.y > one.y);
+        let late = moment(begins, true);
         assert!(late.pose == idle && late.place == seat);
     }
 }
@@ -944,7 +962,7 @@ fn the_head_flies_smoothly_and_the_wings_beat_evenly() {
     let length = 2.0 * seat.size * takeoff.size;
     let wing = flying.rig.wings[0];
     let in_scene = |time: f32| {
-        let moment = takeoff.at(time, &seat, &Pose::default());
+        let moment = on_its_way(&takeoff, time, false, &seat, &Pose::default());
         (moment.place, moment.pose)
     };
     let in_place = |time: f32| {

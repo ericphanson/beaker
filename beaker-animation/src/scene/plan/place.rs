@@ -19,7 +19,7 @@ pub(super) struct Fixed {
     at: Point,
     /// How large birds are there, compared with their full size.
     pub near: f32,
-    /// On which perch it is, and how many pixels from its left end.
+    /// On which perch it is, and how far from its left end.
     perch: Option<(usize, f32)>,
 }
 
@@ -140,7 +140,7 @@ impl Planner {
         self.hover(&[player]);
         self.fly(&[player]);
         for number in count..self.actors.len() {
-            self.actors[number].route.go_to(at);
+            self.actors[number].script.route.go_to(at);
             self.tracks[number] = self.track(&self.actors[number], player);
         }
     }
@@ -219,7 +219,7 @@ impl Planner {
             let unit = actor.body.size * near;
             let to = player.hops.iter();
             let to = to.map(|(time, to)| (*time, (*to - at) / unit));
-            actor.idle.moves_to = self.moves(player.bird, to.collect());
+            actor.script.idle.moves_to = self.moves(player.bird, to.collect());
         }
         self.tracks.push(self.track(&actor, &own));
         self.actors.push(actor);

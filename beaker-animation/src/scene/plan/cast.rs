@@ -46,7 +46,6 @@ impl<'a> Player<'a> {
         let bounds = Rect::around(photo.outline.extremes.iter().copied());
         let place = choice.places.get(&bird);
         let exact = place.and_then(|place| place.height);
-        let height = choice.size[1] as f32;
         let mut player = Player {
             bird,
             key,
@@ -72,7 +71,7 @@ impl<'a> Player<'a> {
             place,
             fixed: None,
             is_free: false,
-            exact: exact.map(|part| part * height / bounds.size().y.max(f32::MIN_POSITIVE)),
+            exact: exact.map(|part| part / bounds.size().y.max(f32::MIN_POSITIVE)),
             hops: Vec::new(),
             perch: None,
             is_up: false,

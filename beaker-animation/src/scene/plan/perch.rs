@@ -40,11 +40,11 @@ const UP: f32 = 0.18;
 struct Seat<'a, 'b> {
     player: &'a Player<'b>,
     goes_right: bool,
-    /// How far it reaches to the left and to the right of its feet at its full size, in pixels.
+    /// How far it reaches to the left and to the right of its feet at its full size.
     reach: [f32; 2],
 }
 
-/// Where a bird sits: on which perch, how many pixels from its left end, and where it looks.
+/// Where a bird sits: on which perch, how far from its left end, and where it looks.
 #[derive(Clone, Copy)]
 pub(super) struct Place {
     pub perch: usize,
@@ -72,14 +72,13 @@ impl Seat<'_, '_> {
 /// Measures a perch so that a bird needs as much of it at the far end as at the near one, where it is larger: all distances are
 /// those at which birds have their full size.
 pub(super) struct Ruler {
-    /// In pixels.
     length: f32,
     /// How large birds are at the left and at the right end, compared with their full size.
     ends: [f32; 2],
 }
 
 impl Ruler {
-    /// How large birds are so many pixels from the left end.
+    /// How large birds are so far from the left end.
     pub fn near(&self, along: f32) -> f32 {
         let [left, right] = self.ends;
         let part = match self.length {
@@ -103,7 +102,7 @@ impl Ruler {
         }
     }
 
-    /// How many pixels from the left end this distance is.
+    /// How far from the left end this distance is.
     fn along(&self, distance: f32) -> f32 {
         match self.slope() {
             Some(slope) => self.ends[0] * (libm::expf(distance * slope) - 1.0) / slope,
@@ -985,7 +984,7 @@ impl Player<'_> {
         self.bounds.size().x * self.size
     }
 
-    /// How far it reaches to the left and to the right of its feet, in pixels.
+    /// How far it reaches to the left and to the right of its feet.
     pub fn reach(&self, goes_right: bool) -> [f32; 2] {
         let foot = self.base().x;
         let mut reach = [foot - self.bounds.left, self.bounds.right - foot];

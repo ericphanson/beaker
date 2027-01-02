@@ -145,7 +145,7 @@ impl Scene {
             // One that comes closer from far away is a speck at first.
             let actor = &self.actors[one.actor];
             let near = match actor.role {
-                Role::Fly => (one.size / actor.body.size).min(1.0),
+                Role::Fly => (one.size / self.usual(actor)).min(1.0),
                 _ => 1.0,
             };
             near * worth.max(CUT)

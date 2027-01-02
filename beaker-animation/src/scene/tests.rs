@@ -13,9 +13,15 @@ use super::air::{finer, Air};
 use super::explain::{shared, Tag, Tags};
 use super::frame::{between, read, write};
 use super::paint::{skin, Layer, Look};
+use super::route::Route;
 use super::*;
 use crate::pace::{Side, SECONDS};
 use crate::reason::{sentences, Source};
+use crate::state::{Goes, State};
+
+#[path = "../../tests/common/mod.rs"]
+#[allow(dead_code)]
+mod common;
 
 /// The time between two frames of a film.
 const FRAME: f32 = 0.04;
@@ -166,6 +172,89 @@ fn birds_move_without_jumps_and_the_loop_closes() {
 }
 
 /// What people said three times about the first films: the birds are too still.
+/// The script counts the steps and moves the place of a bird, and the body puts its feet on the ground. They only fit together if a
+/// foot is in the same place from the moment at which it comes down until the bird lifts it again.
+#[test]
+fn feet_never_slide_on_the_ground() {
+    let (wader, _) = common::wader();
+    let birds = [wader.clone(), wader, common::flier()];
+    let skins = Vec::from_iter(birds.iter().map(skin));
+    let mut walked = 0.0;
+    for seed in 0..6 {
+        let scene = Scene::new(&birds, &skins, &choice(seed, Plot::Roam));
+        // Where each foot has come down, and where the bird was then.
+        let mut down = BTreeMap::new();
+        for k in 0..(scene.seconds / FRAME) as usize {
+            let time = k as f32 * FRAME;
+            let states = scene.states(time);
+            for shown in scene.show(&states, time, &skins) {
+                let state = states[shown.actor].as_ref().expect("it can be seen");
+                // It hops while it turns around.
+                let is_up = shown.pose.hop > 0.0 || shown.ground.is_some_and(|(_, up)| up > 0.0);
+                let walks = matches!(state.goes, Goes::Walks { .. }) && state.facing.abs() == 1.0;
+                for leg in 0..skins[shown.bird].rig.legs.len() {
+                    let key = (shown.actor, leg);
+                    if is_up || !walks || shown.pose.lift[leg] > 0.0 {
+                        down.remove(&key);
+                        continue;
+                    }
+                    let foot = skins[shown.bird].foot(leg, &shown.pose).unwrap();
+                    let foot = shown.to_canvas(foot);
+                    let (first, at) = *down.entry(key).or_insert((foot, state.at));
+                    let off = (foot - first).length() / shown.size;
+                    assert!(off < 0.01, "{seed} {key:?}: {off} at {time}, {state:?}");
+                    walked += (state.at - at).length();
+                }
+            }
+        }
+    }
+    assert!(walked > 0.0);
+}
+
+/// States are plain numbers, so another program can also write them.
+#[test]
+fn states_survive_as_json() {
+    for (_, scene) in scenes() {
+        for k in 0..12 {
+            let states = scene.states(scene.seconds * k as f32 / 12.0);
+            let json = serde_json::to_string(&states).unwrap();
+            let read = serde_json::from_str::<Vec<Option<State>>>(&json).unwrap();
+            assert_eq!(read, states);
+        }
+    }
+}
+
+/// Only the camera knows how many pixels the canvas has.
+#[test]
+fn birds_do_the_same_on_a_larger_canvas() {
+    for (seed, set) in (0..).zip([
+        &MIXED[..],
+        &[OnGround; 5],
+        &[InWater; 6],
+        &[InVegetation; 8],
+    ]) {
+        let (birds, skins) = birds(set);
+        for plot in [Plot::Natural, Plot::Roam, Plot::Rest] {
+            // All photos are sharp enough for both sizes.
+            let [small, large] = [1, 2].map(|times| {
+                let size = [210, 140].map(|side| times * side);
+                let choice = Choice {
+                    size,
+                    ..choice(seed, plot)
+                };
+                Scene::new(&birds, &skins, &choice)
+            });
+            let time = 0.4 * small.seconds;
+            assert_eq!(small.states(time), large.states(time), "{seed} {plot:?}");
+            for (one, other) in small.at(time, &skins).iter().zip(&large.at(time, &skins)) {
+                assert_eq!(one.actor, other.actor);
+                assert!((one.at * 2.0 - other.at).length() < 0.01);
+                assert!((2.0 * one.size - other.size).abs() < 0.01);
+            }
+        }
+    }
+}
+
 #[test]
 fn swimmers_and_walkers_get_somewhere_and_nobody_goes_through_somebody_else() {
     let sets = [birds(&MIXED), swimmers(6), birds(&[OnGround; 5])];
@@ -183,7 +272,7 @@ fn swimmers_and_walkers_get_somewhere_and_nobody_goes_through_somebody_else() {
             let far = at.iter().copied().fold(f32::MIN, f32::max)
                 - at.iter().copied().fold(f32::MAX, f32::min);
             // A bird is about two units long.
-            let long = far / (2.0 * actor.body.size);
+            let long = far / (2.0 * scene.usual(actor));
             assert!(
                 long > 1.0,
                 "seed {seed}: {} only {long} lengths",
@@ -515,12 +604,12 @@ fn how_lively_birds_are_does_not_change_their_places() {
         let shown = scene.at(0.0, &skins).into_iter();
         let place = |shown: Shown| {
             let actor = &scene.actors[shown.actor];
-            let at = match (&actor.route, choice.plot) {
+            let at = match (&actor.script.route, choice.plot) {
                 // It sways around this point.
-                (Route::Hover(hover), _) => hover.at,
+                (Route::Hover(hover), _) => scene.camera().to_canvas(hover.at),
                 // It comes back after it has hopped to the side.
                 (Route::Sit(_), _) | (_, Plot::Rest) => {
-                    let aside = actor.idle.aside(scene.begin) * shown.size;
+                    let aside = actor.script.idle.aside(scene.begin) * shown.size;
                     shown.base - aside
                 }
                 // The others can be anywhere on their ways.
@@ -632,7 +721,10 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
     name(0, "Grus grus");
     name(1, "Pica pica");
     let scene = name(2, "Ciconia ciconia");
-    assert!(scene.actors.iter().all(|actor| actor.trips.is_empty()));
+    assert!(scene
+        .actors
+        .iter()
+        .all(|actor| actor.script.trips.is_empty()));
 
     let scene = name(2, "Pica pica");
     // The bird in the air is another picture of one that is there already.
@@ -640,7 +732,7 @@ fn a_bird_only_leaves_if_another_photo_shows_it_in_the_air() {
     let gone = scene
         .actors
         .iter()
-        .position(|actor| !actor.trips.is_empty());
+        .position(|actor| !actor.script.trips.is_empty());
     let gone = gone.expect("a bird leaves");
     assert_eq!(scene.actors[gone].bird, 1);
     let track = track(&scene, &skins, gone);
@@ -684,11 +776,17 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
                     };
                     let scene = Scene::new(&birds, &skins, &choice);
                     let case = format!("{count} {pose:?} {size:?} {seed}");
-                    let mut gone = scene.actors.iter().filter(|actor| !actor.trips.is_empty());
+                    let mut gone = scene
+                        .actors
+                        .iter()
+                        .filter(|actor| !actor.script.trips.is_empty());
                     let actor = gone.next().expect(&case);
-                    let trip = &actor.trips[0];
-                    let at = |time: f32| actor.at(time, SECONDS, &skins[actor.bird]);
+                    let trip = &actor.script.trips[0];
                     let [width, height] = size.map(|side| side as f32);
+                    let at = |time: f32| {
+                        let shown = actor.at(time, &scene.camera(), &skins[actor.bird]);
+                        shown.filter(|shown| !shown.is_outside(scene.canvas()))
+                    };
                     let is_in =
                         |at: Point| (0.0..width).contains(&at.x) && (0.0..height).contains(&at.y);
                     let count = (SECONDS / FRAME) as usize;
@@ -700,8 +798,7 @@ fn a_bird_that_flies_away_leaves_the_picture_and_never_jumps() {
                         }
                     }
                     assert!(at(trip.farthest()).is_none(), "{case}");
-                    let begins = trip.begins();
-                    for time in [trip.leaves - begins, trip.lands + begins] {
+                    for time in [trip.leaves - trip.begins, trip.lands + trip.begins] {
                         let [a, b] = [-0.001, 0.001].map(|by| at(time + by).unwrap());
                         let far = (a.at - b.at).length() / a.size;
                         assert!(far < 0.01, "{case}: jumps by {far} at {time}");
@@ -773,7 +870,7 @@ fn a_bird_flies_away_above_the_others() {
         let leaves = scene
             .actors
             .iter()
-            .position(|actor| !actor.trips.is_empty());
+            .position(|actor| !actor.script.trips.is_empty());
         let shown = scene.at(0.0, &skins);
         let y = |shown: &&Shown| shown.base.y;
         let [highest, own] = [
@@ -810,12 +907,12 @@ fn heads_of_circling_birds_stay_in_the_picture() {
                 };
                 let scene = Scene::new(&birds, &skins, &choice);
                 let [width, height] = size.map(|side| side as f32);
-                let circles = |actor: &Actor| matches!(actor.route, Route::Circle(_));
+                let circles = |actor: &Actor| matches!(actor.script.route, Route::Circle(_));
                 for actor in scene.actors.iter().filter(|actor| circles(actor)) {
                     let skin = &skins[actor.bird];
                     let head = skin.rig.head.unwrap();
                     for k in 0..120 {
-                        let shown = actor.at(k as f32 * 0.1, SECONDS, skin).unwrap();
+                        let shown = actor.at(k as f32 * 0.1, &scene.camera(), skin).unwrap();
                         let at = shown.to_canvas(head.middle);
                         // Three quarters of it are in the picture at least.
                         let far = 0.5 * head.radius * shown.size;
@@ -1710,7 +1807,7 @@ fn birds_sit_on_plants_and_in_front_of_them() {
             let name = perch.name.as_deref().unwrap();
             let begin = format!("{}/", plant.name());
             assert!(name.starts_with(&begin) && !perch.is_drawn, "{name}");
-            let shown = actor.at(0.0, scene.long(), &skins[actor.bird]).unwrap();
+            let shown = actor.at(0.0, &scene.camera(), &skins[actor.bird]).unwrap();
             let near = (0..=100).map(|k| perch.at(perch.length() * k as f32 / 100.0));
             let off = near.map(|at| (at - shown.base).length());
             let off = off.fold(f32::MAX, f32::min) / shown.size;
@@ -2003,6 +2100,12 @@ fn birds_on_a_wire_are_as_large_as_those_on_the_ground() {
     }
 }
 
+/// The middle of the way of a bird that flies, on the canvas.
+fn middle_of(scene: &Scene, actor: &Actor) -> Point {
+    let middle = actor.script.route.middle();
+    scene.camera().to_canvas(middle.expect("it flies"))
+}
+
 /// A point of the background on the canvas.
 fn on_canvas(scene: &Scene, [x, y]: [f32; 2]) -> Point {
     let whole = scene.part.size();
@@ -2059,7 +2162,7 @@ fn a_bird_can_be_anywhere() {
             assert!(!scene.perches.iter().any(|perch| perch.is_drawn));
             let middle = on_canvas(&scene, places[3]);
             let flies = scene.actors.iter().find(|actor| actor.bird == 3).unwrap();
-            assert!((flies.route.middle().unwrap() - middle).length() < 0.1);
+            assert!((middle_of(&scene, flies) - middle).length() < 0.1);
             for time in [0.0, 13.0] {
                 for shown in scene.at(time, &skins) {
                     let actor = &scene.actors[shown.actor];
@@ -2193,7 +2296,7 @@ fn a_scene_tells_where_its_birds_are() {
                     .iter()
                     .find(|one| one.bird == shown.bird)
                     .unwrap();
-                let off = same.route.middle().unwrap() - actor.route.middle().unwrap();
+                let off = middle_of(&after, same) - middle_of(&scene, actor);
                 assert!(off.length() < 0.1);
                 continue;
             };
@@ -2238,7 +2341,7 @@ fn birds_are_where_somebody_wants_them() {
             let scene = Scene::new(&birds, &skins, &choice);
             let of = |bird: usize| scene.actors.iter().find(|actor| actor.bird == bird);
             // A bird that flies in the photo can't stand there, so it flies.
-            let middle = of(3).unwrap().route.middle().unwrap();
+            let middle = middle_of(&scene, of(3).unwrap());
             assert!((middle - on_canvas(&scene, [0.3, 0.9])).length() < 0.1);
             for time in [0.0, 11.0, 29.0] {
                 let shown = scene.at(time, &skins);
@@ -2250,7 +2353,7 @@ fn birds_are_where_somebody_wants_them() {
                     assert!(off < 0.01, "bird {bird} of {seed}: {off}");
                 }
             }
-            let side = |bird: usize| match &of(bird).unwrap().route {
+            let side = |bird: usize| match &of(bird).unwrap().script.route {
                 Route::Sit(sit) => (sit.goes_right, sit.turns.len()),
                 other => panic!("{other:?}"),
             };
@@ -2310,7 +2413,10 @@ fn birds_leave_and_come_when_somebody_wants_it() {
             }
             // Nobody else leaves, and the bird in the air is no other one.
             for one in &scene.actors {
-                assert_eq!(!one.trips.is_empty(), journeys.contains_key(&one.bird));
+                assert_eq!(
+                    !one.script.trips.is_empty(),
+                    journeys.contains_key(&one.bird)
+                );
                 assert_ne!(one.bird, 3);
             }
         }
@@ -2615,8 +2721,8 @@ fn a_scene_does_not_depend_on_the_order_of_the_list() {
         let mut after = scene(&backward.0, &backward.1, &backward.2);
         for actor in &mut after.actors {
             actor.bird = turned(actor.bird);
-            for trip in &mut actor.trips {
-                trip.flying = turned(trip.flying);
+            if let Some(flight) = &mut actor.body.flight {
+                flight.bird = turned(flight.bird);
             }
         }
         assert_eq!(
@@ -2714,8 +2820,8 @@ fn all_about(scene: &Scene, list: &[Listed]) -> BTreeMap<u32, String> {
     let all = scene.actors.iter().map(|actor| {
         let mut own = actor.clone();
         own.bird = 0;
-        for trip in &mut own.trips {
-            trip.flying = list[trip.flying].key as usize;
+        if let Some(flight) = &mut own.body.flight {
+            flight.bird = list[flight.bird].key as usize;
         }
         (list[actor.bird].key, format!("{own:?}"))
     });
@@ -2829,7 +2935,7 @@ fn a_change_of_one_bird_changes_nothing_about_the_others() {
             if let (0 | 1 | 4, Some(k)) = (what, list.iter().position(|one| one.key == old.key)) {
                 let at = |scene: &Scene| {
                     let actor = scene.actors.iter().find(|actor| actor.bird == k)?;
-                    Some(actor.route.start())
+                    Some(scene.camera().to_canvas(actor.script.route.start()))
                 };
                 if let Some(before) = at(&scene) {
                     let now = at(&next).expect("it stays there");
@@ -2939,8 +3045,8 @@ fn livelier_birds_stay_in_their_places_also_if_one_was_taken_out() {
             for actor in &before.actors {
                 let now = after.actors.iter().find(|now| now.bird == actor.bird);
                 let now = now.expect("nobody leaves");
-                let far = (now.route.start() - actor.route.start()).length();
-                assert!(far < 1.0, "scene {number}: {actor:?} {now:?}");
+                let far = (now.script.route.start() - actor.script.route.start()).length();
+                assert!(far < 1e-3, "scene {number}: {actor:?} {now:?}");
                 let ratio = now.body.size / actor.body.size;
                 assert!((ratio - 1.0).abs() < 1e-3, "scene {number}: {ratio}");
             }
@@ -3125,7 +3231,7 @@ fn birds_on_a_plant_in_front_stay_when_the_grass_behind_it_moves() {
         ..choice(1, Plot::Rest)
     };
     let (scene, skins, air) = windy(Scenery::Grasses, choice);
-    assert!(scene.actors.iter().any(|actor| actor.is_in_front) && air.is_some());
+    assert!(scene.actors.iter().any(|actor| actor.holds_on.is_some()) && air.is_some());
     let without = scene.at(3.0, &skins);
     for (with, without) in scene.seen(3.0, &skins, air.as_ref()).iter().zip(without) {
         assert_eq!((with.at, with.base), (without.at, without.base));

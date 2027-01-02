@@ -26,10 +26,12 @@ impl Planner {
         keys: &[u32],
     ) -> (Self, Vec<Perch>) {
         let [width, height] = choice.size.map(|side| side as f32);
+        let pixel = 1.0 / height;
+        let (width, height) = (width / height, 1.0);
         let canvas = Point::new(width, height);
         let part = match choice.part {
-            Some(part) => stage.framed(part, width / height),
-            None => place::part(stage, players, needs, width / height),
+            Some(part) => stage.framed(part, width),
+            None => place::part(stage, players, needs, width),
         };
         let on_canvas = |y: f32| (y - part.top) / part.size().y * height;
         let across = |x: f32| ((x - part.left) / part.size().x).clamp(0.0, 1.0) * width;
@@ -115,6 +117,7 @@ impl Planner {
             asked: BTreeMap::new(),
             reasons: Vec::new(),
             canvas,
+            pixel,
             air: air.clamp(0.4 * height, height),
             clear: clear.clamp(0.4 * height, height),
             water,
