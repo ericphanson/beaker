@@ -291,6 +291,33 @@ Only the birds in the plan are in the scene, unless you ask for more: with `beak
 
 If beaker can't follow the plan, for example because a bird stands on the ground in its photo and should circle, or because there is no water on which it could swim, it says why and doesn't make an animation. With `--permissive`, it only prints a warning if a bird can't be or do what the plan says.
 
+## Food for birds in an animation
+
+With `beaker animate --input FILE`, something happens while the birds move. This list lets a handful of seeds fall after 1.5 seconds:
+
+```json
+[[45,{"handful":{"x":0.7,"y":0.9}}]]
+```
+
+```bash
+beaker animate photos/ --input food.json -o food.gif
+beaker animate photos/ --input food.json --layout ring -o ring.gif
+```
+
+Each entry has the time in steps of 1/30 second and one input:
+
+| Input | What happens |
+|:--|:--|
+| `{"food":{"x":0.7,"y":0.9}}` | Some seeds fall there, enough for one bird |
+| `{"handful":{"x":0.7,"y":0.9}}` | Seeds fall in up to three places around this point, so that several birds can eat beside each other |
+| `{"tap":1234}` | You tap on a bird: it stops and looks at you. The number is the `seed` of the bird in the [output](#fields) |
+
+`x` and `y` are distances from the left and the upper edge of the picture. Both are fractions of its height, so in a picture that is 3:2, `x` goes from 0 to 1.5.
+
+Most birds look at the food first. Then birds that are near come one after the other, and go back to what they did before. Which birds can come depends on their photos: birds that stand on the ground walk or hop, birds on the water swim, and birds in the air only pass over the food. Birds on a branch or a wire, and birds whose legs can't be seen, only look. In a collage, birds walk over the background if their feet can be seen. If birds are still on their way at the end, beaker prints a warning, because they jump when the GIF begins again.
+
+`--input` doesn't work with `.js` and `.html` files yet.
+
 ## Your own photo as the background of a scene
 
 With `beaker animate --background PHOTO`, birds move through a photo of your own. Beaker finds the water, the ground and the sky in it ([how well this works](../../models/README.md#water-and-ground)), and prints where the water and the ground are:

@@ -9,6 +9,7 @@ pub mod air;
 mod body;
 mod brief;
 pub mod explain;
+mod food;
 pub mod frame;
 mod habit;
 mod light;
@@ -32,6 +33,7 @@ use beaker_collage::bough::Planted;
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::{Bird, Perch, Place, Scenery};
 use beaker_world::Floor;
+pub use beaker_world::Input;
 use serde::{Deserialize, Serialize};
 
 use air::Air;

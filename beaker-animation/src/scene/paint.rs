@@ -188,7 +188,8 @@ impl Scene {
         own.retain(|(_, own)| self.is_in_place(own));
         own.sort_by(|(_, a), (_, b)| a.bottom.total_cmp(&b.bottom));
         let mut own = own.into_iter().peekable();
-        let [is_front, is_own, is_wires, is_plant] = [0, 1, 2, 3].map(|k| self.actors.len() + k);
+        let [is_front, is_own, is_wires, is_plant, is_food] =
+            [0, 1, 2, 3, 4].map(|k| self.actors.len() + k);
         let mut layers: Vec<([usize; 2], Layer)> = Vec::new();
         let mut before_wires = 0;
         let before_plants =
@@ -230,6 +231,16 @@ impl Scene {
         let wires = self.wires().into_iter().enumerate();
         for (k, wires) in wires.filter(|(_, wires)| !wires.points.is_empty()) {
             layers.insert(before_wires + k, ([is_wires, k], wires));
+        }
+        for (bird, food) in self.food(moment, &shown) {
+            let at = layers
+                .iter()
+                .position(|([actor, _], _)| Some(*actor) == bird);
+            let at = at.unwrap_or(layers.len());
+            layers.splice(
+                at..at,
+                (0..).zip(food).map(|(k, layer)| ([is_food, k], layer)),
+            );
         }
         layers
     }

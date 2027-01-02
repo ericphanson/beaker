@@ -237,6 +237,7 @@ beaker animate photos/ -o why.gif --explain                # also show why each 
 beaker animate photos/ -o birds.gif --credits credits.pdf  # also make a page with the birds and the painting behind them
 beaker animate photos/ -o ring.gif --layout ring           # a collage whose birds move in their places
 beaker animate --plan plan.json -o mine.gif                # a scene that you describe in a JSON file
+beaker animate photos/ -o food.gif --input food.json       # seeds fall, and birds come to eat them
 beaker animate photos/ -o birds.js                         # a script that draws the animation on your website
 ```
 

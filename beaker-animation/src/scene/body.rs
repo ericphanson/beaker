@@ -6,7 +6,7 @@ use beaker_collage::Place;
 
 use super::habit::View;
 use super::{Shown, IN_FRONT};
-use crate::manner::{Manner, Wave};
+use crate::manner::{bends, Manner, Wave};
 use crate::reason::Reason;
 use crate::skin::{smooth, Pose, Skin};
 use crate::state::{Camera, Goes, On, State, USUAL};
@@ -86,6 +86,10 @@ impl Body {
         let across = Point::toward(motion.turn + state.turn) * size;
         let (right, down) = (across * width, Point::new(-across.y, across.x));
         let mut pose = self.manner.pose(state.clock, state.head, &state.begun);
+        let bent = state.begun.iter().map(bends).fold(0.0, f32::max);
+        if bent > 0.0 && !self.manner.is_cut {
+            pose = pose.plus(&self.eats(skin).times(bent));
+        }
         (pose.swing, pose.lift, pose.down) =
             (motion.pose.swing, motion.pose.lift, motion.pose.down);
         if let (Goes::Flies { beats, power, .. }, true) = (state.goes, self.can_beat) {
@@ -128,6 +132,22 @@ impl Body {
     /// Whether its photo shows it from its right side.
     pub fn looks_right(&self) -> bool {
         !matches!(self.view, View::Side { goes_right: false })
+    }
+
+    /// The pose in which it picks something up.
+    pub fn eats(&self, skin: &Skin) -> Pose {
+        /// The toes are a little nearer to the viewer than what it eats.
+        const ABOVE: f32 = 0.04;
+        // A bird on the water only tips a little, because its tail would come out of the water.
+        let swims = self.floats.is_some();
+        let (bow, crouch) = if swims { (9.0, 0.0) } else { (72.0, 0.1) };
+        let most = Pose {
+            bow: if self.looks_right() { bow } else { -bow },
+            nod: 30.0,
+            crouch,
+            ..Pose::STILL
+        };
+        skin.bent_down(self.base.y - ABOVE, &most)
     }
 
     fn motion(&self, state: &State, skin: &Skin) -> Motion {

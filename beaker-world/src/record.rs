@@ -14,6 +14,8 @@ use crate::{Bird, Floor, Habit, Script, State, World, STEPS};
 pub enum Input {
     /// Puts down a seed, which is enough for one bird.
     Food(Point),
+    /// Puts down a handful of seeds, which fall around this point and are enough for three birds.
+    Handful(Point),
     /// Taps on the bird with this key, which stops for a moment and looks at the person.
     Tap(u32),
 }

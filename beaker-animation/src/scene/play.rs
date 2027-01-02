@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use beaker_collage::geometry::Point;
-use beaker_world::{Doing, Input, Mind, Record, Travel, World, STEPS};
+use beaker_world::{Doing, Floor, Input, Mind, Record, Travel, World, STEPS};
 
 use super::route::rate;
 use super::{Actor, Role, Scene};
 use crate::skin::Skin;
-use crate::state::{Begun, Gesture, State};
+use crate::state::State;
 
 /// How fast a bird swims to something, in units per second. This is the speed of those that swim around.
 const SWIMS: f32 = 0.9;
@@ -66,6 +66,11 @@ impl Scene {
         self
     }
 
+    /// Where birds can go.
+    pub fn floor(&self) -> &Floor {
+        &self.floor
+    }
+
     /// The step of the world at a moment of the film.
     pub fn step(&self, time: f32) -> u32 {
         (time * self.speed * STEPS as f32) as u32
@@ -75,6 +80,13 @@ impl Scene {
     pub fn world(&self, time: f32) -> Option<&World> {
         let Play(worlds) = self.play.as_ref()?;
         worlds.get(self.step(time) as usize).or(worlds.last())
+    }
+
+    /// How many birds are still on their way at the end. They jump when the film begins again.
+    pub fn away(&self) -> usize {
+        let world = self.world(self.seconds);
+        let birds = world.iter().flat_map(|world| &world.birds);
+        birds.filter(|actor| actor.doing.goes()).count()
     }
 
     /// Everything that decides what happens in the world of this scene, apart from the scripts of the birds.
@@ -92,10 +104,15 @@ impl Scene {
 
     /// What the world has to know about a bird.
     fn bird(&self, actor: &Actor, skin: &Skin) -> beaker_world::Bird {
+        /// A bird whose bill is farther behind than this, in units, sleeps or looks back, so it can't eat.
+        const BEHIND: f32 = -0.2;
         let body = &actor.body;
+        let side = if body.looks_right() { 1.0 } else { -1.0 };
+        let bill = skin.bill(&body.eats(skin));
+        let reach = bill.map_or(body.half.x, |bill| (bill.x - body.base.x) * side);
         let travel = match actor.role {
             Role::Fly => Travel::Flies,
-            _ if !actor.can_go => Travel::Stays,
+            _ if !actor.can_go || reach < BEHIND => Travel::Stays,
             Role::Swim => Travel::Swims { speed: SWIMS },
             _ => {
                 let stands = body.stand(skin);
@@ -114,36 +131,11 @@ impl Scene {
             size: body.size,
             near: near / self.floor.sizes.at(at.y),
             half: body.half.x,
-            reach: body.reach(skin),
+            high: body.base.y + body.half.y,
+            reach: reach.max(0.0),
             travel,
             mind: Mind::Food,
             home: at,
         }
-    }
-}
-
-impl super::Body {
-    /// How far the bill is in front of the [base](Self::base) when the bird picks something up, in units.
-    fn reach(&self, skin: &Skin) -> f32 {
-        /// Without a bill, the head ends so many of its radii in front of its middle.
-        const FACE: f32 = 1.5;
-        let Some(head) = &skin.rig.head else {
-            return self.half.x;
-        };
-        let forward = if self.looks_right() { 1.0 } else { -1.0 };
-        let bill = head
-            .bill
-            .unwrap_or(head.middle + Point::new(forward * FACE * head.radius, 0.0));
-        let picks = Begun {
-            gesture: Gesture::Peck(1.0),
-            since: 0.5,
-            long: 1.0,
-            ease: [0.1; 2],
-        };
-        let pose = self.manner.pose(0.0, [0.0; 2], &[picks]);
-        let far = |k: &usize| (skin.rest[*k] - bill).length();
-        let nearest = (0..skin.rest.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
-        let moved = nearest.map_or(Point::default(), |k| skin.bent(&pose)[k] - skin.rest[k]);
-        (forward * (bill + moved - self.base).x).max(0.0)
     }
 }

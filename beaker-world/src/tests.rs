@@ -1,7 +1,8 @@
 //! Situations in which we know what should happen, and random games in which the rules of `kit` must be true.
 
 use crate::kit::GARDEN;
-use crate::{Bird, Doing, Floor, Mind, Motion, Reason, Record, Script, World, STEPS};
+use crate::{Bird, Doing, Floor, Input, Mind, Motion, Reason, Record, Script, World, STEPS};
+use beaker_collage::geometry::Point;
 
 /// Twice as wide as high.
 fn lawn() -> Record {
@@ -46,8 +47,8 @@ fn the_nearer_bird_gets_the_only_seed_and_the_other_one_waits() {
         .bird(Bird::walks(2, [1.5, 0.5]));
     let record = record.food(1.0, [1.2, 0.5]);
     let waits = Reason::Taken { thing: 0, by: 2 };
-    let world = record.after(4.0);
-    assert!(world.birds.iter().any(|actor| actor.why == waits));
+    let waits = |second: u32| record.after(second as f32).birds[0].why == waits;
+    assert!((1..10).any(waits));
     assert_eq!(eaten(&end(&record), 2), 1);
 }
 
@@ -67,7 +68,8 @@ fn nobody_gets_food_beyond_the_water() {
         .bird(Bird::flies(2, [0.2, 0.1]))
         .food(0.0, [1.5, 0.5]);
     assert_eq!(end(&record).things.len(), 1);
-    assert_eq!(record.after(4.0).birds[0].why, Reason::OutOfReach);
+    let only_looks = |second| record.after(second as f32).birds[0].why == Reason::OutOfReach;
+    assert!((1..10).any(only_looks));
 }
 
 #[test]
@@ -127,8 +129,22 @@ fn a_bird_keeps_to_its_seed_when_a_nearer_one_falls() {
     let record = lawn()
         .bird(Bird::walks(1, [0.2, 0.5]))
         .food(0.0, [1.6, 0.5]);
-    let world = record.food(3.0, [0.9, 0.5]).after(6.0);
-    assert!(matches!(world.birds[0].doing, Doing::Eat { thing: 0, .. }));
+    let goes = |second: &f32| record.after(*second).birds[0].doing.eats(0);
+    let second = (1..).map(|second| second as f32).find(goes).unwrap();
+    let world = record.clone().food(second, [0.9, 0.5]).after(second + 3.0);
+    assert!(world.birds[0].doing.eats(0));
+}
+
+/// A handful is enough for several birds. They come one after the other, and eat beside each other.
+#[test]
+fn a_handful_feeds_several_birds() {
+    let homes = (0..5).map(|key| Bird::walks(key, [0.3 + 0.3 * key as f32, 0.4]));
+    let record = homes.fold(lawn(), Record::bird);
+    let at = Point::new(1.0, 0.7);
+    let world = end(&record.input(1.0, Input::Handful(at)));
+    assert!(world.things.is_empty());
+    let fed = world.birds.iter().filter(|actor| actor.eaten > 0);
+    assert!(fed.count() > 1);
 }
 
 /// Many seeds at once don't pull all birds at the same time.

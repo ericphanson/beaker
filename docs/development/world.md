@@ -34,13 +34,15 @@ Without any input, a bird follows its script: a function from the step to a `Sta
 | Stands on the ground or in shallow water, and its legs can be seen | Walks or hops there and eats |
 | Swims | Swims there and eats |
 | Flies | Passes over the food, lower than usual |
-| Sits on something, is seen from the front, or its legs are hidden | Looks at it |
+| Sits on something, is seen from the front, looks back, or its legs are hidden | Looks at it |
 
 A bird that has eaten has to get back into its loop without a jump. One that walks goes to a place where its script will rest at the time when the bird can be there. One that swims moves along with its script while the distance between them gets smaller.
 
-**Feet don't slide** because the place of a bird only moves with its steps. `Goes::Walks` contains the number of steps, and the `stride`: where a step leads, compared with a normal one. The body draws the legs so that the foot on the ground stays where it is. This only works if the stride changes while one leg is directly below the body, and if the bird stops after a whole number of steps. To turn around, a bird makes a small hop.
+**Feet don't slide** because the place of a bird only moves with its steps. `Goes::Walks` contains the number of steps, and the `stride`: where a step leads, compared with a normal one. The body draws the legs so that the foot on the ground stays where it is. This only works if the stride changes while one leg is directly below the body, and if the bird stops after a whole number of steps. To turn around, a bird makes a small hop. On paper, this hop also brings it upright, and far enough into the picture that nothing of it is cut off on its way.
 
-**The birds come one after the other.** Each bird notices food after a moment of its own, and only the bird with the best wish sets off. Then nobody else does for about a second. So it looks as if each of them had decided for itself.
+**A bird that eats** bends down around its hips until its bill is on the ground. `Skin::bent_down` finds the pose for each photo, and the distance between the bill and the feet in this pose decides where the bird has to stand.
+
+**The birds come one after the other.** Each bird notices food after a moment of its own, which is shorter if the food is near, and looks at it before it does anything else, unless there was food before. Then only the bird with the best wish sets off, and nobody else does for about a second. So it looks as if each of them had decided for itself. If the nearest bird is still busy, for example because it preens, the others leave the food to it for a few seconds. `Input::Handful` puts down food in three places near each other, so that several birds can come. Each place is for one bird, and a bird that has just eaten leaves the rest to others for a while.
 
 ## Rules that every change has to keep
 

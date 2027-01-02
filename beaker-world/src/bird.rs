@@ -1,6 +1,6 @@
 //! What a world is told about a bird, and what a bird does without any input.
 
-use beaker_collage::geometry::Point;
+use beaker_collage::geometry::{Point, Rect};
 use serde::{Deserialize, Serialize};
 
 use crate::go::{steep, turning};
@@ -18,6 +18,8 @@ pub struct Bird {
     pub near: f32,
     /// Half of its length, in units. On the floor, it needs a circle with this radius.
     pub half: f32,
+    /// How high it is above its feet when it isn't turned, in units.
+    pub high: f32,
     /// How far its bill is in front of its feet when it picks something up, in units.
     pub reach: f32,
     pub travel: Travel,
@@ -87,6 +89,7 @@ impl Bird {
             size: 0.1,
             near: 1.0,
             half: 0.8,
+            high: 1.2,
             reach: 0.6,
             travel,
             mind: Mind::Food,
@@ -129,6 +132,33 @@ impl Bird {
     pub(crate) fn is_on_floor(&self, floor: &Floor) -> bool {
         self.travel != Travel::Flies
             && (floor.areas.iter()).any(|area| area.rect.contains(self.home))
+    }
+
+    /// Where its feet can be so that nothing of it is outside of the picture, if it isn't turned. In a scene, birds only stand
+    /// below the horizon, so there is always room above them.
+    pub(crate) fn room(&self, floor: &Floor, at: Point) -> Rect {
+        let unit = self.unit(floor, at);
+        let size = floor.rect.size();
+        let side = (self.half * unit).min(size.x / 2.0);
+        let above = if floor.is_paper() {
+            self.high * unit
+        } else {
+            0.0
+        };
+        Rect {
+            left: floor.rect.left + side,
+            right: floor.rect.right - side,
+            top: floor.rect.top + above.min(size.y),
+            bottom: floor.rect.bottom,
+        }
+    }
+
+    /// Whether this point of the paper is about where the bird is at home, so that nobody could see what lies there.
+    pub(crate) fn covers(&self, floor: &Floor, at: Point) -> bool {
+        let unit = self.unit(floor, self.home);
+        let middle = self.home - Point::new(0.0, self.high / 2.0 * unit);
+        let radius = self.half.max(self.high / 2.0) * unit;
+        floor.is_paper() && (at - middle).length() < radius
     }
 
     /// The radius of the circle that it needs here.

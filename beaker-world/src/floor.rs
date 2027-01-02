@@ -125,6 +125,10 @@ impl Floor {
         self
     }
 
+    pub fn is_paper(&self) -> bool {
+        self.areas.iter().any(|area| area.surface == Surface::Paper)
+    }
+
     /// The box in which a bird can go from one point to the other. `None` if it can't.
     pub fn between(&self, travel: &Travel, from: Point, to: Point) -> Option<Rect> {
         let both = |area: &&Area| area.rect.contains(from) && area.rect.contains(to);

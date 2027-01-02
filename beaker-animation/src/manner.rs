@@ -210,6 +210,8 @@ impl Manner {
                 pose.nod += 16.0 * down * moves.nod;
                 pose.lean += 13.0 * down * moves.nod;
             }
+            // How far it has to bend depends on its body.
+            Gesture::Eat(_) => {}
             Gesture::Flick => pose.tail += 7.0 * flick(since / FLICK) * moves.tail,
             Gesture::Hop => hop(pose, since / HOP, moves.hop),
             Gesture::HopAside => hop(pose, since / HOP, ASIDE),
@@ -241,6 +243,16 @@ impl Manner {
             Gesture::Blink => {}
         }
     }
+}
+
+/// How far down a bird is that eats, from 0 to 1. Between two picks, it comes up a little.
+pub(crate) fn bends(begun: &Begun) -> f32 {
+    const LESS: f32 = 0.16;
+    let Gesture::Eat(times) = begun.gesture else {
+        return 0.0;
+    };
+    let up = libm::sinf(begun.since / begun.long * times * std::f32::consts::PI);
+    share(begun) * (1.0 - LESS * up * up)
 }
 
 fn flick(part: f32) -> f32 {

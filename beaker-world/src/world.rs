@@ -1,15 +1,25 @@
 //! What happens in a world in one step.
 
-use beaker_collage::geometry::Point;
+use beaker_collage::geometry::{median, Dice, Point};
 use serde::{Deserialize, Serialize};
 
 use crate::decide::pass;
 use crate::{Begun, Bird, Floor, Gesture, Goal, Input, Motion, Reason, Script, State, STEPS};
 
-/// A bird looks at the person who tapped it, and at food, for so many steps.
+/// A bird looks at the person who tapped it for so many steps.
 const LOOK: u32 = 2 * STEPS;
+/// It lowers its head by so many degrees at most to look at something, and turns it by so many if that is behind it.
+const LOOKS: [f32; 2] = [30.0, 38.0];
+/// A handful of food falls in so many places, so that some birds can eat beside each other, and so far from the first place, in
+/// units of a typical bird.
+const PLACES: usize = 3;
+const APART: [f32; 2] = [1.0, 2.0];
+/// A bird that has eaten leaves the rest to others for so many steps.
+const FULL: u32 = 5 * STEPS;
 /// So many steps it takes to pick something up, and to stand there for a moment afterwards.
 pub const PECK: u32 = STEPS;
+/// How many seconds it takes to bend down, and to come up again.
+const BENDS: [f32; 2] = [0.6, 0.7];
 const AFTER: u32 = STEPS / 2;
 
 /// Everything that decides how a world goes on, apart from the [`Script`] of its birds. It can be cloned or saved at any step to go
@@ -45,7 +55,9 @@ pub struct Actor {
     pub waits: u32,
     /// How many seeds it has eaten.
     pub eaten: u32,
-    /// Things with smaller keys have had its attention already, but it couldn't have them.
+    /// It isn't hungry before this step.
+    pub full: u32,
+    /// Things with smaller keys have had its attention already.
     pub knows: u32,
 }
 
@@ -72,6 +84,18 @@ pub enum Doing {
     },
     /// It goes back to its script.
     Back(Option<Meet>),
+}
+
+impl Doing {
+    /// Whether it goes to this thing or eats it.
+    pub fn eats(&self, key: u32) -> bool {
+        matches!(self, Self::Eat { thing, .. } if *thing == key)
+    }
+
+    /// Whether the world decides where it is, and not its script.
+    pub fn goes(&self) -> bool {
+        matches!(self, Self::Eat { .. } | Self::Back(_))
+    }
 }
 
 /// Where a bird comes back to its script, and at which step it is there at the latest. The script rests there then.
@@ -109,6 +133,7 @@ impl World {
             why: Reason::Script,
             waits: 0,
             eaten: 0,
+            full: 0,
             knows: 0,
             bird,
         };
@@ -136,6 +161,7 @@ impl World {
             if let Doing::Eat { thing, left: 0, .. } = next.doing {
                 self.things.retain(|other| other.key != thing);
                 next.eaten += 1;
+                next.full = self.step + FULL;
                 next.doing = Doing::Back(None);
                 next.why = Reason::Script;
                 next.waits = next.waits.max(AFTER);
@@ -147,20 +173,59 @@ impl World {
 
     fn take(&mut self, input: Input) {
         match input {
-            Input::Food(at) if self.floor.rect.contains(at) => {
-                self.things.push(Thing {
-                    key: self.put,
-                    at,
-                    since: self.step,
-                    offers: Offer::Food,
-                });
-                self.put += 1;
-            }
+            Input::Food(at) if self.floor.rect.contains(at) => self.put(at),
+            Input::Handful(at) if self.floor.rect.contains(at) => self.scatter(at),
             Input::Tap(key) => {
                 let tapped = self.birds.iter_mut().filter(|actor| actor.bird.key == key);
                 tapped.for_each(Actor::look_up);
             }
-            Input::Food(_) => {}
+            Input::Food(_) | Input::Handful(_) => {}
+        }
+    }
+
+    fn put(&mut self, at: Point) {
+        self.things.push(Thing {
+            key: self.put,
+            at,
+            since: self.step,
+            offers: Offer::Food,
+        });
+        self.put += 1;
+    }
+
+    /// Puts down a handful of food, which falls around this point, if possible where at least two birds have room to eat it.
+    fn scatter(&mut self, at: Point) {
+        const TRIES: usize = 12;
+        self.put(at);
+        let sizes = self.birds.iter().map(|actor| actor.bird.size);
+        let unit = median(sizes).unwrap_or(0.1) * self.floor.sizes.at(at.y);
+        let mut dice = Dice::new(u64::from(self.put) << 32 | u64::from(self.seed));
+        let first = dice.between(0.0, 360.0);
+        for k in 1..PLACES {
+            let side = first + 360.0 * k as f32 / (PLACES - 1) as f32;
+            let mut place = || {
+                let way = Point::toward(side + 90.0 * dice.bell());
+                let way = way * (dice.between(APART[0], APART[1]) * unit);
+                at + Point::new(way.x, way.y * self.floor.flat)
+            };
+            let places = Vec::from_iter((0..TRIES).map(|_| place()));
+            // The same surface is there
+            let is_beside = |to: &&Point| {
+                let mut areas = self.floor.areas.iter();
+                areas.any(|area| area.rect.contains(at) && area.rect.contains(**to))
+            };
+            let has_room = |to: &&Point| {
+                let birds = || self.birds.iter().map(|actor| &actor.bird);
+                if birds().any(|bird| bird.covers(&self.floor, **to)) {
+                    return false;
+                }
+                birds().filter(|bird| self.can_eat(bird, **to)).count() > 1
+            };
+            let mut beside = places.iter().filter(is_beside);
+            let place = beside.clone().find(has_room).or(beside.next());
+            if let Some(place) = place.copied() {
+                self.put(place);
+            }
         }
     }
 
@@ -219,10 +284,10 @@ impl World {
         state.begun.retain(|one| one.gesture.is_slight());
         (state.at, state.up, state.near) = (before.at, before.up, before.near);
         (state.facing, state.turn, state.goes) = (before.facing, before.turn, before.goes);
-        let has_peck = (next.begun.iter()).any(|one| matches!(one.gesture, Gesture::Peck(_)));
-        let eats = has_peck && matches!(actor.doing, Doing::Eat { .. });
+        let is_down = (next.begun.iter()).any(|one| matches!(one.gesture, Gesture::Eat(_)));
+        let eats = is_down && matches!(actor.doing, Doing::Eat { .. });
         let waits = actor.waits > 0 && !eats;
-        next.waits -= u32::from(waits && !has_peck);
+        next.waits -= u32::from(waits && !is_down);
         let goal = match &mut next.doing {
             _ if waits => None,
             Doing::Eat { goal, .. } => Some(*goal),
@@ -243,12 +308,12 @@ impl World {
         };
         let is_there = self.go(actor, goal, &mut state, &mut next.motion) && !waits;
         if let (Doing::Eat { left, .. }, true) = (&mut next.doing, is_there) {
-            if !has_peck {
+            if !is_down {
                 next.begun.push(Begun {
-                    gesture: Gesture::Peck((*left as f32 / PECK as f32).round()),
+                    gesture: Gesture::Eat((*left as f32 / PECK as f32).round()),
                     since: 0.0,
                     long: *left as f32 / STEPS as f32,
-                    ease: [0.1; 2],
+                    ease: BENDS,
                 });
             }
             *left -= 1;
@@ -295,7 +360,7 @@ impl World {
 }
 
 impl Goal {
-    fn of(state: &State) -> Self {
+    pub(crate) fn of(state: &State) -> Self {
         Self {
             at: state.at,
             facing: state.facing,
@@ -331,15 +396,16 @@ impl Actor {
         self.begun.push(look(0.0, 30.0, LOOK));
     }
 
-    /// It looks at something from where it is.
-    pub(crate) fn look_at(&mut self, at: Point) {
+    /// It looks at something from where it is, for so many steps.
+    pub(crate) fn look_at(&mut self, at: Point, steps: u32) {
         let Some(state) = &self.state else { return };
-        let way = at - state.at;
-        let (ahead, down) = (way.x * state.facing, way.y / way.length().max(1e-6));
-        // What is behind it makes it turn its head.
-        let turn = if ahead < 0.0 { 35.0 } else { 0.0 };
-        self.begun.push(look(18.0 * down, turn, LOOK));
-        self.doing = Doing::Look(LOOK);
+        let head = state.at - Point::new(0.0, self.bird.high * self.bird.size * state.near);
+        let way = at - head;
+        let down = way.y / way.length().max(1e-6);
+        let is_behind = way.x * state.facing < 0.0;
+        let turn = if is_behind { LOOKS[1] } else { 0.0 };
+        self.begun.push(look(LOOKS[0] * down, turn, steps));
+        self.doing = Doing::Look(steps);
     }
 }
 

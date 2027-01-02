@@ -12,12 +12,6 @@ pub fn tell(before: &World, after: &World) -> Vec<String> {
     for (actor, old) in after.birds.iter().zip(&before.birds) {
         let (key, new) = (actor.bird.key, actor);
         let mut say = |what: String| lines.push(format!("bird {key} {what}"));
-        if matches!(new.doing, Doing::Look(_))
-            && new.doing != old.doing
-            && old.doing == Doing::Script
-        {
-            say("looks".into());
-        }
         if let (Doing::Eat { thing, .. }, true) = (old.doing, new.eaten > old.eaten) {
             say(format!("has eaten food {thing}"));
         }
@@ -33,6 +27,7 @@ pub fn tell(before: &World, after: &World) -> Vec<String> {
                 )),
                 Reason::OutOfReach => say("can't get to any food".into()),
                 Reason::InTheAir { thing } => say(format!("flies over food {thing}")),
+                Reason::New { thing } => say(format!("looks at food {thing}")),
                 Reason::Script => {}
             }
         }

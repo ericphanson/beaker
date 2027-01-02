@@ -1992,6 +1992,14 @@ fn animate_makes_a_scene_and_says_why_birds_do_what_they_do() {
     );
     assert_ne!(first, make(&["--explain"]).1);
     assert_ne!(first, make(&["--seed=1"]).1);
+    // Without any input, nothing changes. Food can be seen wherever it lies.
+    let food = folder.path("food.json");
+    let input = format!("--input={}", food.display());
+    fs::write(&food, "[]").unwrap();
+    assert!(first == make(&[&input]).1);
+    fs::write(&food, r#"[[3,{"handful":{"x":0.7,"y":0.8}}]]"#).unwrap();
+    assert!(first != make(&[&input]).1);
+    fs::remove_file(&food).unwrap();
     // Two seconds are too short for more to happen.
     let longer = |options: &[&str]| {
         let size = ["animate", "--seconds=4", "--size=240x160", "."];

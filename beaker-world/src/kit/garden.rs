@@ -74,6 +74,7 @@ pub fn garden(seed: u64) -> Record {
         let bird = Bird {
             size: dice.between(0.03, 0.15),
             half: dice.between(0.4, 1.0),
+            high: dice.between(0.6, 2.0),
             reach: dice.between(0.3, 0.9),
             travel,
             mind: if dice.roll() < hungry {
@@ -116,7 +117,9 @@ pub fn inputs(
 ) -> Vec<(u32, Input)> {
     let heap = (dice.roll() < 0.3).then(|| point(dice, floor.rect));
     let tapping = [0.0, 0.1, 0.3, 1.0][dice.below(4)];
-    let count = [0, 1, 3, 12, 40][dice.below(5)];
+    let handfuls = [0.0, 0.0, 0.3, 1.0][dice.below(4)];
+    let most = if handfuls > 0.0 { 24 } else { 40 };
+    let count = [0, 1, 3, 12, most][dice.below(5)];
     // The most steps between two inputs
     let pause = [0, 10, 120][dice.below(3)];
     let around = floor.rect.grown(0.1);
@@ -124,7 +127,13 @@ pub fn inputs(
     let mut input = || {
         let input = match dice.roll() < tapping {
             true => Input::Tap(keys[dice.below(keys.len())]),
-            false => Input::Food(heap.unwrap_or_else(|| point(dice, around))),
+            false => {
+                let at = heap.unwrap_or_else(|| point(dice, around));
+                match dice.roll() < handfuls {
+                    true => Input::Handful(at),
+                    false => Input::Food(at),
+                }
+            }
         };
         let now = step;
         step += dice.below(pause + 1) as u32;
@@ -180,6 +189,10 @@ fn slides(world: &World, actor: &Actor, old: &State, new: &State) -> Option<Stri
     if new.up == 0.0 && old.up == 0.0 && (turned > 0.0 || old.turn != new.turn) {
         return Some("turns around while it stands on its feet".into());
     }
+    if floor.is_paper() && old.up + new.up > 0.0 {
+        let most = 0.4 * unit;
+        return (way.length() > most).then(|| format!("hops {} of {most}", way.length()));
+    }
     // If it counts from 0 again, it has ended the last step
     let [ends, begins] = match to >= from {
         true => [0.0, to - from],
@@ -208,13 +221,38 @@ const RULES: &[Rule] = &[
                 let here = |area: &Area| {
                     area.surface.carries(&bird.travel) && area.rect.grown(beyond).contains(state.at)
                 };
-                let goes = matches!(actor.doing, Doing::Eat { .. } | Doing::Back(_));
-                goes && !after.floor.areas.iter().any(here)
+                actor.doing.goes() && !after.floor.areas.iter().any(here)
             })?;
             Some(format!(
                 "bird {} is at {:?}: {actor:?}",
                 actor.bird.key, state.at
             ))
+        },
+    },
+    Rule {
+        name: "On paper, nobody leaves the picture on the way",
+        broken: |_, after, _| {
+            let (actor, state, _) = pairs(after, after).find(|(actor, state, _)| {
+                let (bird, floor) = (&actor.bird, &after.floor);
+                let unit = bird.unit(floor, state.at);
+                // A bird that only has to stop ends its step, wherever that is.
+                let goes = matches!(actor.motion, Motion::Walks { to: Some(_), .. });
+                let Travel::Walks { step, .. } = bird.travel else {
+                    return false;
+                };
+                if !goes || state.goes == Goes::STANDS || !floor.is_paper() {
+                    return false;
+                }
+                let room = Rect {
+                    left: floor.rect.left + bird.half * unit,
+                    right: floor.rect.right - bird.half * unit,
+                    top: floor.rect.top + bird.high * unit,
+                    bottom: floor.rect.bottom,
+                };
+                // The first and the last part of its steps lead straight ahead.
+                !room.grown(0.6 * step * unit).contains(state.at)
+            })?;
+            Some(format!("bird {} is at {:?}", actor.bird.key, state.at))
         },
     },
     Rule {
@@ -249,8 +287,9 @@ const RULES: &[Rule] = &[
         name: "Feet never slide",
         broken: |before, after, _| {
             // What only follows a script is up to the script.
+            let follows = |actor: &Actor| matches!(actor.doing, Doing::Script | Doing::Look(_));
             let led = (before.birds.iter().zip(&after.birds))
-                .filter(|(old, new)| (&old.doing, &new.doing) != (&Doing::Script, &Doing::Script));
+                .filter(|(old, new)| !(follows(old) && follows(new)));
             led.filter_map(|(old, new)| Some((new, old.state.as_ref()?, new.state.as_ref()?)))
                 .find_map(|(actor, old, new)| {
                     let what = slides(after, actor, old, new)?;
@@ -317,7 +356,7 @@ const SITUATIONS: &[Situation] = &[
             let begins = |key: u32, food: u32| {
                 let mut birds = after.birds.iter().zip(&before.birds);
                 birds.any(|(actor, old)| {
-                    let eats = |doing| matches!(doing, Doing::Eat { thing, .. } if thing == food);
+                    let eats = |doing: Doing| doing.eats(food);
                     actor.bird.key == key && eats(actor.doing) && !eats(old.doing)
                 })
             };
@@ -392,7 +431,7 @@ const SITUATIONS: &[Situation] = &[
     Situation {
         name: "An input is impossible",
         happens: |before, after, inputs| {
-            let food = |input: &&Input| matches!(input, Input::Food(_));
+            let food = |input: &&Input| matches!(input, Input::Food(_) | Input::Handful(_));
             after.put - before.put < inputs.iter().filter(food).count() as u32
         },
     },
@@ -410,7 +449,7 @@ fn unfinished(world: &World) -> Option<String> {
     let food = food.map(|thing| format!("food {} is still there", thing.key));
     let bird = || {
         let done = |actor: &&Actor| {
-            let waits = matches!(actor.why, Reason::Taken { .. });
+            let waits = matches!(actor.why, Reason::Taken { .. } | Reason::New { .. });
             actor.doing == Doing::Script && !waits
         };
         let actor = world.birds.iter().find(|actor| !done(actor))?;
@@ -427,8 +466,12 @@ fn must_be_eaten(world: &World, thing: &Thing) -> bool {
         let bird = &actor.bird;
         let reach = bird.reach * bird.unit(floor, thing.at);
         let goes = |area: &Area| {
-            let inner = area.rect.grown(-1.1 * reach);
-            let is_in = inner.contains(thing.at) && area.rect.contains(bird.home);
+            let inner = area
+                .rect
+                .grown(-1.1 * (reach + bird.radius(floor, thing.at)));
+            let above = if floor.is_paper() { bird.high } else { 0.0 };
+            let has_room = thing.at.y > above * bird.unit(floor, thing.at);
+            let is_in = has_room && inner.contains(thing.at) && area.rect.contains(bird.home);
             area.surface.carries(&bird.travel) && is_in
         };
         let mut others = world.birds.iter();

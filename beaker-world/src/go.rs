@@ -4,15 +4,16 @@
 //! stop anywhere else, and if it is stopped on its way, it ends the step that it has begun. Where its steps lead only changes
 //! while one leg is below its body or while it is in the air, as [`Travel::Walks`] describes. It turns around in a small hop.
 
-use beaker_collage::geometry::Point;
+use beaker_collage::geometry::{Point, Rect};
 use serde::{Deserialize, Serialize};
 
 use crate::{side, Actor, Bird, Doing, Goes, State, Travel, World, STEPS, USUAL};
 
 /// So many steps it takes to turn around.
 pub const TURNS: u32 = STEPS / 2;
-/// How high a bird hops while it turns around, in units, and how much higher if it is also turned by one degree.
-const HOP: [f32; 2] = [0.06, 0.003];
+/// How high a bird hops while it turns around, in units, and how much higher if it is also turned by one degree or comes down one
+/// unit farther away.
+const HOP: [f32; 3] = [0.06, 0.003, 0.08];
 /// How long it takes until a bird walks with its usual speed, in seconds, and its speed in the end.
 const RAMP: f32 = 0.35;
 const SLOWEST: f32 = 0.1;
@@ -37,12 +38,8 @@ pub enum Motion {
     Free,
     /// It stands after `count` of its steps, and is there then. `None` if it only has to stop.
     Walks { to: Option<Point>, count: f32 },
-    /// It hops, and its [`facing`](State::facing) and its [`turn`](State::turn) change from the first value to the second one.
-    Turns {
-        since: u32,
-        facing: [f32; 2],
-        turn: [f32; 2],
-    },
+    /// It hops from one place to another one, or comes down where it was. Meanwhile, it turns around or isn't turned any more.
+    Turns { since: u32, places: [Goal; 2] },
 }
 
 /// Where a bird wants to be, and how.
@@ -150,43 +147,54 @@ impl World {
             Motion::Free => {
                 state.goes = Goes::STANDS;
                 let Some(goal) = goal else { return true };
-                let way = goal.at - state.at;
-                let is_there = way.length() <= near;
-                let (facing, turn) = match is_there {
-                    true => (goal.facing, goal.turn),
-                    false => (side(way, state.facing), 0.0),
+                let now = Goal::of(state);
+                let [stands, last] = [now, goal].map(|place| self.upright(bird, &place));
+                let is_near = |at: Point| (at - now.at).length() <= near;
+                let hop = if is_near(goal.at) && now.turn == goal.turn {
+                    Goal { at: now.at, ..goal }
+                } else if now.turn == 0.0 && is_near(last) {
+                    goal
+                } else {
+                    Goal {
+                        at: stands,
+                        facing: side(last - stands, now.facing),
+                        turn: 0.0,
+                    }
                 };
-                if (facing, turn) != (state.facing, state.turn) {
+                if hop != now {
                     *motion = Motion::Turns {
                         since: 0,
-                        facing: [state.facing, facing],
-                        turn: [state.turn, turn],
+                        places: [now, hop],
                     };
-                } else if !is_there {
+                    return false;
+                }
+                let is_there = is_near(goal.at) && now.turn == goal.turn;
+                if !is_there {
                     *motion = Motion::Walks {
-                        to: Some(goal.at),
+                        to: Some(last),
                         count: 1.0,
                     };
                 }
-                is_there && *motion == Motion::Free
+                is_there
             }
-            Motion::Turns {
-                since,
-                facing,
-                turn,
-            } => {
+            Motion::Turns { since, places } => {
                 let since = since + 1;
-                (state.facing, state.up) = turning(since, facing);
-                state.turn = turning(since, turn).0;
-                state.up *= 1.0 + HOP[1] / HOP[0] * (turn[1] - turn[0]).abs();
-                *motion = match since < TURNS {
-                    true => Motion::Turns {
-                        since,
-                        facing,
-                        turn,
-                    },
-                    false => Motion::Free,
-                };
+                let [from, to] = places;
+                let (share, up) = turning(since, [0.0, 1.0]);
+                let way = to.at - from.at;
+                let far = way.length() / bird.unit(&self.floor, to.at);
+                let higher = HOP[1] * (to.turn - from.turn).abs() + HOP[2] * far;
+                state.up = up * (1.0 + higher / HOP[0]);
+                if since < TURNS {
+                    state.at = from.at + way * share;
+                    state.facing = from.facing + (to.facing - from.facing) * share;
+                    state.turn = from.turn + (to.turn - from.turn) * share;
+                    *motion = Motion::Turns { since, places };
+                } else {
+                    (state.at, state.facing, state.turn) = (to.at, to.facing, to.turn);
+                    *motion = Motion::Free;
+                }
+                state.near = bird.near(&self.floor, state.at);
                 false
             }
             Motion::Walks { to, count } => {
@@ -194,6 +202,31 @@ impl World {
                 false
             }
         }
+    }
+
+    /// Where the feet of a bird are if it isn't turned any more in this place. Somebody may have turned a bird on paper, or put it
+    /// at the edge. It turns around its middle, and goes as far into the picture as it has to.
+    fn upright(&self, bird: &Bird, place: &Goal) -> Point {
+        let at = place.at;
+        if !self.floor.is_paper() {
+            return at;
+        }
+        let half = bird.high / 2.0 * bird.unit(&self.floor, at);
+        let up = Point::toward(place.turn - 90.0) * half;
+        let middle = at + up + Point::new(0.0, half);
+        let inside = |at: Point, rect: Rect| {
+            Point::new(
+                at.x.clamp(rect.left, rect.right),
+                at.y.clamp(rect.top, rect.bottom),
+            )
+        };
+        let middle = match place.turn == 0.0 {
+            true => at,
+            false => middle,
+        };
+        let area = self.floor.between(&bird.travel, at, at);
+        let stands = inside(middle, bird.room(&self.floor, at));
+        area.map_or(stands, |area| inside(stands, area))
     }
 
     fn make_steps(
@@ -216,7 +249,7 @@ impl World {
         else {
             return;
         };
-        if to.is_some() && to != goal.map(|goal| goal.at) {
+        if to.is_some() && to != goal.map(|goal| self.upright(bird, &goal)) {
             (to, count) = (None, soonest(steps, pace, rate, phase));
         }
         // It gets faster, unless it would be too fast to stop then.
@@ -296,7 +329,9 @@ impl World {
             let down = aside * state.facing * ASIDE[0];
             let y = state.at.y + down * long;
             let area = self.floor.between(&bird.travel, state.at, to);
-            if aside != 0.0 && area.is_some_and(|area| (area.top..=area.bottom).contains(&y)) {
+            let has_room = |area: Rect| area.contains(Point::new(to.x, y));
+            let room = bird.room(&self.floor, to);
+            if aside != 0.0 && area.is_some_and(has_room) && (room.top..).contains(&y) {
                 return (Point::new(1.0, down), count);
             }
         }

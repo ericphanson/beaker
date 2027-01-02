@@ -50,6 +50,8 @@ pub struct Pose {
     pub breath: f32,
     /// How far the body leans forward around the feet, in degrees.
     pub lean: f32,
+    /// How far the body turns clockwise around the hips, in degrees. This lowers the front of a bird that looks to the right.
+    pub bow: f32,
     /// How far the body goes down while the feet stay, in units. If it is negative, the legs are stretched, at most by
     /// [`Skin::stretch`].
     pub crouch: f32,
@@ -79,6 +81,25 @@ impl Pose {
         self.beat = strength;
     }
 
+    /// As in the photo.
+    pub const STILL: Self = Self {
+        nod: 0.0,
+        turn: 0.0,
+        reach: 0.0,
+        blink: 0.0,
+        tail: 0.0,
+        breath: 0.0,
+        lean: 0.0,
+        bow: 0.0,
+        crouch: 0.0,
+        hop: 0.0,
+        wings: [0.0; 2],
+        beat: 0.0,
+        swing: [0.0; 2],
+        lift: [0.0; 2],
+        down: [0.0; 2],
+    };
+
     /// Only a part of the way from the photo to this pose.
     pub fn times(self, share: f32) -> Self {
         Self {
@@ -89,6 +110,7 @@ impl Pose {
             tail: self.tail * share,
             breath: self.breath * share,
             lean: self.lean * share,
+            bow: self.bow * share,
             crouch: self.crouch * share,
             hop: self.hop * share,
             wings: self.wings,
@@ -111,6 +133,7 @@ impl Pose {
             tail: self.tail + other.tail,
             breath: self.breath + other.breath,
             lean: self.lean + other.lean,
+            bow: self.bow + other.bow,
             crouch: self.crouch + other.crouch,
             hop: self.hop + other.hop,
             wings: first.wings,
@@ -136,6 +159,7 @@ impl Pose {
             (self.tail - other.tail) / 2.0,
             (self.breath - other.breath) / 0.005,
             (self.lean - other.lean) / 2.0,
+            (self.bow - other.bow) / 2.0,
             (self.crouch - other.crouch) / 0.04,
             (self.hop - other.hop) / 0.06,
             (self.beat - other.beat) / 0.3,
@@ -296,7 +320,7 @@ impl Skin {
             }
         });
         let crouch = [Pose {
-            crouch: 0.07,
+            crouch: 0.1,
             ..pose
         }];
         let ankles = skin.untorn(&crouch, TORN, &distances);
@@ -534,6 +558,50 @@ impl Skin {
             .collect()
     }
 
+    /// Around this point the body bends down. Without legs, this is the middle of the body.
+    fn hips(&self) -> Point {
+        let legs = &self.rig.legs;
+        match legs.len() {
+            0 => self.rig.body,
+            count => legs.iter().fold(Point::default(), |sum, leg| sum + leg.hip) / count as f32,
+        }
+    }
+
+    /// The tip of the bill in this pose, in units. `None` without a head.
+    pub(crate) fn bill(&self, pose: &Pose) -> Option<Point> {
+        /// Without a known bill, the head ends so many of its radii in front of its middle.
+        const FACE: f32 = 1.5;
+        let head = self.rig.head.as_ref()?;
+        let face = head.middle + Point::toward(head.facing) * (FACE * head.radius);
+        let weights = Weights {
+            head: 1.0,
+            carried: 1.0,
+            ..Weights::default()
+        };
+        let pose = Pose {
+            nod: pose.nod * self.free[0],
+            ..*pose
+        };
+        let across = Point::toward(self.rig.axis + 90.0);
+        Some(self.moved(head.bill.unwrap_or(face), &weights, &pose, across))
+    }
+
+    /// The smallest part of `most` that brings the bill so far down, in units, or as far down as this pose can.
+    pub(crate) fn bent_down(&self, to: f32, most: &Pose) -> Pose {
+        let mut best = Pose::STILL;
+        for share in (1..=24).map(|k| k as f32 / 24.0) {
+            let pose = most.times(share);
+            let (Some(before), Some(bill)) = (self.bill(&best), self.bill(&pose)) else {
+                return pose;
+            };
+            if before.y >= to || bill.y <= before.y {
+                break;
+            }
+            best = pose;
+        }
+        best
+    }
+
     /// Where the foot of a leg is in this pose, in units. A bird that walks has to be placed so that the foot that carries
     /// it stays where it is.
     pub fn foot(&self, leg: usize, pose: &Pose) -> Option<Point> {
@@ -644,6 +712,9 @@ impl Skin {
             );
         }
         p += across * ((rest - rig.body).dot(across) * pose.breath * weights.chest);
+        if pose.bow != 0.0 {
+            p = around(p, self.hips(), pose.bow * weights.carried);
+        }
         p = around(p, self.ground, side * pose.lean * weights.carried);
         p + Point::new(0.0, pose.crouch * weights.carried - pose.hop)
     }

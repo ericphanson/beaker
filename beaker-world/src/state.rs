@@ -226,6 +226,8 @@ pub enum Gesture {
     Preen,
     /// It picks at the ground this many times.
     Peck(f32),
+    /// It bends down until its bill is on the ground, and picks something up this many times.
+    Eat(f32),
     /// It flicks its tail.
     Flick,
     Hop,

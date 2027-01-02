@@ -9,7 +9,8 @@
 //! sheet, `still=2.5` or `still=best` for nothing but a PNG of this second or of the best moment, as `beaker collage --layout scene`
 //! makes it in this `size`, `plants=ardisia,log` or `plants=auto` for plants in front, `gif=0` for only the sheet, `raw=FILE` for
 //! all frames as RGB pixels, for a program that makes a video, `input=FILE` for what people do in it, as in
-//! `[[45, {"food": {"x": 0.4, "y": 0.8}}]]` with the step of the world (see [`beaker_world`]), and `map=FILE` for another map of the wind than the one in
+//! `[[45, {"food": {"x": 0.4, "y": 0.8}}]]` with the step of the world (see [`beaker_world`]), which also prints what birds do
+//! then, and `map=FILE` for another map of the wind than the one in
 //! `beaker-collage/backgrounds/wind`.
 //!
 //! With `layout=ring`, or another name of a layout in capital letters or not, the birds of a collage move in their places.
@@ -205,7 +206,25 @@ fn played(scene: Scene, skins: &[Skin], options: &Options) -> Result<Scene> {
         return Ok(scene);
     };
     let inputs = serde_json::from_str(&std::fs::read_to_string(file)?)?;
-    Ok(scene.with_inputs(skins, inputs))
+    let scene = scene.with_inputs(skins, inputs);
+    for bird in &scene.record(skins, Vec::new()).birds {
+        let Point { x, y } = bird.home;
+        println!("bird {} at {x:.2}, {y:.2}: {:?}", bird.key, bird.travel);
+    }
+    println!("{:?}", scene.floor().areas);
+    let worlds = (0..=scene.step(scene.seconds)).map(|step| {
+        let time = (step as f32 + 0.5) / scene.step(1.0) as f32;
+        (time, scene.world(time).expect("it has inputs"))
+    });
+    for pair in Vec::from_iter(worlds).windows(2) {
+        let [(_, before), (time, after)] = pair else {
+            continue;
+        };
+        for line in beaker_world::kit::tell(before, after) {
+            println!("{time:6.1} s  {line}");
+        }
+    }
+    Ok(scene)
 }
 
 /// The cutouts of the plants of a scene.

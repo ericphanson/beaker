@@ -8,8 +8,10 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context, Result};
 use beaker::animation::live::{About, Live, Staged};
-use beaker::animation::scene::{Actor, Brief, Choice, Does, Home, Made, Paper, Reel, Role, Stage};
-use beaker::animation::{Lively, Reason, Rig, Scene, Source, Way, Wish};
+use beaker::animation::scene::{
+    Actor, Brief, Choice, Does, Home, Input, Made, Paper, Reel, Role, Stage,
+};
+use beaker::animation::{Lively, Reason, Rig, Scene, Skin, Source, Way, Wish};
 use beaker::collage::geometry::median;
 use beaker::collage::{arrange, backdrop, save_memory, Bird, Decoration, Design, Layout, Shape};
 use beaker::count;
@@ -44,6 +46,8 @@ pub fn run(args: &Animate, general: &General) -> Result<ExitCode> {
     }
     let (args, brief) = (&args, &brief);
     check(args)?;
+    // So that a mistake in this file is found before the photos are searched for birds.
+    inputs(args)?;
     let own = match args.layout {
         Some(_) => None,
         None => scene::own_photo(&args.background, args.stage.as_deref())?,
@@ -210,7 +214,43 @@ fn check(args: &Animate) -> Result<()> {
         is_live || args.seconds <= LONGEST_GIF,
         "a GIF can have at most 60 seconds: end --output in .js or .html for a longer animation",
     )?;
-    check_usage(!(is_live && args.explain), "--explain only works for a GIF")
+    check_usage(!(is_live && args.explain), "--explain only works for a GIF")?;
+    check_usage(
+        !(is_live && args.input.is_some()),
+        "--input only works for a GIF",
+    )
+}
+
+/// What happens in the animation, each with its step.
+fn inputs(args: &Animate) -> Result<Option<Vec<(u32, Input)>>> {
+    let Some(file) = &args.input else {
+        return Ok(None);
+    };
+    let name = file.display();
+    let text = std::fs::read_to_string(file).with_context(|| format!("cannot read {name}"))?;
+    let inputs: serde_json::Result<Vec<(u32, Input)>> = serde_json::from_str(&text);
+    inputs
+        .map(Some)
+        .with_context(|| format!("cannot use {name}"))
+}
+
+/// The same scene, in which birds react to the inputs.
+fn played(scene: Scene, skins: &[Skin], args: &Animate) -> Result<Scene> {
+    let Some(inputs) = inputs(args)? else {
+        return Ok(scene);
+    };
+    let end = scene.step(scene.seconds);
+    for (step, _) in inputs.iter().filter(|(step, _)| *step >= end) {
+        log::warn!(
+            "the input at step {step} comes after the end of the animation, which has {end} steps"
+        );
+    }
+    let scene = scene.with_inputs(skins, inputs);
+    if scene.away() > 0 {
+        let birds = count(scene.away(), "bird");
+        log::warn!("{birds} will jump at the end, because the animation begins again before the way back is over: use more --seconds, or earlier inputs");
+    }
+    Ok(scene)
 }
 
 /// The photos that are mentioned in one of the options.
@@ -575,6 +615,7 @@ fn in_scene(
         (None, Some(scenery)) => Background::Scenery(scenery),
         (None, None) => Background::Auto,
     };
+    let scene = played(scene, &skins, args)?;
     let ready = Ready::new(scene, skins, set)?;
     let (scene, from, from_where) = (ready.scene.clone(), ready.from.clone(), ready.credits());
     let still = args.page.credits.is_some().then(|| {
@@ -698,7 +739,7 @@ fn in_places(cast: &Cast, layout: &Layout, args: &Animate, watch: &Watch) -> Res
     if args.explain {
         scene.label(&placed, &skins);
     }
-    let scene = Arc::new(scene);
+    let scene = Arc::new(played(scene, &skins, args)?);
     let plants = Vec::from_iter(scene::decorations(&scene));
     let ready = Ready {
         scene: Arc::clone(&scene),
