@@ -722,7 +722,8 @@ fn cutouts() -> Folders {
             index,
             bird: bird.clone(),
             habitat: photo.record.habitat.map(|habitat| habitat.name),
-            has_round: true,
+            // Beaker then looks for files first. Otherwise the model would cut out all birds again for each test.
+            has_round: false,
             has_cutout: false,
             with_joints: false,
         });
