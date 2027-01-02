@@ -18,6 +18,7 @@
 | [collage.md](development/collage.md) | How collages are arranged, drawn and printed, and how to add a layout or a background |
 | [animation.md](development/animation.md) | How a cutout of a bird gets joints and moves |
 | [scenes.md](development/scenes.md) | How several birds move through a landscape |
+| [world.md](development/world.md) | The simulation of birds that react, how to test its rules, and how to play a failed game again |
 | [gui.md](development/gui.md) | The GUI: how data flows, how to add a view, widgets, design, and the web worker |
 | [web.md](development/web.md) | The website: how it is built, loads, runs the models, and is published |
 | [writing.md](development/writing.md) | The style of everything that people read. Read it before you write documentation, messages or comments |

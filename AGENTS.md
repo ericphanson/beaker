@@ -42,6 +42,7 @@ cargo run --profile fast --bin beaker -- boxes example.jpg
 |---|---|
 | `beaker/` | The library |
 | `beaker-collage/`, `beaker-animation/` | Arranging, drawing and moving cutouts of birds, without any models |
+| `beaker-world/` | A simulation of birds that react to food and taps, without any drawing |
 | `beaker-cli/` | The command-line tool, with one file per command in `src/commands/` |
 | `beaker-gui/` | The GUI for the desktop and the website |
 | `beaker-engine/`, `beaker-web/` | Running the models in browsers |

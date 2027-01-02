@@ -345,6 +345,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "beaker-world"
+version = "0.8.0"
+dependencies = [
+ "beaker-collage",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bit_field"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

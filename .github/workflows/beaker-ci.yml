@@ -9,6 +9,7 @@ on:
       - 'beaker-animation/**'
       - 'beaker-collage/**'
       - 'beaker-cli/**'
+      - 'beaker-world/**'
       - 'beaker-engine/**'
       - 'beaker-web/**'
       - 'beaker-gui/web/**'
@@ -69,6 +70,7 @@ jobs:
       - run: just lint
       - run: just models
       - run: just test
+      - run: just world-same
 
   build:
     name: Build (${{ matrix.target }})

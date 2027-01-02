@@ -34,10 +34,22 @@ test target="":
     cargo nextest run --cargo-profile fast --all --run-ignored all -E 'not test(=cutout::tests::speed)' --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
     cargo test --profile fast --doc {{ if target != "" { "--target " + target } else { "" } }}
 
-# Check that the collage maker also builds for web browsers
+# Check that the crates without models also build for web browsers
 check-web:
     rustup target add wasm32-unknown-unknown
-    cargo check -p beaker-animation -p beaker-collage --target wasm32-unknown-unknown
+    cargo check -p beaker-animation -p beaker-collage -p beaker-world --target wasm32-unknown-unknown
+
+# Play the same random games natively and as WebAssembly, and compare the check numbers. Needs Node.js
+world-same count="200":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rustup target add wasm32-unknown-unknown
+    cargo build --profile fast -p beaker-world --example world
+    cargo build --profile fast -p beaker-world --example browser --target wasm32-unknown-unknown
+    target="${CARGO_TARGET_DIR:-target}"
+    diff <("$target/fast/examples/world" numbers {{ count }}) \
+        <(node beaker-world/examples/same.mjs "$target/wasm32-unknown-unknown/fast/examples/browser.wasm" {{ count }})
+    echo "{{ count }} games are the same"
 
 # Download beaker's models
 models:

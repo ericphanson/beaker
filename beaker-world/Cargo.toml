@@ -1,0 +1,20 @@
+[package]
+name         = "beaker-world"
+description  = "Birds that react: a small simulation in fixed steps, and a kit that tests it with random games"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+authors.workspace      = true
+
+[dependencies]
+beaker-collage = { path = "../beaker-collage" }
+serde  = { version = "1.0", features = ["derive"] }
+# Without `float_roundtrip`, a world that is saved and loaded can differ in the last digit
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# Plays random games in a browser or in Node.js, to compare the results with those of a native program
+[[example]]
+name       = "browser"
+crate-type = ["cdylib"]
