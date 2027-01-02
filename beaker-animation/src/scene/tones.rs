@@ -36,8 +36,11 @@ fn sum_up(all: impl Iterator<Item = [f32; 2]>) -> [f32; 2] {
 }
 
 impl Tones {
+    /// The size at which lightness is measured, in pixels on each side.
+    pub const SIZE: u32 = PIXELS as u32;
+
     pub fn of(picture: &RgbImage) -> Self {
-        let small = imageops::thumbnail(picture, PIXELS as u32, PIXELS as u32);
+        let small = imageops::thumbnail(picture, Self::SIZE, Self::SIZE);
         let cell = |k: usize| {
             const WIDE: usize = PIXELS / SIDE;
             let corner = [k % SIDE * WIDE, k / SIDE * WIDE];
@@ -61,7 +64,7 @@ impl Tones {
         Self::from_values(all.unwrap_or_default().iter().copied())
     }
 
-    pub(super) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 

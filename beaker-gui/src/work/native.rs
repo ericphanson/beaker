@@ -1077,7 +1077,14 @@ mod tests {
         });
         let (asked, stage) = found.unwrap();
         assert_eq!(asked, survey);
-        let known = examples::stage(&survey).unwrap().ground.unwrap();
+        let example = examples::stage(&survey).unwrap();
+        // The website and the command that prepares the examples can use different WebP decoders.
+        let mut known = example.tones.values();
+        for found in stage.tones.values() {
+            assert!(found.abs_diff(known.next().unwrap()) <= 1);
+        }
+        assert_eq!(known.next(), None);
+        let known = example.ground.unwrap();
         for (found, known) in stage.ground.unwrap().into_iter().zip(known) {
             assert!((found - known).abs() < 0.02, "{found} instead of {known}");
         }

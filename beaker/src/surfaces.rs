@@ -4,6 +4,7 @@
 
 use anyhow::{ensure, Context, Result};
 use beaker_animation::scene::Tones;
+use image::RgbImage;
 
 use crate::detector::{MEAN, SD};
 use crate::input::{shrunk, values};
@@ -12,6 +13,23 @@ use crate::session::Model;
 
 /// Sky, water, ground and something else, in 40 rows of 40 cells.
 const SHAPE: [usize; 4] = [1, 4, 40, 40];
+
+/// Measures lightness without running the surface model. Use the same resize as the detector.
+pub fn tones(photo: &Photo) -> Result<Tones> {
+    measure(photo, None)
+}
+
+fn measure(photo: &Photo, input: Option<&RgbImage>) -> Result<Tones> {
+    let small;
+    let picture = match input {
+        Some(image) if image.dimensions() == (Tones::SIZE, Tones::SIZE) => image,
+        _ => {
+            small = shrunk(&photo.pixels, Tones::SIZE, Tones::SIZE)?;
+            &small
+        }
+    };
+    Ok(Tones::of(picture))
+}
 
 pub struct Finder {
     model: Model,
@@ -62,7 +80,7 @@ impl Finder {
             "the model finds other surfaces: {:?}",
             surfaces.shape()
         );
-        let tones = Tones::of(&small);
+        let tones = measure(photo, Some(&small))?;
         let tones = tones.values().map(f32::from);
         Ok(surfaces.iter().copied().chain(tones).collect())
     }

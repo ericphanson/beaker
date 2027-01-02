@@ -253,7 +253,7 @@ pub struct Own {
 /// The photo of somebody who has chosen one as the background. `stage` is the file that describes it.
 pub fn own_photo(background: &Background, stage: Option<&Path>) -> Result<Option<Own>> {
     let described = stage.map(described).transpose()?;
-    let (photo, stage) = match described {
+    let (photo, mut stage) = match described {
         Some((photo, stage)) => (photo, Some(stage)),
         None => (None, None),
     };
@@ -268,6 +268,9 @@ pub fn own_photo(background: &Background, stage: Option<&Path>) -> Result<Option
         }
     };
     let photo = photo::read(&path)?;
+    if let Some(stage) = stage.as_mut().filter(|stage| stage.tones.is_empty()) {
+        stage.tones = beaker::surfaces::tones(&photo)?;
+    }
     Ok(Some(Own { photo, stage }))
 }
 
@@ -292,7 +295,7 @@ impl Own {
         let birds = Vec::from_iter(birds.into_iter().flatten());
         let mut stage = match stage {
             Some(stage) => stage,
-            None => stage_of(&photo, &record, general)?,
+            None => stage_of(&photo, &record, general.threads)?,
         };
         let (width, height) = photo.pixels.dimensions();
         stage.ratio = width as f32 / height as f32;
@@ -302,9 +305,9 @@ impl Own {
 }
 
 /// Finds the sky, the water and the ground in a photo with these birds.
-fn stage_of(photo: &Photo, record: &Record, general: &General) -> Result<Stage> {
+fn stage_of(photo: &Photo, record: &Record, threads: Option<usize>) -> Result<Stage> {
     let [detector, head] = [Role::Detect, Role::Surfaces].map(models::Choice::from_env);
-    let finder = Finder::open(&detector, &head, general.threads, &progress::watch())?;
+    let finder = Finder::open(&detector, &head, threads, &progress::watch())?;
     let (width, height) = photo.pixels.dimensions();
     let [width, height] = [width, height].map(|side| side as f32);
     let birds = record.birds().iter().map(|bird| &bird.body.bbox);
@@ -330,4 +333,45 @@ pub fn has_found(stage: &Stage, name: &str) -> String {
         [None, None] => "neither water nor ground".into(),
     };
     format!("In {name}, beaker found {what}. If this is wrong, describe it with --stage\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use beaker::collage::backdrop::Scenery;
+
+    fn read_stage(picture: Scenery, stage: &Stage) -> Stage {
+        let folder = tempfile::tempdir().unwrap();
+        let photo = folder.path().join("photo.webp");
+        let file = folder.path().join("stage.json");
+        std::fs::write(&photo, picture.file()).unwrap();
+        std::fs::write(&file, serde_json::to_vec(stage).unwrap()).unwrap();
+        own_photo(&Background::File(photo), Some(&file))
+            .unwrap()
+            .unwrap()
+            .stage
+            .unwrap()
+    }
+
+    #[test]
+    #[ignore = "needs the detector and the surface model"]
+    fn a_stage_file_without_tones_gives_the_same_stage_as_the_photo() {
+        let picture = Scenery::Sunset;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("photo.webp");
+        std::fs::write(&path, picture.file()).unwrap();
+        let photo = photo::read(&path).unwrap();
+        let found = stage_of(&photo, &Record::default(), Some(2)).unwrap();
+        let mut description = found.clone();
+        description.tones = Default::default();
+        assert_eq!(read_stage(picture, &description), found);
+    }
+
+    #[test]
+    fn a_stage_file_can_supply_its_own_tones() {
+        let mut stage = Stage::of(Scenery::Sunset).outline();
+        stage.scenery = None;
+        stage.tones = scene::Tones::of(&RgbImage::new(1, 1));
+        assert_eq!(read_stage(Scenery::Sunset, &stage), stage);
+    }
 }
