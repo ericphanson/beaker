@@ -23,3 +23,4 @@ Before the first one, we tried this out on the past: [two agents wrote a retrosp
 |---|---|
 | [1 January 2027](2027-01-01.md) | Starting something was easy, and nobody was responsible for finishing it |
 | [2 January 2027](2027-01-02.md) | We managed the symptoms of a slow day before we looked at where the time went |
+| [2 January 2027, second](2027-01-02-second.md) | Two things had become one, but each still had its own rules |
