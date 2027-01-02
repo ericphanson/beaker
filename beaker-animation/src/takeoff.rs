@@ -106,14 +106,14 @@ pub struct Takeoff {
     /// Which way the sitting bird goes in its photo.
     pub goes_right: bool,
     /// The flying one has to be mirrored for that.
-    is_mirrored: bool,
+    pub(crate) is_mirrored: bool,
     /// How far each bird is turned up at the change, and the flying one later if it climbs as usual, in degrees.
-    turned: [f32; 2],
-    later: f32,
+    pub(crate) turned: [f32; 2],
+    pub(crate) later: f32,
     /// The points that have to be in the same place, relative to the origin of each bird, in its own units, before turning.
-    joined: [Point; 2],
+    pub(crate) joined: [Point; 2],
     /// How far its legs can be stretched.
-    stretch: f32,
+    pub(crate) stretch: f32,
 }
 
 /// Which way the body of a bird points. A bird can look back, but it can't fly there.
@@ -218,7 +218,7 @@ impl Takeoff {
         CROUCH + self.push() + AIR
     }
 
-    fn push(&self) -> f32 {
+    pub(crate) fn push(&self) -> f32 {
         2.0 * (DOWN + self.stretch).max(LEAST_PUSH) / (LEAP * Point::toward(STEEP).y)
     }
 
@@ -283,7 +283,7 @@ impl Takeoff {
     }
 
     /// The pose of the sitting bird before the change, and how much of its other motions it has given up.
-    fn pushes(&self, time: f32) -> (Pose, f32) {
+    pub(crate) fn pushes(&self, time: f32) -> (Pose, f32) {
         let off = -AIR;
         let push = self.push();
         let down = smooth((time - (off - push - CROUCH)) / (0.8 * CROUCH));

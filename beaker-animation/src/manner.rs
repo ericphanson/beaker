@@ -271,7 +271,7 @@ impl Manner {
     }
 }
 
-fn flick(part: f32) -> f32 {
+pub(crate) fn flick(part: f32) -> f32 {
     match part < 0.3 {
         true => soft(part / 0.3),
         false => soft((1.0 - part) / 0.7),
@@ -284,7 +284,7 @@ pub(crate) fn in_the_air(part: f32) -> f32 {
 }
 
 /// Down, up in an arc, and down again when it lands.
-fn hop(pose: &mut Pose, part: f32, height: f32) {
+pub(crate) fn hop(pose: &mut Pose, part: f32, height: f32) {
     if part < PUSH {
         pose.crouch += 0.07
             * height

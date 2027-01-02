@@ -52,7 +52,7 @@ impl Able {
 }
 
 /// A bird bends down around its hips until its bill is on the ground, if its photo allows that.
-fn picks(skin: &Skin, view: View, role: Role, base: Point) -> Option<Picks> {
+pub(crate) fn picks(skin: &Skin, view: View, role: Role, base: Point) -> Option<Picks> {
     /// The toes are a little nearer to the viewer than what it eats.
     const ABOVE: f32 = 0.04;
     /// A bird whose bill is farther behind than this, in units, sleeps or looks back.
@@ -101,7 +101,7 @@ fn picks(skin: &Skin, view: View, role: Role, base: Point) -> Option<Picks> {
 }
 
 /// No part of a bird goes deeper below its feet than this part of its height. `docs/development/scenes.md` has measurements.
-pub(super) const SINKS: f32 = 0.2;
+pub(crate) const SINKS: f32 = 0.2;
 
 /// Any other bird bows toward the viewer or away, which makes it lower in the picture. Its head alone would go down behind its breast.
 fn bows(skin: &Skin) -> Picks {

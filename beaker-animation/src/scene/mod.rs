@@ -5,7 +5,7 @@
 //! draws them.
 //! `docs/development/scenes.md` explains the choices.
 
-mod able;
+pub(crate) mod able;
 pub mod air;
 mod body;
 mod brief;

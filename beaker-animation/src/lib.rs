@@ -11,6 +11,7 @@ mod fill;
 pub mod gif;
 mod grid;
 mod idle;
+pub mod kit;
 pub mod limbs;
 pub mod live;
 mod manner;
