@@ -14,29 +14,24 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 
 use anyhow::anyhow;
-use beaker::animation::scene::Stage;
-use beaker::collage::joints::Joints;
-use beaker::collage::{About, Rect as Area};
 use beaker::models::{self, Role};
-use beaker::photo::{is_photo, Found, Glance, Source};
-use beaker::record::Record;
+use beaker::photo::{is_photo, Found, Source};
 use beaker::session::{self, Device};
 use beaker::watch::Event;
 use egui::{pos2, vec2, Color32, ColorImage, Rect, TextureHandle, TextureOptions};
 use image::{RgbImage, RgbaImage};
 use js_sys::{Array, Uint8Array};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{future_to_promise, spawn_local, JsFuture};
 
-use super::cuts::{self, failed, Survey, Told, Wants};
+use super::cuts::{self, failed, Told, Wants};
+use super::messages::{Answer, Order};
 use super::{Excerpt, Job, Known, News, Options, Post, Program, Saved, Want};
 use crate::collage::cutouts::{Cutout, NoCutout};
-use crate::collage::{Closeness, Detail};
+use crate::collage::Detail;
 use crate::examples;
 use crate::kept::{Diary, Entry, Kept};
-use crate::outline::Traced;
-use crate::save::{Plan, Shot};
 use crate::view::Pick;
 use crate::web;
 pub use crate::web::{is_costly, is_fast};
@@ -52,86 +47,6 @@ pub const HAS_EXAMPLES: bool = true;
 pub const ADDS: bool = true;
 /// How many tiles the page makes at a time. Downloading them takes the most time.
 const MOST_TILES: usize = 6;
-
-/// `[collection, order]` goes to the worker, and `[collection, answer]` comes back. Answers about photos that are no longer
-/// open are ignored.
-#[derive(Clone, Serialize, Deserialize)]
-enum Order {
-    /// Tells what is known about these photos, and analyzes those that are not finished if `may_download`, or if no model
-    /// has to be downloaded for it. `failed` are not tried again.
-    Open {
-        paths: Vec<PathBuf>,
-        options: Options,
-        failed: Vec<usize>,
-        may_download: bool,
-        /// Whether the page has not heard yet what is known about the photos.
-        is_first: bool,
-        run: u32,
-    },
-    /// Stops the work of an `Open`, unless there was another one since.
-    Stop(u32),
-    /// Downloads these models, or stops that.
-    Fetch(Option<(Options, Vec<Role>)>),
-    /// Downloads the smaller versions of all examples before the next `Fetch`.
-    LookAhead,
-    /// Replaces the list of tiles, most urgent last. `seen` are the photos on the screen.
-    Tiles {
-        wants: Vec<(Want, PathBuf)>,
-        seen: Vec<usize>,
-    },
-    /// The whole photo, so that its longest side has this many pixels.
-    Full(usize, PathBuf, u32),
-    Block(usize, PathBuf, [u32; 2]),
-    /// Replaces the list of birds to cut out. An empty one stops the work.
-    Cut {
-        wants: Wants,
-        options: Options,
-    },
-    /// Makes files of photos, instead of those that are being made.
-    Save {
-        plan: Plan,
-        shots: Vec<Shot>,
-        options: Options,
-    },
-    StopSaving,
-    Excerpt(Excerpt),
-}
-
-#[derive(Serialize, Deserialize)]
-enum Answer {
-    Known(
-        Vec<(usize, Record)>,
-        HashMap<PathBuf, Entry>,
-        HashSet<usize>,
-    ),
-    Doing(Event),
-    Glanced(Vec<(usize, Glance)>),
-    Read(usize, Record),
-    Analyzed(usize, Result<Record, String>),
-    Nameless(String),
-    Ended(Result<(), String>),
-    /// A model is being downloaded for later.
-    Fetching(Event),
-    /// It has been downloaded, or was here.
-    Here(Role),
-    /// Nothing is downloaded any more.
-    Fetched(Result<(), String>),
-    /// Pixels come beside the text.
-    Tile(Want, Result<(), String>),
-    /// The size of the photo and that of the picture.
-    Full(usize, Result<([u32; 2], [usize; 2]), String>),
-    Block(usize, [u32; 2], [usize; 2]),
-    /// What is known about a bird, the size of its picture, and whether that is only round.
-    Cut(u32, Result<(Box<About>, [u32; 2], bool), NoCutout>),
-    Traced(u32, Result<Traced, String>),
-    Joints(u32, Option<Box<Joints>>),
-    Surveyed(Survey, Result<Stage, String>),
-    Cutting(Event),
-    Saving(Event),
-    Saved(Result<Saved, String>),
-    /// The area of a part of a photo, and its size in pixels.
-    Excerpt(u32, Closeness, Result<(Area, [u32; 2]), String>),
-}
 
 /// The state of this side.
 #[derive(Default)]
@@ -294,6 +209,11 @@ fn picture(size: [usize; 2], pixels: Option<&Uint8Array>) -> ColorImage {
         pixels.copy_to(bytemuck::cast_slice_mut(&mut all));
     }
     ColorImage::new(size, all)
+}
+
+/// Whether the worker has not answered yet about a photo or a file.
+pub fn is_asking() -> bool {
+    with(|page| !page.unanswered.is_empty())
 }
 
 /// Finds out what is stored, before the program starts.

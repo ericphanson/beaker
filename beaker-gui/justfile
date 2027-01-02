@@ -129,6 +129,10 @@ web-build profile="web":
         cargo build --profile {{ profile }} --target wasm32-unknown-unknown --manifest-path beaker-gui/Cargo.toml --no-default-features --features "$features"
         wasm-bindgen --target web --no-typescript --remove-name-section --out-name "$name" --out-dir "$site/app" "$wasm"
     done
+    # The workers name and sort birds with the tables of the species. The page's program is small because it loads them as files
+    bird=$(sed -n 3p beaker/src/families.txt)
+    grep -qaF "$bird" "$site/app/beaker-work_bg.wasm" || { echo "The workers' program has no tables" >&2; exit 1; }
+    ! grep -qaF "$bird" "$site/app/beaker-gui_bg.wasm" || { echo "The page's program has the tables" >&2; exit 1; }
     # Directories are named after their version, because browsers and sw.js keep the files in them
     version() { find "$1" -type f | sort | xargs cat | git hash-object --stdin | cut -c1-12; }
     just web-runtime "$site/runtime"

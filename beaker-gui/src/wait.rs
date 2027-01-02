@@ -102,15 +102,27 @@ impl Missing {
         ]
     }
 
-    /// The step that beaker takes now, by its number, and in words: `Birds in 412 of 1,204`
+    /// The steps that are left, by their numbers, and in words: `Birds in 412 of 1,204`
+    fn left(&self) -> impl Iterator<Item = (usize, String)> {
+        let steps = self.steps().into_iter().enumerate();
+        let left = steps.filter(|(_, (_, part, _))| part.left() > 0);
+        left.map(|(number, (what, part, _))| {
+            let text = match number < COUNTED {
+                true => format!("{what} {part}"),
+                false => what.into(),
+            };
+            (number, text)
+        })
+    }
+
+    /// The same in words.
+    pub fn steps_left(&self) -> impl Iterator<Item = String> {
+        self.left().map(|(_, text)| text)
+    }
+
+    /// The step that beaker takes now.
     fn step(&self) -> Option<(usize, String)> {
-        let mut steps = self.steps().into_iter().enumerate();
-        let (number, (what, part, _)) = steps.find(|(_, (_, part, _))| part.left() > 0)?;
-        let text = match number < COUNTED {
-            true => format!("{what} {part}"),
-            false => what.into(),
-        };
-        Some((number, text))
+        self.left().next()
     }
 
     pub fn is_empty(&self) -> bool {

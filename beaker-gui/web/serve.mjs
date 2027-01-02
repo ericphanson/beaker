@@ -20,14 +20,23 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // `site` returns the directory for a path, so that a test can put another version in its place. With null, the connection
 // breaks. `line` is a slow connection, with `bits` per second and `trip` milliseconds from a request to its answer. All
-// requests share it, whichever part of the browser they come from. `log` gets an entry for each answer.
-export async function serve(site, port = 0, { line, log = [] } = {}) {
+// requests share it, whichever part of the browser they come from. An answer waits for the promise that `hold` returns for its
+// path, if it does. `log` gets an entry for each answer, whose promise `closed` is kept when nothing is sent any more, and `seen`
+// waits until the log is as it should be.
+export async function serve(site, port = 0, { line, hold, log = [] } = {}) {
+  const looks = new Set();
+  const note = () => looks.forEach(look => look());
+  const seen = is => new Promise(resolve => {
+    const look = () => is(log) && looks.delete(look) && resolve();
+    looks.add(look);
+    look();
+  });
   const cdn = new Map(); // The file for each spelling of a path, or undefined if there was none
   const small = new Map(); // The compressed files, by path and time
-  const find = path => {
-    const file = join(site(path), path.slice(BASE.length));
+  const find = (folder, path) => {
+    const file = join(folder, path.slice(BASE.length));
     const stat = path.startsWith(BASE) && statSync(file, { throwIfNoEntry: false });
-    if (stat && stat.isDirectory() && path.endsWith('/')) return find(`${path}index.html`);
+    if (stat && stat.isDirectory() && path.endsWith('/')) return find(folder, `${path}index.html`);
     return stat ? file : undefined;
   };
   // Pages compresses with this level. The number of bytes was the same for all files that we compared.
@@ -49,20 +58,25 @@ export async function serve(site, port = 0, { line, log = [] } = {}) {
     }
     response.end();
     entry.end = Date.now();
+    note();
   };
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, 'http://localhost');
     const path = normalize(decodeURIComponent(pathname));
-    if (site(path) === null) return response.destroy();
-    const entry = { path: path.slice(BASE.length) || 'index.html', start: Date.now(), bytes: 0, status: 200 };
+    const folder = site(path);
+    if (folder === null) return response.destroy();
+    const closed = new Promise(resolve => response.on('close', resolve));
+    const entry = { path: path.slice(BASE.length) || 'index.html', start: Date.now(), bytes: 0, status: 200, closed };
     log.push(entry);
+    note();
+    await hold?.(entry.path);
     if (line) await sleep(line.trip);
     const answer = (status, headers) => {
       entry.status = status;
       return response.writeHead(status, { 'Cache-Control': 'max-age=600', ...headers });
     };
     if (!cdn.has(pathname)) {
-      cdn.set(pathname, find(path));
+      cdn.set(pathname, find(folder, path));
       setTimeout(() => cdn.delete(pathname), 600_000).unref();
     }
     const file = cdn.get(pathname), stat = file && statSync(file);
@@ -84,7 +98,7 @@ export async function serve(site, port = 0, { line, log = [] } = {}) {
   });
   await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
   const close = () => { server.close(); server.closeAllConnections(); };
-  return { address: `http://localhost:${server.address().port}${BASE}`, close };
+  return { address: `http://localhost:${server.address().port}${BASE}`, close, seen };
 }
 
 if (import.meta.main) {

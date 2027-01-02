@@ -122,6 +122,8 @@ async function addPhotos(paths, newIds) {
   if (lines.length) await append('photos.jsonl', lines.join('\n'));
   // Also those that did not fit before, or not completely, and were added again
   countAll().then(() => {
+    // The page may have heard the sizes before these photos were opened. Then it doesn't know yet that some have no whole copy.
+    if (paths.some(path => own.has(path) && !files.has(path) && !isStored(path))) tellOwn();
     const open = paths.filter(path => files.has(path) && !isStored(path));
     copying = copying.then(async () => {
       for (const path of open) if (!hasFailed) await keep(path).catch(() => {});

@@ -265,7 +265,11 @@ BEAKER_SEED=7 cargo nextest run steady
 
 `just web-check` only finds code that doesn't compile. To see whether the GUI works in Chromium, Firefox and WebKit, install the tools with `evaluation/web/setup.sh`, build it with `just web-build`, and run `evaluation/web/window.mjs`. It adds photos at desktop and phone size, reloads the page while it works, measures the time between frames, and saves screenshots and errors.
 
-A test can also give orders to the web worker directly, without the page: `web/orders.mjs` has the functions for this, and `web/storage.mjs` uses them for what goes wrong only at certain moments, such as a photo that was copied by half. `just web-test-photos` runs the models as well, also in a private window.
+Most behavior belongs in the tests without a browser, because they are faster and deterministic. The ones in `beaker-gui/web/*.mjs` control real browsers, and they only check what depends on a browser: loading, the service worker, storage, the on-screen keyboard, and how the web workers download and run the models. `just web-test` and `just web-test-photos` run them with the site in `target/site`.
+
+They don't wait for a time either. `beaker.open()` lists everything that is still going to happen without any input, for example `["Cutouts 3 of 9", "photos"]`, and `calm(page)` in `web/orders.mjs` waits until that list is empty. It comes from `App::to_come`, which also decides when `settle` is done in the tests without a browser, and from the files that `page.js` is loading. To check that something doesn't happen, compare the page before and after `calm`.
+
+Some tests send orders to the web worker without the GUI, because certain things only go wrong at a certain moment, such as when a photo has been copied halfway. They take the messages from `web/messages.json`, which has one sample of each, and only change the fields that matter to them. If you change a message, the test `the_tests_in_browsers_have_a_sample_of_each_message` fails; run it with `BEAKER_WRITE_MESSAGES=1` to update the file.
 
 ## What is missing
 

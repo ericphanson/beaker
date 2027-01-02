@@ -2402,6 +2402,16 @@ impl Collages {
         self.seats().iter().any(is_waiting)
     }
 
+    /// Whether the collage waits until somebody has finished a word.
+    pub fn waits_for_words(&self, now: f64) -> bool {
+        self.typed.is_some_and(|typed| now < typed + PAUSE)
+    }
+
+    /// Whether small pictures of designs are still being made.
+    pub fn has_ordered_small(&self) -> bool {
+        self.film.ordered().next().is_some()
+    }
+
     /// Whether the last picture was ordered, but is not on the screen yet.
     fn is_ordered(&self) -> bool {
         let there = |asked: &Asked| match asked.plan.print {
@@ -2854,7 +2864,7 @@ impl Collages {
 
     /// Whether a picture is still being made, the large one or a small one.
     pub fn is_drawing(&self) -> bool {
-        self.is_ordered() || self.film.ordered().next().is_some()
+        self.is_ordered() || self.has_ordered_small()
     }
 
     /// What beaker has decided about the picture on the screen: the design, the birds that are special in it, and the color

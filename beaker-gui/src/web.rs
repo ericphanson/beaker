@@ -11,6 +11,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::app::{App, Folders};
+use crate::coming::Coming;
 use crate::nav::Via;
 use crate::work::web as work;
 
@@ -194,6 +195,20 @@ const SMALL: f32 = 7.9;
 
 thread_local! {
     static CTX: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
+    static RUNNER: RefCell<Option<eframe::WebRunner>> = const { RefCell::new(None) };
+}
+
+/// What is still to come by itself, in words: see [`crate::coming`]. The page knows what it loads.
+#[cfg_attr(not(feature = "workers"), wasm_bindgen)]
+pub fn to_come() -> Vec<String> {
+    let app = RUNNER.with_borrow(|runner| match runner {
+        Some(runner) => runner.app_mut::<App>().map(|app| app.to_come()),
+        None => Some(vec![Coming::Frame]), // The first one
+    });
+    // Nothing comes from a program that cannot draw.
+    let app = app.unwrap_or_default().into_iter();
+    let all = app.chain(work::is_asking().then_some(Coming::Photos));
+    all.map(|what| what.to_string()).collect()
 }
 
 /// Draws again, because something happened that egui does not know of.
@@ -254,5 +269,6 @@ pub fn start() {
             web_sys::console::error_1(&error);
             fail();
         }
+        RUNNER.set(Some(runner));
     });
 }

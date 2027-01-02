@@ -74,7 +74,6 @@ impl Film {
     }
 
     /// The pictures that the studio works on.
-    #[cfg(test)]
     pub fn ordered(&self) -> impl Iterator<Item = u32> + '_ {
         self.ordered.iter().map(|(id, ..)| *id)
     }

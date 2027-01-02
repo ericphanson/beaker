@@ -17,7 +17,19 @@ const frames = new URLSearchParams(location.search).has('frames') ? await import
 // The sizes of the owner's photos, by the paths that beaker knows them by. The worker has the files.
 const known = new Map();
 
-// Call `own` before, because another tab may have added photos.
+let adding = 0; // How many times somebody has chosen files that beaker does not know yet
+
+// Returns the paths of the files that somebody has chosen.
+async function add(chosen) {
+  adding++;
+  try {
+    await own(); // Another tab may have added photos
+    return keep(chosen);
+  } finally {
+    adding--;
+  }
+}
+
 function keep(chosen) {
   const added = [];
   const paths = [...chosen].map(file => {
@@ -43,7 +55,7 @@ function pick(folder) {
   return new Promise(resolve => {
     const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, webkitdirectory: folder });
     if (!folder) input.accept = isTouch ? 'image/jpeg,image/png,image/webp,image/tiff' : `image/*,${RAW}`;
-    input.onchange = () => own().then(() => resolve(keep(input.files)));
+    input.onchange = () => resolve(add(input.files));
     input.oncancel = () => resolve([]);
     beaker.input = input; // Safari drops the dialog if nothing holds the element
     input.click();
@@ -59,8 +71,8 @@ addEventListener('drop', event => {
   event.stopImmediatePropagation(); // Or egui reads all of them into its memory
   event.target.dispatchEvent(new DragEvent('dragleave')); // Browsers don't send one now, and "Drop to open" would stay
   const files = [...event.dataTransfer.files]; // They are only there now
-  own().then(() => {
-    dropped.push(...keep(files));
+  add(files).then(paths => {
+    dropped.push(...paths);
     beaker.wake?.();
   });
 }, { capture: true });
@@ -425,10 +437,10 @@ document.addEventListener('visibilitychange', () => { if (isWorking && !document
 
 // WebKit runs a frame while a link opens a new tab. eframe is busy at that moment, and never draws again. It starts anew
 // when it hears that the page was hidden or shown.
-const { open } = window;
+const openLink = window.open;
 window.open = (...link) => {
   setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 100);
-  return open.apply(window, link);
+  return openLink.apply(window, link);
 };
 
 // ── Settings ───────────────────────────────────────────────────────────────
@@ -483,11 +495,13 @@ async function bytes(url) {
   return new Uint8Array(await answer.arrayBuffer());
 }
 
-const files = new Map(), missing = new Set();
+// Those that have arrived or are asked for, those without which beaker goes on for now, and those on their way
+const files = new Map(), missing = new Set(), arriving = new Set();
 function file(url) {
   if (!files.has(url)) {
     files.set(url, undefined);
-    bytes(url).then(file => {
+    arriving.add(url);
+    bytes(url).finally(() => arriving.delete(url)).then(file => {
       files.set(url, file);
       missing.delete(url);
       if (areHere()) hasTables();
@@ -527,19 +541,31 @@ function loadTables() {
 // On a later visit, they come from the cache and need no connection, so they can come before the program has been compiled.
 globalThis.caches?.match(TABLES.at(-1)).then(isStored => isStored && loadTables(), () => {});
 const FONTS = ['SourceSans3', 'Literata', 'Literata-Italic'].map(name => new URL(`${name}.ttf`, import.meta.url).href);
-let letters;
+let letters, areLettersComing = false;
 function askForLetters() {
-  letters ??= Promise.all(FONTS.map(bytes)).then(fonts => app.has_letters(...fonts), () => { letters = null; });
+  if (letters) return;
+  areLettersComing = true;
+  letters = Promise.all(FONTS.map(bytes)).then(fonts => app.has_letters(...fonts), () => { letters = null; });
+  letters.finally(() => { areLettersComing = false; });
+}
+
+// What is still to come by itself, in words: what the program waits for (see beaker-gui/src/coming.rs), and the files that the page
+// loads. When there is nothing, the page stays as it is until somebody does something. The tests wait for this.
+function open() {
+  const own = [!isRunning && 'start', !module && 'program', areLettersComing && 'letters', adding && 'photos'].filter(Boolean);
+  const coming = [...arriving].map(url => url.split('/').pop());
+  return [...new Set([...(isRunning ? app.to_come() : []), ...own, ...coming])];
 }
 
 export const beaker = {
-  keep, pick, own, tile, askForLetters, removeOwn, startAnew, address, via, push, replace, stayAwake, stored, store,
+  add, pick, own, tile, askForLetters, removeOwn, startAnew, address, via, push, replace, stayAwake, stored, store,
   cutout: name => file(`${EXAMPLES}cutouts/${name}`),
   background: name => file(background(name)),
   font: name => file(font(name)),
   isMissing: name => [background, font, list].some(url => missing.has(url(name))),
   list: name => file(list(name)),
   tablesAreHere,
+  open,
   // Loads the program of the workers.
   load,
   // Starts the worker. `program` has the functions that beaker-gui exports, once `ready` is resolved.

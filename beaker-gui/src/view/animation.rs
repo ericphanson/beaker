@@ -279,6 +279,11 @@ impl Collages {
         self.moves() || self.kind().has_ground()
     }
 
+    /// Whether a film is made that is not done yet.
+    pub fn is_filming(&self) -> bool {
+        self.share_of_gif().is_some()
+    }
+
     /// Whether everything stays as it is on the screen.
     pub fn is_at_rest(&self) -> bool {
         self.is_paused() || !self.moves()
@@ -823,14 +828,6 @@ impl Collages {
 
     pub fn is_flying(&self, bird: u32) -> bool {
         self.scenes.jointed(bird).unwrap().is_flying
-    }
-
-    /// Whether a film is made that is not done yet.
-    pub fn is_filming(&self) -> bool {
-        self.animation
-            .gif
-            .as_ref()
-            .is_some_and(|gif| gif.done.is_none())
     }
 
     pub fn gif(&self) -> Option<Arc<Vec<u8>>> {

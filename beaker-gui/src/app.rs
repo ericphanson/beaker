@@ -15,6 +15,7 @@ use egui::{Event, FocusDirection, Key, Modifiers, Ui, ViewportCommand};
 use crate::collage::cutouts::Cut;
 use crate::collage::{animation, Make};
 use crate::collection::{title, Collection, Edit, Filter, Item, Query, Shown, Within};
+use crate::coming::{Coming, NextFrame};
 use crate::examples;
 use crate::flight::Flights;
 use crate::frame::{self, Away, DrawerSize, Frame, Message};
@@ -193,6 +194,7 @@ pub struct App {
     dialog: Option<(Pick, Receiver<Vec<PathBuf>>)>,
     news: Receiver<News>,
     post: Post,
+    next_frame: NextFrame,
     /// Waits until everything is saved.
     is_closing: bool,
 }
@@ -219,6 +221,7 @@ impl App {
         folders: Folders,
     ) -> Self {
         crate::style::apply(&post.ctx);
+        let next_frame = NextFrame::new(&post.ctx);
         let config = |name: &str| folders.config.as_ref().map(|folder| folder.join(name));
         let kept = Arc::new(Kept::new(folders.cache.clone()));
         let settings = Settings::load(config("settings.json"));
@@ -277,6 +280,7 @@ impl App {
             dialog: None,
             news,
             post,
+            next_frame,
             is_closing: false,
         };
         if paths.is_empty() && work::HAS_EXAMPLES {
@@ -489,7 +493,7 @@ impl App {
     fn fetch_if_quiet(&mut self, ctx: &egui::Context) {
         /// Seconds
         const REST: f64 = 3.0;
-        if self.has_fetched || self.has_fetched_first || !work::is_fast() {
+        if !self.will_fetch() {
             return;
         }
         let is_cutting = !self.cuts.is_empty() || !self.surveys.is_empty();
@@ -511,6 +515,11 @@ impl App {
             }
             self.fetch_only(models);
         }
+    }
+
+    /// Whether that is still to come.
+    fn will_fetch(&self) -> bool {
+        !self.has_fetched && !self.has_fetched_first && work::is_fast()
     }
 
     /// How many bytes have to be downloaded for the present settings.
@@ -1521,6 +1530,7 @@ impl App {
 
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        self.next_frame.begin(&ctx);
         self.status.now = self.post.now();
         self.events(&ctx);
         self.hear(&ctx);
@@ -1564,6 +1574,49 @@ impl App {
             }
         }
         self.fetch_if_quiet(&ctx);
+    }
+
+    /// What is still to come by itself. With nothing, all stays as it is until somebody does something, apart from birds that move. What
+    /// has failed doesn't come, until somebody or beaker tries it again. Only tests ask, in a browser as well.
+    #[cfg_attr(not(any(test, target_arch = "wasm32")), expect(dead_code))]
+    pub fn to_come(&self) -> Vec<Coming> {
+        let collages = &self.views.collages;
+        let is_collage = self.nav.place == Place::Collages;
+        let has_field = is_collage && self.nav.steps().is_empty();
+        let is_cutting = !self.cuts.is_empty() || !self.surveys.is_empty();
+        let steps = self.wait.missing.steps_left();
+        let others = [
+            (Coming::Program, self.status.program.is_some()),
+            (
+                Coming::Models,
+                self.status.is_fetching() || self.will_fetch(),
+            ),
+            (Coming::Analysis, self.work.is_some()),
+            (Coming::Cutouts, is_cutting),
+            (
+                Coming::Words,
+                has_field && collages.waits_for_words(self.status.now),
+            ),
+            (Coming::Previews, is_collage && collages.has_ordered_small()),
+            (Coming::Film, is_collage && collages.is_filming()),
+            (Coming::Files, self.saving.is_some()),
+            (
+                Coming::Photos,
+                !self.tiles.is_complete() || self.full.is_reading(),
+            ),
+            (
+                Coming::Frame,
+                self.next_frame.is_soon() && !self.has_motion(),
+            ),
+        ];
+        let others = others.into_iter().filter(|(_, is_coming)| *is_coming);
+        let others = others.map(|(what, _)| what);
+        steps.map(Coming::Page).chain(others).collect()
+    }
+
+    /// Whether birds move on the open page, for which it always needs another frame.
+    pub fn has_motion(&self) -> bool {
+        self.nav.place == Place::Collages && !self.views.collages.is_at_rest()
     }
 
     /// Notes what the open page still needs, once its view is drawn.
@@ -1844,6 +1897,11 @@ impl eframe::App for App {
         #[cfg(target_arch = "wasm32")]
         crate::web::typing(0.0, 0.0, 0.0, 0.0);
         self.show(ui);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {

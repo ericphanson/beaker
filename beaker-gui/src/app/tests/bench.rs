@@ -9,11 +9,11 @@ use std::collections::VecDeque;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
 
 use egui_kittest::{Harness, HarnessBuilder};
 
 use crate::app::{App, Folders};
+use crate::coming::Coming;
 use crate::nav::{Place, Step};
 use crate::work::hands::{Hands, Next, Wake, Work};
 use crate::work::Post;
@@ -229,15 +229,10 @@ impl Inner {
     }
 }
 
-/// A delay after which the page wants to draw the next frame by itself. Later ones only change a text or make a cursor blink.
-const SOON: Duration = Duration::from_millis(100);
-
 /// The GUI in a window that nobody sees. The work on its bench goes on before each frame.
 pub struct Gui<'a> {
     window: Harness<'a, App>,
     pub bench: Bench,
-    /// After this time, somebody has asked for another frame since the last one.
-    asked: Arc<Mutex<Duration>>,
 }
 
 impl<'a> Gui<'a> {
@@ -253,18 +248,7 @@ impl<'a> Gui<'a> {
             let hands = Arc::new(bench.clone());
             App::with((Post { hands, ..post }, news), paths, folders)
         });
-        let asked = Arc::new(Mutex::new(Duration::ZERO));
-        let own = asked.clone();
-        let ask = move |info: egui::RequestRepaintInfo| {
-            let mut asked = own.lock().unwrap();
-            *asked = info.delay.min(*asked);
-        };
-        window.ctx.set_request_repaint_callback(ask);
-        Self {
-            window,
-            bench,
-            asked,
-        }
+        Self { window, bench }
     }
 
     /// Lets the others work, and draws a frame.
@@ -279,17 +263,7 @@ impl<'a> Gui<'a> {
 
     /// Draws a frame, and nobody works.
     pub fn draw(&mut self) {
-        *self.asked.lock().unwrap() = Duration::MAX;
         self.window.step();
-    }
-
-    /// When the page wants to draw the next frame if nobody touches it.
-    pub fn next_frame(&self) -> Duration {
-        let mut screens = self.window.output().viewport_output.values();
-        let own = screens
-            .next()
-            .map_or(Duration::MAX, |one| one.repaint_delay);
-        own.min(*self.asked.lock().unwrap())
     }
 }
 
@@ -335,18 +309,19 @@ pub fn watch(gui: &mut Gui, mut look: impl FnMut(&Gui)) {
     let mut calm = (0, 0.0);
     for _ in 0..3000 {
         gui.bench.work();
-        let (open, missing, next) = (gui.bench.open(), missing(gui), gui.next_frame());
+        let (open, missing) = (gui.bench.open(), missing(gui));
+        let (next, is_moving) = (&gui.state().next_frame, gui.state().has_motion());
         let time = gui.ctx.input(|input| input.time);
         calm = match (open.is_empty() && missing.is_empty(), calm) {
             (false, _) => (0, 0.0),
             (true, (0, _)) => (1, time),
             (true, (frames, since)) => (frames + 1, since),
         };
-        let is_still = calm.0 > 0 && next >= SOON;
-        if is_still || is_moving(gui) && calm.0 > 3 && time - calm.1 > 0.3 {
+        let is_still = calm.0 > 0 && !next.is_soon();
+        if is_still || is_moving && calm.0 > 3 && time - calm.1 > 0.3 {
             return;
         }
-        if next < Duration::MAX {
+        if next.delay().is_some() {
             gui.draw();
             look(gui);
         } else {
@@ -361,41 +336,34 @@ pub fn watch(gui: &mut Gui, mut look: impl FnMut(&Gui)) {
         "no end: {:?} is open, {:?} is missing, the next frame comes after {:?}: {}",
         gui.bench.open(),
         missing(gui),
-        gui.next_frame(),
+        gui.state().next_frame.delay(),
         gui.state().views.collages.state(),
     );
 }
 
-/// What the page needs and doesn't have. Some tests are the analysis themselves, or cut out the birds, and then only they know what is left.
-fn missing(gui: &Gui) -> Vec<String> {
+/// What is still to come, apart from frames. Some tests are the analysis themselves, or cut out the birds, and then only they know what is
+/// left.
+fn missing(gui: &Gui) -> Vec<Coming> {
     let app = gui.state();
     let collages = &app.views.collages;
-    let is_analyzing = app.status.is_working();
-    let wants_cutouts = !app.cuts.is_empty() || !app.surveys.is_empty();
     let is_cut_by_hand = app.cutting.is_some() && !gui.bench.has("cutouts");
     let is_cut_by_hand = is_cut_by_hand || gui.bench.is_held("cutouts");
-    let is_own = is_analyzing || is_cut_by_hand;
+    let is_own = app.status.is_working() || is_cut_by_hand;
     let step = app.nav.steps().last();
     let is_hidden = matches!(step, Some(Step::Places | Step::Background));
     let is_page = app.nav.place == Place::Collages && !is_hidden;
-    let page = app.wait.missing;
-    let all = [
-        ("the analysis".into(), app.work.is_some()),
-        ("a file".into(), app.saving.is_some()),
-        ("cutouts".into(), wants_cutouts && !is_cut_by_hand),
-        ("the film".into(), is_page && collages.is_filming()),
-        (format!("{page:?}"), !is_own && !page.is_empty()),
-        (
-            "the picture".into(),
-            is_own && is_page && collages.is_arranging(),
-        ),
-    ];
-    let all = all.into_iter().filter(|(_, is_missing)| *is_missing);
-    all.map(|(name, _)| name).collect()
-}
-
-/// Whether birds fly through the picture or move in it.
-fn is_moving(gui: &Gui) -> bool {
-    let app = gui.state();
-    app.nav.place == Place::Collages && !app.views.collages.is_at_rest()
+    let mut all = app.to_come();
+    all.retain(|what| match what {
+        Coming::Page(_) => !is_own,
+        Coming::Cutouts => !is_cut_by_hand,
+        Coming::Film => is_page,
+        // The bench knows whether it makes them.
+        Coming::Previews | Coming::Photos => false,
+        Coming::Frame => false,
+        _ => true,
+    });
+    if is_own && is_page && collages.is_arranging() {
+        all.push(Coming::Page("the picture".into()));
+    }
+    all
 }

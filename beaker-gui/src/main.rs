@@ -14,6 +14,7 @@ mod app;
 mod bones;
 mod collage;
 mod collection;
+mod coming;
 // Only the site has them, but tests and the list of sources use them everywhere.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 mod examples;

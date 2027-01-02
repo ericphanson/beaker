@@ -7,15 +7,37 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import playwright from 'playwright';
-import { answer, begin, empty, open, order, SITE, started } from './orders.mjs';
+import { again, answer, calm, choose, empty, fill, littleMemory, open, order, sample, SITE } from './orders.mjs';
 import { serve } from './serve.mjs';
 
-const shot = path => ({
-  photo: 0, path, relative: path, record: { photo: path }, birds: [], stars: null, is_decided: false, species: null,
-});
+const [SHOT] = sample('Save').shots;
+
+// Waits until this photo is in the list of those that are stored.
+const isStored = (page, path) => page.waitForFunction(async path => {
+  try {
+    let folder = await navigator.storage.getDirectory();
+    for (const name of ['beaker', 'gui']) folder = await folder.getDirectoryHandle(name);
+    return (await (await (await folder.getFileHandle('photos.jsonl')).getFile()).text()).includes(JSON.stringify(path));
+  } catch {
+    return false; // Nothing is stored yet
+  }
+}, path);
+
+// Adds photos of one color, each with this many bytes at the end, and returns the paths that beaker gives them.
+const add = (page, names, color, more = 0) => page.evaluate(async ([names, color, more]) => {
+  window.added = await Promise.all(names.map(name => photo(name, color, { more })));
+  return beaker.add(added);
+}, [names, color, more]);
+
+// Waits until the worker says that all photos are stored, or that this many are not. A file has its full size some time before that.
+const isCopied = (page, others = 0) => page.waitForFunction(others => {
+  const own = told.findLast(({ own }) => own)?.own;
+  const { paths, without_original } = JSON.parse(own ?? '{"paths":[]}');
+  return paths.length > 0 && without_original === others;
+}, others);
 
 for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
-  describe(name, { timeout: 300_000 }, () => {
+  describe(name, { timeout: 600_000 }, () => {
     let folder, context, server;
     before(async () => { server = await serve(() => SITE); });
     after(() => server.close());
@@ -23,6 +45,8 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       // Without a profile, WebKit stores no files
       folder = mkdtempSync(join(tmpdir(), 'profile-'));
       context = await playwright[name].launchPersistentContext(folder);
+      // Chromium says that the connection is good, and then the page downloads models.
+      await context.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: undefined }));
     });
     afterEach(async () => {
       await context.close();
@@ -33,14 +57,13 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       const log = [], own = await serve(() => SITE, 0, { log });
       t.after(() => own.close());
       const page = await context.newPage();
-      const ready = () => page.waitForFunction(() => crossOriginIsolated && window.started && !beaker.program());
       const programs = () => log.splice(0).filter(({ path }) => path.endsWith('.wasm.zst')).map(({ status }) => status);
       const isKept = () => page.evaluate(async () => {
         const beaker = await (await navigator.storage.getDirectory()).getDirectoryHandle('beaker', { create: true });
         return beaker.getDirectoryHandle('old').then(() => true, () => false);
       });
       await page.goto(`${own.address}#species!settings`);
-      await ready();
+      await calm(page);
       assert.deepEqual(programs(), [200, 200]);
       await page.evaluate(async () => {
         localStorage.setItem('beaker settings', '{"size":"Large"}');
@@ -51,98 +74,78 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
       const loaded = page.waitForEvent('load');
       await page.evaluate(() => { beaker.startAnew(); });
       await loaded;
-      await ready();
+      await calm(page);
       assert(!await isKept());
       assert.deepEqual(programs(), [200, 200]);
       assert.equal(await page.evaluate(() => location.hash + localStorage.getItem('beaker settings')), '{"size":"Large"}');
     });
 
     test('photos of the same name from two tabs are two photos', async () => {
-      const tabs = [];
-      for (let k = 0; k < 2; k++) {
-        const page = await context.newPage();
+      const tabs = await Promise.all([1, 2].map(() => context.newPage()));
+      for (const page of tabs) {
         await page.goto(server.address);
-        await started(page);
-        tabs.push(page);
+        await calm(page);
       }
-      const paths = [];
-      for (const [k, page] of tabs.entries()) {
-        const chooser = page.waitForEvent('filechooser');
-        await page.evaluate(() => { window.picked = beaker.pick(false); });
-        const buffer = Buffer.alloc(100 + k);
-        await (await chooser).setFiles({ name: 'image.jpg', mimeType: 'image/jpeg', buffer });
-        paths.push(...await page.evaluate(() => picked));
-        await page.evaluate(path => beaker.order(JSON.stringify([99, {
-          Open: { paths: [path], options: {}, failed: [], may_download: false, is_first: true, run: 1 },
-        }])), paths.at(-1));
-        await page.waitForTimeout(1000); // Until it is stored
+      const file = join(folder, 'image.jpg');
+      for (const [k, path] of ['photos/image.jpg', 'photos/image (2).jpg'].entries()) {
+        await tabs[k].bringToFront();
+        writeFileSync(file, Buffer.alloc(100 + k));
+        await (await choose(tabs[k]))([file]);
+        await isStored(tabs[k], path);
       }
-      assert.deepEqual(paths, ['image.jpg', 'image (2).jpg']);
     });
 
-    test('photos that are added before the program of the workers wait for it', async () => {
+    test('photos that are added before the program of the workers wait for it', async t => {
       let isBroken = true;
       const server = await serve(path => (isBroken && path.includes('beaker-work') ? null : SITE));
+      t.after(() => server.close());
       const page = await context.newPage();
+      // As on a slow phone, the first attempt to load that program fails before the GUI has started.
+      await page.addInitScript(() => {
+        const { instantiate } = WebAssembly;
+        WebAssembly.instantiate = async (...details) => {
+          const hasFailed = () => window.beaker && JSON.parse(beaker.program()).problem;
+          while (!hasFailed()) await new Promise(resolve => requestAnimationFrame(resolve));
+          return instantiate.apply(WebAssembly, details);
+        };
+      });
       await page.goto(server.address);
-      await page.waitForFunction(() => crossOriginIsolated && window.started && JSON.parse(beaker.program()).problem);
       // Until then, the page makes the tiles of the examples.
+      await calm(page, ['program']);
       const tile = await page.evaluate(async () => {
         const pixels = await beaker.tile('examples/small/killdeer-197056501.webp', [100, 50, 400, 300], 40, 30);
         return [pixels.length, pixels[3], new Set(pixels).size];
       });
       assert.deepEqual(tile.slice(0, 2), [40 * 30 * 4, 255]);
       assert.ok(tile[2] > 50, `${tile[2]} values`);
-      const chooser = page.waitForEvent('filechooser');
-      await page.evaluate(() => { window.picked = beaker.pick(false); });
-      await (await chooser).setFiles({ name: 'early.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(100) });
-      await page.evaluate(async () => beaker.order(JSON.stringify([99, {
-        Open: { paths: await picked, options: {}, failed: [], may_download: false, is_first: true, run: 1 },
-      }])));
+      const file = join(folder, 'early.jpg');
+      writeFileSync(file, Buffer.alloc(100));
+      await (await choose(page, ['program']))([file]);
       isBroken = false;
-      await page.waitForFunction(() => !beaker.program());
-      await page.waitForFunction(async () => {
-        try {
-          let folder = await navigator.storage.getDirectory();
-          for (const name of ['beaker', 'gui']) folder = await folder.getDirectoryHandle(name);
-          return (await (await (await folder.getFileHandle('photos.jsonl')).getFile()).text()).includes('early.jpg');
-        } catch {
-          return false; // Nothing is stored yet
-        }
-      });
-      server.close();
+      await isStored(page, 'photos/early.jpg');
     });
 
     test('a photo with the name of a removed one is another photo', async () => {
       const page = await empty(context, server.address);
-      await begin(page);
       const colors = [];
       for (const [k, color] of ['red', 'blue'].entries()) {
-        await page.evaluate(async ([k, color]) => {
-          worker.postMessage(['files', [['image.jpg', await photo('image.jpg', color, { more: k })]]]);
-        }, [k, color]);
-        await open(page, k, ['image.jpg']);
-        await order(page, k, { Full: [0, 'image.jpg', 300] });
+        const [path] = await add(page, ['image.jpg'], color, k);
+        await open(page, k, [path]);
+        await order(page, k, 'Full', [0, path, 300]);
         const [, [red, , blue]] = await answer(page, k, 'Full');
-        colors.push(red > blue ? 'red' : 'blue');
-        await page.evaluate(() => worker.postMessage(['removeOwn']));
+        colors.push([path, red > blue ? 'red' : 'blue']);
+        await page.evaluate(() => beaker.removeOwn([]));
       }
-      assert.deepEqual(colors, ['red', 'blue']);
+      assert.deepEqual(colors, [['image.jpg', 'red'], ['image.jpg', 'blue']]);
     });
 
     test('half a copy of a photo is made whole when the photo is added again', async () => {
       const page = await empty(context, server.address);
-      const add = async () => {
-        await begin(page);
-        await page.evaluate(async () => {
-          window.image ??= await photo('image.jpg', 'red', { more: 3e6 });
-          worker.postMessage(['files', [['image.jpg', image]]]);
-        });
-        await open(page, 1, ['image.jpg']);
-        await answer(page, 1, 'Ended');
-        await page.waitForFunction(async () => (await originals())[0] === image.size, null, { timeout: 10_000 });
+      const keep = async () => {
+        await open(page, 1, await add(page, ['image.jpg'], 'red', 3e6));
+        await isCopied(page);
       };
-      await add();
+      await keep();
       // As if the tab was closed while it was copied
       await page.evaluate(async () => {
         worker.terminate();
@@ -160,46 +163,43 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
         cutter.postMessage(0);
         await new Promise(resolve => { cutter.onmessage = resolve; });
       });
-      await begin(page);
+      await again(page);
       await open(page, 1, ['image.jpg']);
-      await page.waitForFunction(() => told.some(({ own }) => own && JSON.parse(own).without_original === 1), null, { timeout: 10_000 });
-      await add();
+      await isCopied(page, 1);
+      await keep();
+      assert.deepEqual(await page.evaluate(() => originals()), [await page.evaluate(() => added[0].size)]);
     });
 
     test('photos that are stored can be opened after their card is gone', async () => {
       const page = await empty(context, server.address);
-      const path = join(folder, 'image.jpg');
+      const file = join(folder, 'image.jpg');
       const bytes = await page.evaluate(async () => [...await (await photo('image.jpg', 'red')).bytes()]);
-      writeFileSync(path, Buffer.from(bytes));
-      await page.setInputFiles('input', path);
-      await begin(page);
-      await page.evaluate(() => {
-        window.image = document.querySelector('input').files[0];
-        worker.postMessage(['files', [['image.jpg', image]]]);
+      writeFileSync(file, Buffer.from(bytes));
+      await page.setInputFiles('input', file);
+      const [path] = await page.evaluate(() => {
+        window.added = document.querySelector('input').files;
+        return beaker.add(added);
       });
-      await open(page, 1, ['image.jpg']);
-      await answer(page, 1, 'Ended');
-      await page.waitForFunction(async () => (await originals())[0] === image.size);
-      rmSync(path);
-      await order(page, 2, { Full: [0, 'image.jpg', 300] });
+      await open(page, 1, [path]);
+      await isCopied(page);
+      rmSync(file);
+      await order(page, 2, 'Full', [0, path, 300]);
       const [[, result]] = await answer(page, 2, 'Full');
       assert.ok(result.Ok, JSON.stringify(result));
     });
 
     test('photos appear before all of them are copied', async () => {
       const page = await empty(context, server.address);
-      await begin(page);
       const paths = Array.from({ length: 8 }, (_, k) => `${k}.jpg`);
-      await page.evaluate(async paths => {
-        const all = await Promise.all(paths.map(path => photo(path, 'red', { more: 40e6 })));
-        // How many are copied when the first one appears
+      await add(page, paths, 'red', 40e6);
+      // How many are copied when the first one appears
+      await page.evaluate(() => {
         window.copied = new Promise(resolve => {
-          window.hears = answer => {
-            if (answer?.Read) resolve(originals().then(sizes => sizes.filter(size => size > 40e6).length));
-          };
+          worker.addEventListener('message', () => {
+            if (told.some(({ kind }) => kind === 'Read')) resolve(originals().then(sizes => sizes.filter(size => size > 40e6).length));
+          });
         });
-        worker.postMessage(['files', all.map(file => [file.name, file])]);
-      }, paths);
+      });
       await open(page, 1, paths);
       const copied = await page.evaluate(() => copied);
       assert.ok(copied < paths.length, `${copied} are copied`);
@@ -207,89 +207,68 @@ for (const name of (process.env.BROWSERS ?? 'chromium,webkit').split(',')) {
 
     test('files of a save that was stopped do not get into the next one', async () => {
       const page = await empty(context, server.address);
-      await begin(page);
       const paths = Array.from({ length: 20 }, (_, k) => `${k}.jpg`);
-      await page.evaluate(async paths => {
-        const all = await Promise.all(paths.map(path => photo(path, 'red', { more: 20e6 })));
-        worker.postMessage(['files', all.map(file => [file.name, file])]);
-      }, paths);
-      const save = paths => order(page, 1, { Save: { plan: {}, shots: paths.map(shot), options: {} } });
+      await add(page, paths, 'red', 20e6);
+      const shot = path => fill(SHOT, { path, relative: path, record: { photo: path } });
+      const save = paths => order(page, 1, 'Save', { shots: paths.map(shot) });
       await save(paths.slice(0, 5));
-      await page.waitForFunction(() => told.some(({ answer }) => answer?.Saving?.Saving?.done));
+      await page.waitForFunction(() => told.some(({ kind, value }) => kind === 'Saving' && value.Saving?.done));
       await save(paths.slice(5, 10));
       await save(paths.slice(10));
-      await page.waitForFunction(() => told.some(({ made }) => made));
-      const names = await page.evaluate(() => told.find(({ made }) => made).made.files.map(file => file.name));
-      assert.deepEqual(names, paths.slice(10));
+      const made = await page.waitForFunction(() => told.find(({ made }) => made)?.made.files.map(({ name }) => name));
+      assert.deepEqual(await made.jsonValue(), paths.slice(10));
     });
 
     test('a browser without storage still knows the decisions', async () => {
       const none = "{ value: () => Promise.reject(new Error('no storage')) }";
-      const before = `Object.defineProperty(navigator.storage, 'getDirectory', ${none});`;
-      const page = await empty(context, server.address, { before });
-      await begin(page);
-      await page.evaluate(async () => {
-        worker.postMessage(['files', [['image.jpg', await photo('image.jpg', 'red')]]]);
+      const page = await empty(context, server.address, {
+        'worker.js': text => `${text}\nObject.defineProperty(navigator.storage, 'getDirectory', ${none});`,
       });
-      await open(page, 1, ['image.jpg']);
+      await open(page, 1, await add(page, ['image.jpg'], 'red'));
       await answer(page, 1, 'Known');
-      await page.evaluate(() => worker.postMessage(['append', 'decisions.jsonl', '{"photo":"image.jpg","stars":4}']));
+      await page.evaluate(() => beaker.append('decisions.jsonl', '{"photo":"image.jpg","stars":4}'));
       await open(page, 2, ['image.jpg']);
       const [[, entries]] = await answer(page, 2, 'Known');
       assert.equal(entries['image.jpg']?.stars, 4);
     });
 
     test('birds are cut out after the analysis was stopped', async t => {
-      const [line, log] = [{ bits: 1e9, trip: 1 }, []];
-      const server = await serve(() => SITE, 0, { line, log });
+      const line = { bits: 1e9, trip: 1 };
+      const server = await serve(() => SITE, 0, { line });
       t.after(() => server.close());
-      const asked = () => log.filter(({ path }) => path.endsWith('.model')).length;
-      const page = await empty(context, server.address, { hasLittleMemory: true });
-      await begin(page);
-      await page.evaluate(async () => {
-        worker.postMessage(['files', [['image.jpg', await photo('image.jpg', 'red')]]]);
-      });
+      const areAsked = count => server.seen(log => log.filter(({ path }) => path.endsWith('.model')).length === count);
+      const page = await empty(context, server.address, littleMemory);
+      const [path] = await add(page, ['image.jpg'], 'red');
+      await page.evaluate(() => beaker.programIsHere);
       line.bits = 1e6;
-      await open(page, 1, ['image.jpg'], { may_download: true });
-      const until = async (is, what) => {
-        for (let wait = 0; !is(); wait += 100) {
-          assert.ok(wait < 10_000, what);
-          await page.waitForTimeout(100);
-        }
-      };
-      await until(() => asked() === 1, 'the detector is downloaded');
-      const bird = { bbox: { x1: 50, y1: 50, x2: 250, y2: 150 }, confidence: 0.9 };
-      const cut = { number: 0, path: 'image.jpg', width: 300, index: 0, bird, has_round: false, has_cutout: false, with_joints: false, is_rest: false };
-      await order(page, 1, { Cut: { wants: { cuts: [cut], surveys: [] }, options: {} } });
+      await open(page, 1, [path], { may_download: true });
+      await areAsked(1); // The detector
+      const { wants: { cuts: [cut] } } = sample('Cut');
+      await order(page, 1, 'Cut', { wants: { cuts: [fill(cut, { path })], surveys: [] } });
       await answer(page, 1, 'Cut');
-      await order(page, 1, { Stop: 1 });
-      await until(() => asked() === 2, 'the model for cutouts is downloaded');
+      await order(page, 1, 'Stop', 1);
+      await areAsked(2); // The model for cutouts
     });
 
     test('a page that nobody looks at may be closed by the phone', async () => {
-      await context.addInitScript(() => {
-        const Real = Worker;
-        window.workers = [];
-        window.Worker = class extends Real {
-          constructor(...details) {
-            super(...details);
-            workers.push(this);
-          }
-        };
+      const page = await empty(context, server.address);
+      // A photo is large from about 20 megapixels on, and one is noted while the worker has it.
+      await page.evaluate(() => {
+        window.noted = new Promise(resolve => {
+          worker.addEventListener('message', ({ data }) => {
+            if (!data.holds) return;
+            const show = is => {
+              Object.defineProperty(document, 'hidden', { value: !is, configurable: true });
+              document.dispatchEvent(new Event('visibilitychange'));
+              return JSON.parse(localStorage.getItem('beaker large photo')).path ?? null;
+            };
+            resolve([show(true), show(false), show(true)]);
+          });
+        });
       });
-      const page = await context.newPage();
-      await page.goto(server.address);
-      await started(page);
-      const noted = await page.evaluate(() => {
-        const show = is => {
-          Object.defineProperty(document, 'hidden', { value: !is, configurable: true });
-          document.dispatchEvent(new Event('visibilitychange'));
-          return JSON.parse(localStorage.getItem('beaker large photo')).path;
-        };
-        workers[0].onmessage({ data: { holds: 'large.jpg' } });
-        return [show(true), show(false), show(true)];
-      });
-      assert.deepEqual(noted, ['large.jpg', null, 'large.jpg'].map(path => path ?? undefined));
+      const [path] = await page.evaluate(async () => beaker.add([await photo('large.jpg', 'red', { size: [6000, 4000] })]));
+      await order(page, 1, 'Full', [0, path, 300]);
+      assert.deepEqual(await page.evaluate(() => noted), [path, null, path]);
     });
   });
 }

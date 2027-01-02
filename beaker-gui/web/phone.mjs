@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import playwright from 'playwright';
-import { SITE, started } from './orders.mjs';
+import { calm, choose, heard, listen, SITE } from './orders.mjs';
 import { serve } from './serve.mjs';
 
 const PHOTOS = join(import.meta.dirname, '../examples');
@@ -60,46 +60,20 @@ test('a phone that returns no memory cuts out all birds', async context => {
   const [page] = browser.pages();
   const warnings = [];
   page.on('console', message => message.type() === 'warning' && warnings.push(message.text()));
-  await page.addInitScript(() => {
-    window.answers = {};
-    window.wanted = []; // The birds that the collage has asked for, except for those of which it only wants the joints
-    const Real = Worker;
-    window.Worker = class extends Real {
-      constructor(...details) {
-        super(...details);
-        this.addEventListener('message', ({ data }) => {
-          for (const [kind, answer] of Object.entries(data.text ? JSON.parse(data.text)[1] : {})) (answers[kind] ??= []).push(answer);
-        });
-      }
-      postMessage(message, ...others) {
-        const order = Array.isArray(message) && message.find(part => typeof part === 'string' && part.includes('{"Cut":'));
-        const cuts = order ? JSON.parse(order)[1].Cut.wants.cuts : [];
-        wanted = [...new Set([...wanted, ...cuts.filter(cut => !cut.has_cutout).map(cut => cut.number)])];
-        super.postMessage(message, ...others);
-      }
-    };
-  });
-  const heard = kind => page.waitForFunction(kind => answers[kind]?.at(-1), kind, { timeout: 120_000 }).then(answer => answer.jsonValue());
+  await listen(page);
   await page.goto(`${server.address}#photos`);
-  await started(page);
-
   const photos = readdirSync(PHOTOS).filter(name => name.endsWith('.webp')).slice(0, 8).map(name => join(PHOTOS, name));
-  const { width } = page.viewportSize();
-  const tap = (x, y) => page.touchscreen.tap(x, y);
-  const taps = setInterval(() => tap(width - 70, 25), 2000); // "Add photos", once it is there
-  const chooser = await page.waitForEvent('filechooser', { timeout: 60_000 });
-  clearInterval(taps);
-  await chooser.setFiles(photos);
-  const ended = await heard('Ended');
+  await (await choose(page))(photos);
+  await calm(page);
   await page.evaluate(() => { location.hash = '#collages'; });
-  // First, each bird comes as a round piece of its photo
-  const isDone = () => wanted.length > 0 && wanted.every(bird => answers.Cut?.some(([other, { Ok }]) => other === bird && !Ok?.[2]));
-  await page.waitForFunction(isDone, null, { timeout: 120_000 });
-  await page.waitForTimeout(3000);
+  await calm(page);
   await page.screenshot({ path: join(tmpdir(), 'phone.png') });
-  const [wanted, cutOut] = await page.evaluate(() => [wanted, answers.Cut.filter(([, { Ok }]) => Ok?.[2] === false).map(([bird]) => bird)]);
+  const ends = await heard(page, 'Ended');
+  const cuts = (await heard(page, 'Cut')).map(([bird, result]) => [bird, result.Err ?? (result.Ok[2] ? 'round' : 'cut out')]);
   const report = `${reserved / 2 ** 30} GB reserved, ${refused} times refused\n${warnings.join('\n')}`;
   console.log(report);
-  assert.deepEqual(ended, { Ok: null }, report);
-  assert.ok(wanted.length > 4 && wanted.every(bird => cutOut.includes(bird)), `wanted ${wanted}, cut out ${cutOut}\n${report}`);
+  assert.ok(ends.length > 0 && ends.every(end => 'Ok' in end), `${JSON.stringify(ends)}\n${report}`);
+  // First, each bird comes as a round piece of its photo.
+  const last = new Map(cuts);
+  assert.ok(last.size > 4 && [...last.values()].every(how => how === 'cut out'), `${JSON.stringify([...last])}\n${report}`);
 });

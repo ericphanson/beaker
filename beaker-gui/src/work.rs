@@ -33,6 +33,8 @@ use crate::save::{Plan, Shot};
 pub mod cuts;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hands;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod messages;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
