@@ -171,7 +171,7 @@ If something is missing:
 | Problem | Reason |
 |---|---|
 | No comment on a pull request | It changes nothing that belongs to the site, or Web has not succeeded yet |
-| "could not be published" | See the warnings in the log of Pages. For example, a model is not in a release yet, or a build exceeds 100 MB zipped, 110 MB unpacked or 500 files |
+| "could not be published" | See the warnings in the log of Pages. For example, a model is not in a release yet, or adding the preview would put the whole site over [GitHub’s 1 GB limit](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) |
 | The preview of a closed pull request is still there | GitHub does not start workflows for a pull request with conflicts. The next deployment removes it, and deleting the branch starts one |
 | Pages fails in the job `visit` | The new site is published, but `live.mjs` has found something wrong. Its log has one line for each problem, and the artifact `visit-phone` or `visit-computer` has a screenshot for each |
 | Pages fails with "the build has expired" | Artifacts are kept for 90 days. Run Web on `main`: `gh workflow run web.yml --ref main` |

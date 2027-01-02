@@ -11,13 +11,13 @@ executed, and a bad build is left out without stopping the others.
 """
 
 import hashlib
-import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -30,24 +30,21 @@ LABEL = "preview"  # Publishes the preview of a pull request from a fork
 MARK = "<!-- preview -->"
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")
 
-MB = 1_000_000
-ARCHIVE_LIMIT, MODEL_LIMIT = 100 * MB, 100 * MB
-BUILD_LIMIT = 110 * MB  # Unpacked, including the game and its art and sound.
-SITE_LIMIT = 900 * MB  # GitHub allows 1 GB
-FILE_COUNT_LIMIT = 500
+SITE_LIMIT = 1_000_000_000  # GitHub Pages allows 1 GB for the entire published site.
 
 
-def gh(path, *options, limit=100 * MB):
-    """Calls GitHub's API with the token in GH_TOKEN."""
+def gh(path, *options, output=None):
+    """Calls GitHub's API with the token in GH_TOKEN. Write archives straight to disk."""
     command = ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}", *options]
     for wait in [2, 10, None]:
-        with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
-            answer = process.stdout.read(limit + 1)
-            if len(answer) > limit:
-                process.kill()
-                raise ValueError(f"{path} is larger than {limit} bytes")
-        if process.returncode == 0:
-            return answer
+        if output is not None:
+            output.seek(0)
+            output.truncate()
+        result = subprocess.run(
+            command, stdout=output if output is not None else subprocess.PIPE
+        )
+        if result.returncode == 0:
+            return result.stdout
         if wait:
             time.sleep(wait)
     raise ValueError(f"GitHub's API does not answer to {path}")
@@ -57,9 +54,10 @@ def api(path, *options):
     return json.loads(gh(path, *options))
 
 
-def fetch(url):
-    with urlopen(url, timeout=60) as response:
-        return response.read(MODEL_LIMIT + 1)
+def space(site):
+    return SITE_LIMIT - sum(
+        file.stat().st_size for file in site.rglob("*") if file.is_file()
+    )
 
 
 def require(condition, problem):
@@ -101,13 +99,12 @@ def approved(pull, run, artifact):
     return run["head_sha"] == pull["head"]["sha"] and artifact["created_at"] < last
 
 
-def unpack(archive, folder):
-    with zipfile.ZipFile(io.BytesIO(archive)) as build:
+def unpack(archive, folder, room):
+    with zipfile.ZipFile(archive) as build:
         files = [file for file in build.infolist() if not file.is_dir()]
-        require(len(files) <= FILE_COUNT_LIMIT, f"{len(files)} files")
         # `zipfile` never writes more than this size, whatever the compressed data contains.
         size = sum(file.file_size for file in files)
-        require(size <= BUILD_LIMIT, f"{size} bytes")
+        require(size <= room, f"{size} bytes unpacked, {room} left on the site")
         for file in files:
             parts = file.filename.split("/")
             require(
@@ -118,24 +115,55 @@ def unpack(archive, folder):
             with build.open(file) as source, target.open("xb") as copy:
                 shutil.copyfileobj(source, copy)
     require((folder / "index.html").is_file(), "no index.html")
+    return size
 
 
-def add_models(build, site):
+def download_model(path, target, md5, room):
+    """Stream a model to disk. Only Pages needs to account for space on the site."""
+    digest = hashlib.md5()
+    with urlopen(MODELS + path, timeout=60) as source, target.open("wb") as copy:
+        while data := source.read(64 * 1024):
+            if room is not None:
+                room -= len(data)
+                require(room >= 0, f"no room on the site for model {path}")
+            digest.update(data)
+            copy.write(data)
+    require(digest.hexdigest() == md5, f"wrong checksum for model {path}")
+    return room
+
+
+def add_models(build, site, room=None):
     """Downloads what models.md5 lists, lines of `MD5  RELEASE/FILE`, to the same path in models/."""
     listed = build / "models.md5"
-    for line in listed.read_text().splitlines() if listed.exists() else []:
-        md5, path = line.split()
-        parts = path.split("/")
-        require(len(parts) == 2 and all(map(NAME.fullmatch, parts)), f"model {path!r}")
-        target = site.joinpath("models", *parts)
-        if target.exists() and hashlib.md5(target.read_bytes()).hexdigest() == md5:
-            continue
-        model = fetch(MODELS + path)
-        require(
-            hashlib.md5(model).hexdigest() == md5, f"wrong checksum for model {path}"
-        )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(model)
+    if not listed.exists():
+        return
+
+    # A rejected preview must not leave its models behind or change a shared model.
+    pending = {}
+    with tempfile.TemporaryDirectory(dir=site) as temporary, listed.open() as models:
+        for number, line in enumerate(models):
+            md5, path = line.split()
+            parts = path.split("/")
+            require(
+                len(parts) == 2 and all(map(NAME.fullmatch, parts)), f"model {path!r}"
+            )
+            target = site.joinpath("models", *parts)
+            existing = pending.get(target, target)
+            if existing.exists():
+                with existing.open("rb") as model:
+                    if hashlib.file_digest(model, "md5").hexdigest() == md5:
+                        continue
+                require(build == site, f"conflicting model {path}")
+                if room is not None:
+                    room += existing.stat().st_size
+
+            download = Path(temporary) / str(number)
+            room = download_model(path, download, md5, room)
+            pending[target] = download
+
+        for target, download in pending.items():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            download.replace(target)
 
 
 def add(artifact, folder, site):
@@ -144,10 +172,11 @@ def add(artifact, folder, site):
             not artifact["expired"], "the build has expired, run the workflow Web again"
         )
         folder.mkdir(parents=True)
-        unpack(gh(f"actions/artifacts/{artifact['id']}/zip", limit=ARCHIVE_LIMIT), folder)
-        add_models(folder, site)
-        size = sum(file.stat().st_size for file in site.rglob("*") if file.is_file())
-        require(size <= SITE_LIMIT, "the site has no room for it")
+        with tempfile.TemporaryFile() as archive:
+            gh(f"actions/artifacts/{artifact['id']}/zip", output=archive)
+            room = space(site)
+            size = unpack(archive, folder, room)
+        add_models(folder, site, room - size)
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise
@@ -158,7 +187,8 @@ def is_live(commit, address):
     more slashes for another file."""
     slashes = "/" * (1 + int(time.time()) // 5 % 100)
     try:
-        now = fetch(f"{address}{slashes}commit.txt").decode().split()
+        with urlopen(f"{address}{slashes}commit.txt", timeout=60) as response:
+            now = response.read().decode().split()
     except OSError:
         return False
     return bool(now) and commit.startswith(now[0])
@@ -211,17 +241,18 @@ def add_preview(number, build, site, address):
     import segno  # Only here, so that the other commands need nothing but Python
 
     run, artifact = build
+    url, code = f"{address}pr/{number}/", f"qr/{number}.png"
     try:
+        segno.make_qr(url).save(str(site / code), scale=5)
         add(artifact, site / "pr" / str(number), site)
     except Exception as error:
+        (site / code).unlink(missing_ok=True)
         print(f"::warning::#{number} is left out: {str(error)!r}")
         return (
             f"The preview of commit {run['head_sha']} could not be published. The log of the workflow Pages "
             "has the reason."
         )
     print(f"#{number}: {run['head_sha']}")
-    url, code = f"{address}pr/{number}/", f"qr/{number}.png"
-    segno.make_qr(url).save(str(site / code), scale=5)
     return (
         f"**Preview:** {url}\n\nBuilt from commit {run['head_sha']}. To open it on a phone, scan this code:"
         f'\n\n<img src="{address}{code}" width="165" alt="QR code for {url}">'

@@ -97,7 +97,7 @@ class GitHub:
             }
         )
 
-    def gh(self, path, *options, limit=100 * pages.MB):
+    def gh(self, path, *options, output=None):
         url = urlsplit(path)
         query = {key: values[0] for key, values in parse_qs(url.query).items()}
         match url.path.split("/"):
@@ -117,9 +117,11 @@ class GitHub:
                 ]
                 answer = {"artifacts": found}
             case ["actions", "artifacts", artifact, "zip"]:
-                return next(
+                data = next(
                     a["data"] for a in self.artifacts if a["id"] == int(artifact)
                 )
+                output.write(data)
+                return
             case ["pulls"]:
                 answer = self.pulls
             case ["issues", "comments"]:
@@ -142,17 +144,17 @@ class Pages(unittest.TestCase):
         environment = {"GITHUB_REPOSITORY": "x/y", "GITHUB_REPOSITORY_ID": str(HERE)}
         for change in [
             patch.object(pages, "gh", self.github.gh),
-            patch.object(pages, "fetch", self.fetch),
+            patch.object(pages, "urlopen", self.urlopen),
             patch.dict(os.environ, environment),
         ]:
             change.start()
             self.addCleanup(change.stop)
 
-    def fetch(self, url):
+    def urlopen(self, url, timeout):
         if url.startswith(ADDRESS):
-            return self.published
+            return io.BytesIO(self.published)
         self.fetched.append(url)
-        return MODEL
+        return io.BytesIO(MODEL)
 
     def assemble(self):
         self.comments, self.commit = pages.assemble(self.site)
@@ -220,15 +222,36 @@ class Pages(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.assemble()
 
-    def test_unpacked_limit_counts_the_contents_of_every_file(self):
+    def test_unpacked_files_must_fit_the_space_left_on_the_site(self):
         data = archive({"index.html": b"x" * 1000, "tree": b"y" * 100})
         self.assertLess(len(data), 1000)
-        with patch.object(pages, "BUILD_LIMIT", 1099):
-            with self.assertRaisesRegex(ValueError, "1100 bytes"):
-                pages.unpack(data, self.site)
-        with patch.object(pages, "BUILD_LIMIT", 1100):
-            pages.unpack(data, self.site)
+        with self.assertRaisesRegex(ValueError, "1100 bytes"):
+            pages.unpack(io.BytesIO(data), self.site, 1099)
+        self.assertFalse(self.site.exists())
+        pages.unpack(io.BytesIO(data), self.site, 1100)
         self.assertEqual((self.site / "tree").stat().st_size, 100)
+
+    def test_a_build_can_have_many_small_files(self):
+        self.github.build("main", 1, site(**{str(i): "bird" for i in range(501)}))
+        self.assertEqual(len(self.assemble()), 503)
+
+    def test_models_share_the_space_left_after_unpacking(self):
+        listed = f"{MD5}  v1/a.onnx\n{MD5}  v1/b.onnx\n"
+        self.github.build("main", 1, site(**{"models.md5": listed}))
+        size = len(b"hellorun()") + len(listed) + 2 * len(MODEL)
+        with patch.object(pages, "SITE_LIMIT", size - 1):
+            with self.assertRaisesRegex(ValueError, "no room.*v1/b.onnx"):
+                self.assemble()
+        with patch.object(pages, "SITE_LIMIT", size):
+            self.assemble()
+            self.assertEqual(pages.space(self.site), 0)
+
+    def test_failed_previews_leave_no_models_or_codes(self):
+        listed = f"{MD5}  v1/a.onnx\n{'0' * 32}  v1/b.onnx\n"
+        self.github.build("main", 1, site())
+        self.github.build("a", 1, site(**{"models.md5": listed}), "pull_request")
+        self.github.pull(1, "a")
+        self.assertEqual(self.assemble().keys(), {"index.html", "app/app.js"})
 
     def test_bad_builds_do_not_stop_the_others(self):
         hello = {"index.html": "hello"}
@@ -245,8 +268,7 @@ class Pages(unittest.TestCase):
             "file as a directory": archive(
                 {"index.html/a": "bad", "index.html": "bad"}
             ),
-            "bomb": archive(hello | {"zeros": bytes(pages.BUILD_LIMIT)}),
-            "many files": archive(hello | {str(i): "" for i in range(501)}),
+            "bomb": archive(hello | {"zeros": bytes(10_000)}),
             "wrong checksum": site(**{"models.md5": f"{'0' * 32}  v1/a.onnx\n"}),
             "model elsewhere": site(**{"models.md5": f"{MD5}  ../../evil/a.onnx\n"}),
             "model without a release": site(**{"models.md5": f"{MD5}  a.onnx\n"}),
@@ -258,7 +280,8 @@ class Pages(unittest.TestCase):
             self.github.pull(number, branch)
         self.github.build("good", 1, site("good"), "pull_request")
         self.github.pull(99, "good")
-        files = self.assemble()
+        with patch.object(pages, "SITE_LIMIT", 10_000):
+            files = self.assemble()
         link = files.pop("pr/8/index.html")  # `zipfile` writes links as files
         self.assertEqual(link, b"/etc/passwd")
         self.assertEqual(files.pop("qr/8.png")[1:4], b"PNG")
