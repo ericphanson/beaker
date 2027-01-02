@@ -133,6 +133,18 @@ impl Sheet for How {
              tear the picture. Only the moments and the places are left to chance. Turn on \"Show why\" to see the joints, and \
              the reasons for what each bird does. An open circle is only a guess from the outline.",
         );
+        section(ui, "Games");
+        ui.add_space(8.0);
+        say(
+            ui,
+            "The Great Tree uses the birds from your photos or a collection photographed by Eric P. Hanson. \
+             Each collection has its own tree on this device. Choose Continue to pick up where you left off. \
+             In the game, tap ? to keep a save, open a tree file or turn on sound.",
+        );
+        say(
+            ui,
+            "The calls are field recordings matched to visiting species. OpenAI Sound made the optional instrumental music.",
+        );
         section(ui, "What about generative AI?");
         ui.add_space(8.0);
         say(

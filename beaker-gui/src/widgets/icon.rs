@@ -10,6 +10,7 @@ pub enum Icon {
     Photos,
     Series,
     Collages,
+    Games,
     Find,
     More,
     Back,
@@ -70,6 +71,21 @@ impl Icon {
             Icon::Series => {
                 frame(Rect::from_min_max(at(-9.0, -3.0), at(5.0, 8.0)), is_filled);
                 line(&[at(-5.8, -6.0), at(8.2, -6.0), at(8.2, 4.8)]);
+            }
+            Icon::Games => {
+                let body = Rect::from_min_max(at(-10., -7.), at(10., 7.));
+                let face = if is_filled {
+                    painter.rect_filled(body, 5., color);
+                    crate::style::ground()
+                } else {
+                    painter.rect_stroke(body, 5., stroke, StrokeKind::Middle);
+                    color
+                };
+                let cross = Stroke::new(1.7, face);
+                painter.line_segment([at(-7., 0.), at(-2., 0.)], cross);
+                painter.line_segment([at(-4.5, -2.5), at(-4.5, 2.5)], cross);
+                painter.circle_filled(at(3., 1.5), 1.35, face);
+                painter.circle_filled(at(6., -1.5), 1.35, face);
             }
             Icon::Collages => {
                 let dots = [

@@ -1475,7 +1475,8 @@ impl App {
             Place::Collages => Action::Show(Over::Collage),
             _ => Action::Show(Over::Save),
         };
-        let can_save = self.nav.place != Place::Collages || self.views.collages.can_be_saved();
+        let can_save = self.nav.place != Place::Games
+            && (self.nav.place != Place::Collages || self.views.collages.can_be_saved());
         if pressed(Modifiers::COMMAND, Key::S) && can_save {
             self.apply(save, ctx);
         }
@@ -1553,7 +1554,11 @@ impl App {
         self.forget_left();
         self.update();
         if self.nav.over != Some(Over::Tree) {
-            self.tree.close();
+            if self.nav.place == Place::Games {
+                self.tree.leave_play();
+            } else {
+                self.tree.close();
+            }
         }
         let (actions, wants) = self.draw(ui);
         if let Some(recipe) = self.views.collages.recipe(&self.settings.collage) {
@@ -1715,7 +1720,7 @@ impl App {
         if cx.nav.over == Some(Over::Tree) {
             self.tree.show(ui, &mut cx, &mut views.collages, is_empty);
             Self::note_missing(ui, &mut cx, Missing::default());
-        } else if is_empty {
+        } else if is_empty && cx.nav.place != Place::Games {
             frame::within(ui, area, "start", |ui| views.start.show(ui, &mut cx));
             sheets.show(ui, &mut cx, area, &[]);
             Self::note_missing(ui, &mut cx, Missing::default());
@@ -1741,6 +1746,10 @@ impl App {
                 (Place::Series, Some(Step::End)) => &mut views.end,
                 (Place::Series, _) => &mut views.all_series,
                 (Place::Collages, _) => &mut views.collages,
+                (Place::Games, _) => {
+                    self.tree.prepare(&mut cx, &mut views.collages, is_empty);
+                    &mut self.tree
+                }
             };
             let has_filters = cx.nav.over == Some(Over::Filter) && view.has_filters();
             let verbs = |view: &dyn View, cx: &Cx| match has_filters && !frame.is_desk() {

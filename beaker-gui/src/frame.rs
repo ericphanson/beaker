@@ -251,7 +251,7 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
             });
         }
         Frame::Hand => {
-            let width = rect.width() / 5.0;
+            let width = rect.width() / (Place::ALL.len() + 1) as f32;
             let (back, tabs) = rect.split_left_right_at_x(rect.left() + width);
             back_or_more(ui, cx, back);
             for (k, place) in Place::ALL.into_iter().enumerate() {
@@ -263,7 +263,7 @@ pub fn band(ui: &mut Ui, cx: &mut Cx, rect: Rect, progress: Option<f32>) {
         Frame::Side => {
             let (back, tabs) = rect.split_top_bottom_at_y(rect.top() + 52.0);
             back_or_more(ui, cx, back);
-            let height = tabs.height() / 4.0;
+            let height = tabs.height() / Place::ALL.len() as f32;
             for (k, place) in Place::ALL.into_iter().enumerate() {
                 let min = tabs.min + vec2(0.0, k as f32 * height);
                 let tab = Rect::from_min_size(min, vec2(rect.width(), height));
@@ -326,6 +326,8 @@ fn labeled(ui: &Ui, rect: Rect, icon: Icon, text: &str, is_open: bool) {
     } else {
         (medium(SMALL), pencil())
     };
+    let mut font = font;
+    font.size = font.size.min(rect.width() * 0.235);
     let (painter, center) = (ui.painter(), rect.center());
     icon.paint(painter, center - vec2(0.0, 9.0), color, is_open);
     let at = center + vec2(0.0, 13.0);
@@ -342,6 +344,7 @@ fn place_tab(ui: &mut Ui, cx: &mut Cx, place: Place, rect: Rect) {
         Place::Photos => Icon::Photos,
         Place::Series => Icon::Series,
         Place::Collages => Icon::Collages,
+        Place::Games => Icon::Games,
     };
     if cx.frame.is_desk() {
         let (font, color) = if is_open {
@@ -379,12 +382,19 @@ fn desk_band(ui: &mut Ui, cx: &mut Cx) {
     };
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        collection(ui, cx, 240.0);
+        // Leave the buttons on the right room even on a small tablet.
+        let tabs = Place::ALL.len() as f32;
+        let width = ((rect.width() - 376.) / tabs).clamp(70., 100.);
+        collection(
+            ui,
+            cx,
+            (rect.width() - 257. - width * tabs).clamp(115., 240.),
+        );
         let back = middle(ui, 44.0);
         back_or_more(ui, cx, back);
         ui.spacing_mut().item_spacing.x = 0.0;
         for place in Place::ALL {
-            let tab = middle(ui, if rect.width() < 900.0 { 88.0 } else { 100.0 });
+            let tab = middle(ui, width);
             place_tab(ui, cx, place, tab);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1010,11 +1020,12 @@ pub fn progress(ui: &mut Ui, share: f32) -> egui::Response {
 }
 
 /// Keys that lead back or to a place.
-pub fn keys() -> [(Key, Place); 4] {
+pub fn keys() -> [(Key, Place); Place::ALL.len()] {
     [
         (Key::Num1, Place::Species),
         (Key::Num2, Place::Photos),
         (Key::Num3, Place::Series),
         (Key::Num4, Place::Collages),
+        (Key::Num5, Place::Games),
     ]
 }

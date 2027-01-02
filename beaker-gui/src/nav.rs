@@ -15,14 +15,16 @@ pub enum Place {
     Photos,
     Series,
     Collages,
+    Games,
 }
 
 impl Place {
-    pub const ALL: [Place; 4] = [
+    pub const ALL: [Place; 5] = [
         Place::Species,
         Place::Photos,
         Place::Series,
         Place::Collages,
+        Place::Games,
     ];
 
     pub fn title(self) -> &'static str {
@@ -31,6 +33,7 @@ impl Place {
             Place::Photos => "Photos",
             Place::Series => "Series",
             Place::Collages => "Collages",
+            Place::Games => "Games",
         }
     }
 
@@ -40,6 +43,7 @@ impl Place {
             Place::Photos => "photos",
             Place::Series => "series",
             Place::Collages => "collages",
+            Place::Games => "games",
         }
     }
 }
@@ -76,7 +80,7 @@ impl Step {
     }
 }
 
-/// The drawer with the filters, or a sheet.
+/// The filters, a sheet or a full-screen game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Over {
     Filter,
@@ -101,9 +105,8 @@ pub enum Over {
 }
 
 impl Over {
-    const ALL: [(Over, &'static str); 15] = [
+    const SHEETS_AND_FILTER: [(Over, &'static str); 14] = [
         (Over::Filter, "filter"),
-        (Over::Tree, "tree"),
         (Over::Menu, "menu"),
         (Over::Models, "models"),
         (Over::Work, "work"),
@@ -119,6 +122,9 @@ impl Over {
         (Over::Licenses, "licenses"),
     ];
 }
+
+/// The game covers the whole screen, but has its own address under Games.
+const TREE: &str = "#games/tree";
 
 /// What is before the name of a picture in an address.
 const ABOUT: &str = "about-";
@@ -171,7 +177,7 @@ impl History {
 pub struct Nav {
     pub place: Place,
     pub over: Option<Over>,
-    steps: [Vec<Step>; 5],
+    steps: [Vec<Step>; Place::ALL.len()],
     history: History,
     /// The address that `history` had when this was last the same.
     known: String,
@@ -237,13 +243,13 @@ impl Nav {
         }
     }
 
-    /// Opens the filters or a sheet, in place of what is open.
+    /// Opens the filters, a sheet or a game in place of what is open.
     pub fn open(&mut self, over: Over) {
         if self.over == Some(over) {
             return;
         }
         if over == Over::Tree {
-            self.place = Place::Collages;
+            self.place = Place::Games;
             self.steps_mut().clear();
         }
         if self.over.replace(over).is_some() {
@@ -254,7 +260,7 @@ impl Nav {
         }
     }
 
-    /// Closes the filters or a sheet.
+    /// Closes the filters, the sheet or the game.
     pub fn close(&mut self) {
         if self.over.is_some() {
             self.up();
@@ -327,7 +333,8 @@ impl Nav {
         self.hide_photos();
         let (address, _) = self.history.here();
         // A sheet can have been closed since then.
-        self.over.take_if(|_| !address.contains('!'));
+        self.over
+            .take_if(|_| !address.contains('!') && address != TREE);
         if address != self.address() {
             self.replace(Via::Tab);
         }
@@ -338,7 +345,7 @@ impl Nav {
         let (address, _) = self.history.here();
         let mut there = Self::default();
         there.read(&address, collection);
-        there.address() == address
+        there.over == Some(Over::Tree) || there.address() == address
     }
 
     /// Goes to where the history is, if the back button was used. Returns whether that is somewhere else.
@@ -349,15 +356,22 @@ impl Nav {
             return false;
         }
         self.read(&address, collection);
+        self.known = address;
+        if self.over == Some(Over::Tree) {
+            // Update old links in place. The game has no photo or family to look up.
+            if self.known != TREE {
+                self.replace(via);
+            }
+            return true;
+        }
         // Nobody goes back to a family whose birds have other names by now, but one step further.
-        let (path, _) = address.split_once('!').unwrap_or((&address, ""));
+        let (path, _) = self.known.split_once('!').unwrap_or((&self.known, ""));
         let last = path
             .rsplit_once('/')
             .map(|(_, last)| step(last, collection));
         if via == Via::In && last == Some(None) {
             self.history.back();
         }
-        self.known = address;
         true
     }
 
@@ -404,6 +418,9 @@ impl Nav {
     }
 
     pub fn address(&self) -> String {
+        if self.over == Some(Over::Tree) {
+            return TREE.into();
+        }
         let bird = |bird: Option<usize>| bird.map_or(String::new(), |bird| format!(".{bird}"));
         let mut address = format!("#{}", self.place.word());
         for step in self.steps() {
@@ -421,7 +438,7 @@ impl Nav {
             };
         }
         let is_open = |(over, _): &&(Over, _)| Some(*over) == self.over;
-        if let Some((_, word)) = Over::ALL.iter().find(is_open) {
+        if let Some((_, word)) = Over::SHEETS_AND_FILTER.iter().find(is_open) {
             address += &format!("!{word}");
         }
         if let Some(Over::About(what)) = self.over {
@@ -432,6 +449,12 @@ impl Nav {
 
     /// Goes to an address. Steps that do not exist, or no longer, are left out.
     pub fn read(&mut self, address: &str, collection: &Collection) {
+        if matches!(address, TREE | "#collages!tree" | "#games!tree") {
+            self.place = Place::Games;
+            self.steps_mut().clear();
+            self.over = Some(Over::Tree);
+            return;
+        }
         let address = address.trim_start_matches('#');
         let (path, over) = address.split_once('!').unwrap_or((address, ""));
         let mut parts = path.split('/');
@@ -440,14 +463,18 @@ impl Nav {
             .into_iter()
             .find(|place| place.word() == first)
             .unwrap_or_default();
-        let mut steps = Vec::from_iter(parts.filter_map(|part| step(part, collection)));
+        let mut steps = if self.place == Place::Games {
+            Vec::new()
+        } else {
+            Vec::from_iter(parts.filter_map(|part| step(part, collection)))
+        };
         // A species had a page of its own once, and its photos were one step further: `#species/s-Ardea_alba/p-12.0`.
         if let [.., Step::OfKind(best), Step::Photo(item)] = &mut steps[..] {
             *best = *item;
             steps.pop();
         }
         *self.steps_mut() = steps;
-        self.over = Over::ALL
+        self.over = Over::SHEETS_AND_FILTER
             .iter()
             .find(|(_, word)| *word == over)
             .map(|(over, _)| *over);
@@ -568,7 +595,9 @@ mod tests {
             "#photos!filter",
             "#series/b-1.2",
             "#series/end!save",
-            "#collages!tree",
+            "#games",
+            "#games/tree",
+            "#games!settings",
             "#collages/birds",
             "#collages/backgrounds",
             "#collages/decorations!about-sea",
@@ -592,11 +621,64 @@ mod tests {
             ),
             ("#photos/p-1000", "#photos"),
             ("#series/b-x", "#series"),
+            ("#games/p-0", "#games"),
         ] {
             let mut nav = Nav::default();
             nav.read(address, &collection);
             assert_eq!(nav.address(), read);
         }
+    }
+
+    #[test]
+    fn game_links_work_without_photos_and_close_to_games() {
+        let empty = Collection::new(Vec::new());
+        for address in ["#games/tree", "#games!tree", "#collages!tree"] {
+            let mut nav = Nav {
+                history: History(vec![(address.into(), Via::Tab)]),
+                ..Nav::default()
+            };
+            assert!(nav.is_clear(&empty));
+            assert!(nav.follow(&empty));
+            assert_eq!(nav.place, Place::Games);
+            assert_eq!(nav.over, Some(Over::Tree));
+            assert_eq!(nav.history.here(), ("#games/tree".into(), Via::Tab));
+            nav.leave_photos();
+            assert!(nav.up());
+            assert_eq!(nav.address(), "#games");
+            assert!(!nav.up());
+        }
+    }
+
+    #[test]
+    fn the_game_returns_to_the_page_that_opened_it() {
+        let mut nav = Nav::default();
+        nav.open(Over::Tree);
+        assert_eq!(nav.place, Place::Games);
+        assert_eq!(up(&mut nav), "#species");
+
+        nav.go(Place::Collages);
+        nav.enter(Step::Birds);
+        nav.go(Place::Games);
+        nav.open(Over::Tree);
+        assert_eq!(nav.address(), "#games/tree");
+        assert_eq!(up(&mut nav), "#games");
+        assert_eq!(browser_back(&mut nav), "#collages/birds");
+    }
+
+    #[test]
+    fn reloading_a_game_keeps_the_way_back_to_the_start_page() {
+        let empty = Collection::new(Vec::new());
+        let mut nav = Nav::default();
+        nav.open(Over::Tree);
+        let mut reloaded = Nav {
+            history: nav.history,
+            ..Nav::default()
+        };
+        assert!(reloaded.follow(&empty));
+        assert_eq!(reloaded.history.here().0, "#games/tree");
+        reloaded.close();
+        assert!(reloaded.follow(&empty));
+        assert_eq!(reloaded.address(), "#species");
     }
 
     #[test]

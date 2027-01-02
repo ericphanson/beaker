@@ -4589,3 +4589,28 @@ fn great_tree_can_switch_from_a_players_cutouts_to_the_included_birds_and_back()
     click(&mut gui, "Play");
     assert!(gui.state().has_motion());
 }
+
+#[test]
+fn games_tab_returns_to_a_still_preview_and_resumes_the_tree() {
+    for size in [PHONE, [844., 390.], [1024., 768.]] {
+        let mut gui = gui(size, Vec::new(), Folders::default());
+        gui.state_mut().show_examples();
+        gui.run_steps(3);
+        gui.get_by_role_and_label(egui::Role::Tab, "Games").click();
+        step(&mut gui);
+        assert_eq!(gui.state().nav.address(), "#games");
+        assert!(!gui.state().has_motion());
+        click(&mut gui, "Play The Great Tree");
+        assert_eq!(gui.state().nav.address(), "#games/tree");
+        assert!(gui.state().has_motion());
+        click(&mut gui, "Back");
+        assert_eq!(gui.state().nav.address(), "#games");
+        assert!(!gui.state().has_motion());
+        click(&mut gui, "Continue The Great Tree");
+        assert!(gui.state().has_motion());
+        click(&mut gui, "Back");
+        gui.get_by_role_and_label(egui::Role::Tab, "Photos").click();
+        step(&mut gui);
+        assert_eq!(gui.state().nav.place, Place::Photos);
+    }
+}

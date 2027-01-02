@@ -4,6 +4,7 @@
 mod cast;
 mod controls;
 mod files;
+mod games;
 mod paint;
 mod sound;
 
@@ -23,6 +24,9 @@ use paint::{Camera, Plates, View};
 
 pub struct Tree {
     game: Option<Game>,
+    playing: bool,
+    preview: Option<World>,
+    photos: usize,
     other: Option<Game>,
     directory: Option<PathBuf>,
 }
@@ -31,53 +35,50 @@ impl Tree {
     pub fn new(directory: Option<PathBuf>) -> Self {
         Self {
             game: None,
+            playing: false,
+            preview: None,
+            photos: 0,
             other: None,
             directory,
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, collages: &mut Collages, empty: bool) {
-        if self.game.is_none() {
-            let photos = if empty || cx.has_examples {
-                Vec::new()
-            } else if let Some(photos) = collages.tree_birds(cx) {
-                photos
-            } else {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(ui.available_height() * 0.32);
-                    ui.label(egui::RichText::new("The Great Tree").font(crate::style::serif(30.)));
-                    ui.spinner();
-                    ui.label(
-                        cx.status
-                            .short()
-                            .unwrap_or_else(|| "Preparing your cutouts…".to_owned()),
-                    );
-                    if ui.button("Back").clicked() {
-                        cx.act(Action::Close);
-                    }
-                });
-                return;
-            };
-            self.game = Some(Game::open(Cast::new(photos), self.directory.clone()));
+    pub fn prepare(&mut self, cx: &mut Cx, collages: &mut Collages, empty: bool) {
+        let count = cx.collection.photos.len();
+        if !self.playing && count != self.photos {
+            self.close();
         }
-        let game = self.game.as_mut().unwrap();
+        if self.game.is_some() {
+            return;
+        }
+        self.photos = count;
+        let photos = if empty || cx.has_examples {
+            Vec::new()
+        } else if let Some(photos) = collages.tree_birds(cx) {
+            photos
+        } else {
+            return;
+        };
+        self.game = Some(Game::open(Cast::new(photos), self.directory.clone()));
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, collages: &mut Collages, empty: bool) {
+        self.prepare(cx, collages, empty);
+        let Some(game) = self.game.as_mut() else {
+            games::preparing(ui, cx, true);
+            return;
+        };
+        self.playing = true;
+        self.preview = None;
         let delta = ui.input(|i| i.stable_dt);
         game.tick(delta);
         if game.draw(ui) {
             cx.act(Action::Close);
         }
         if game.switch_birds {
-            game.switch_birds = false;
-            game.save();
-            game.sound = sound::Sound::default();
-            let other = self
-                .other
-                .get_or_insert_with(|| Game::open(Cast::new(Vec::new()), self.directory.clone()));
-            other.has_photos = true;
-            other.music = game.music;
-            other.calls = game.calls;
-            std::mem::swap(game, other);
+            self.switch();
         }
+        let game = self.game.as_mut().unwrap();
         let visible = !ui.input(|i| i.viewport().minimized.unwrap_or(false));
         let running = game.running() && visible;
         game.sound.update(
@@ -112,11 +113,40 @@ impl Tree {
         }
     }
 
-    pub fn close(&mut self) {
-        self.other = None;
-        if let Some(mut game) = self.game.take() {
+    fn switch(&mut self) {
+        let Some(game) = &mut self.game else {
+            return;
+        };
+        game.switch_birds = false;
+        self.preview = None;
+        if self.playing {
             game.save();
         }
+        game.sound = sound::Sound::default();
+        let other = self
+            .other
+            .get_or_insert_with(|| Game::open(Cast::new(Vec::new()), self.directory.clone()));
+        other.has_photos = true;
+        other.music = game.music;
+        other.calls = game.calls;
+        std::mem::swap(game, other);
+    }
+
+    pub fn leave_play(&mut self) {
+        if std::mem::take(&mut self.playing) {
+            if let Some(game) = &mut self.game {
+                game.save();
+                game.sound = sound::Sound::default();
+                game.player = Player::default();
+            }
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.leave_play();
+        self.game = None;
+        self.other = None;
+        self.preview = None;
     }
 }
 

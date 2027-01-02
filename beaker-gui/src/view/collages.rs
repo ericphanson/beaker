@@ -1528,7 +1528,7 @@ impl Collages {
         }
         let (collection, has_set) = (
             cx.collection,
-            self.has_set() || cx.nav.over == Some(Over::Tree),
+            self.has_set() || cx.nav.place == crate::nav::Place::Games,
         );
         let ask = |own: &Self, seats: &[u32]| {
             let wanted = &own.choice.wanted;
@@ -1547,7 +1547,7 @@ impl Collages {
             self.cast.judge(&seats, &self.choice.wanted);
             cuts = ask(self, &seats);
         }
-        let tree = cx.nav.over == Some(Over::Tree);
+        let tree = cx.nav.place == crate::nav::Place::Games;
         if cuts.is_empty() && !self.is_growing {
             let seats = if tree {
                 self.list().to_vec()
