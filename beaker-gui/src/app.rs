@@ -206,12 +206,16 @@ struct Saving {
 
 impl App {
     pub fn new(ctx: &egui::Context, paths: Vec<PathBuf>, folders: Folders) -> Self {
-        crate::style::apply(ctx);
-        let (sender, news) = channel();
-        let post = Post {
-            news: sender,
-            ctx: ctx.clone(),
-        };
+        Self::with(Post::new(ctx), paths, folders)
+    }
+
+    /// Others can do the work, and what they say arrives here.
+    pub fn with(
+        (post, news): (Post, Receiver<News>),
+        paths: Vec<PathBuf>,
+        folders: Folders,
+    ) -> Self {
+        crate::style::apply(&post.ctx);
         let config = |name: &str| folders.config.as_ref().map(|folder| folder.join(name));
         let kept = Arc::new(Kept::new(folders.cache.clone()));
         let settings = Settings::load(config("settings.json"));
@@ -378,6 +382,7 @@ impl App {
         let before = std::mem::take(&mut self.status);
         // A download goes on without photos.
         (self.status.fetching, self.status.loads) = (before.fetching, before.loads);
+        self.status.now = before.now;
         (self.work, self.found) = (None, None);
         if let Some(saving) = &mut self.saving {
             saving.is_past = true;
@@ -748,7 +753,7 @@ impl App {
                 let is_round = cutout.as_ref().is_ok_and(|cutout| cutout.is_round);
                 cutouts::note(&mut self.cuts, number, is_round);
                 self.note_cuts();
-                self.views.collages.put(ctx, number, cutout);
+                self.views.collages.put(&self.post, number, cutout);
             }
             News::Traced(number, traced) => {
                 outline::note(&mut self.cuts, number, &traced);
@@ -878,7 +883,7 @@ impl App {
         let (sender, news) = channel();
         let post = Post {
             news: sender,
-            ctx: self.post.ctx.clone(),
+            ..self.post.clone()
         };
         self.saving = Some(Saving {
             handle: Some(work::save(job, folder, post)),
@@ -1515,6 +1520,7 @@ impl App {
 
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        self.status.now = self.post.now();
         self.events(&ctx);
         self.hear(&ctx);
         self.status.program = work::program();
@@ -1553,7 +1559,7 @@ impl App {
             // The time left changes also while there are no news.
             ctx.request_repaint_after(widgets::ALIVE);
         } else if !self.tiles.is_complete() || self.full.is_reading() {
-            ctx.request_repaint_after(crate::tiles::PATIENCE);
+            ctx.request_repaint_after_secs(crate::tiles::PATIENCE as f32);
         }
         if can_drop() && ctx.input(|input| !input.raw.hovered_files.is_empty()) {
             drop_here(&ctx);

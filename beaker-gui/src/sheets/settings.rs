@@ -371,7 +371,7 @@ fn fresh_examples(ui: &mut Ui, cx: &mut Cx) {
     }
     let text = match status.took.zip(status.device) {
         Some((took, device)) if !status.has_rest() => {
-            let (photos, seconds) = (count(status.all, "photo"), took.as_secs_f32());
+            let (photos, seconds) = (count(status.all, "photo"), took);
             let place = if device == Device::Cpu { "CPU" } else { "GPU" };
             let download = match status.has_downloaded {
                 true => ", with the download of the models",

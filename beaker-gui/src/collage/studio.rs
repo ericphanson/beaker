@@ -20,7 +20,6 @@ pub use web::Desk;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Cursor;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::{ensure, Context, Result};
@@ -52,6 +51,8 @@ use crate::examples;
 
 /// Pixels of a preview from side to side.
 pub const PREVIEW: u32 = 256;
+/// Small pictures have this part of the pixels from side to side.
+const SMALL: u32 = 8;
 /// A texture of a bird is made again if its place is larger or smaller by this factor.
 const STALE: f32 = 1.2;
 const QUALITY: u8 = 93;
@@ -279,7 +280,7 @@ struct Show {
     stays: Option<(u64, bool)>,
     /// What is left to do.
     steps: VecDeque<Step>,
-    found: Option<Rc<Found>>,
+    found: Option<Arc<Found>>,
 }
 
 /// The birds of a plan with their numbers, and where they are.
@@ -329,6 +330,8 @@ struct Made {
 
 #[derive(Default)]
 pub struct Studio {
+    /// Whether nobody looks at the pictures on the screen, as in tests. Everything else stays as it is, also the files.
+    pub is_small: bool,
     birds: BTreeMap<u32, Member>,
     show: Option<Show>,
     previews: VecDeque<(u32, Plan)>,
@@ -338,7 +341,7 @@ pub struct Studio {
     film: Option<Film>,
     /// The arrangements of the last pictures, with their numbers. Moving a bird by hand does not change them, "Undo" goes
     /// back to one of them, and a person can move a bird before the newest is on the screen.
-    pictures: VecDeque<(u64, Rc<Known>)>,
+    pictures: VecDeque<(u64, Arc<Known>)>,
     /// The numbers of the last rough ones. Each has another arrangement, and nobody goes back to it.
     rough: VecDeque<u64>,
     /// Where beaker has put the decorations of these pictures.
@@ -397,7 +400,7 @@ struct Known {
     task: Task,
     arrangement: Arrangement,
     /// The one that this was made from, if only cutouts or a few birds are other ones.
-    first: Option<Rc<Known>>,
+    first: Option<Arc<Known>>,
 }
 
 impl Known {
@@ -446,7 +449,7 @@ impl Known {
 
 /// The places of decorations by their numbers, before a person moved them, and the birds beside which they were found.
 struct Spots {
-    beside: Rc<Known>,
+    beside: Arc<Known>,
     /// Where the sky ended in the picture behind them.
     horizon: Option<f32>,
     /// Birds with a title below them are higher than those with one above them.
@@ -583,6 +586,7 @@ impl Studio {
                 is_rough,
                 stays,
             } => {
+                let view = self.size(view);
                 if is_rough {
                     self.rough.push_back(number);
                 }
@@ -625,8 +629,20 @@ impl Studio {
                     self.scene.outdate(number);
                 }
             }
-            Order::Scene(order) => self.scene.take(order),
+            Order::Scene(mut order) => {
+                if let scene::Order::Plan { view, .. } = &mut order {
+                    *view = self.size(*view);
+                }
+                self.scene.take(order);
+            }
             Order::Film(order) => self.film = order.map(Film::new),
+        }
+    }
+
+    fn size(&self, view: [u32; 2]) -> [u32; 2] {
+        match self.is_small {
+            true => view.map(|side| side.div_ceil(SMALL)),
+            false => view,
         }
     }
 
@@ -684,7 +700,8 @@ impl Studio {
             self.previews.push_front((id, plan));
             return Some(Vec::new());
         }
-        let picture = self.picture(&plan, [PREVIEW; 2], None, is_wanted);
+        let size = self.size([PREVIEW; 2]);
+        let picture = self.picture(&plan, size, None, is_wanted);
         let piece = self.piece.take();
         Some(vec![match picture {
             Ok((picture, _)) => {
@@ -810,7 +827,7 @@ impl Studio {
                     Some(near) => near,
                     None => arrange_with(&birds, &wanted, size, style, &progress)?,
                 };
-                Rc::new(Known {
+                Arc::new(Known {
                     arrangement,
                     task,
                     first: None,
@@ -896,7 +913,7 @@ impl Studio {
         plan: &Plan,
         number: u64,
         shown: Option<u64>,
-        known: Rc<Known>,
+        known: Arc<Known>,
         found: &mut Found,
     ) {
         let pictures = &self.pictures;
@@ -1056,7 +1073,7 @@ impl Studio {
     }
 
     /// An arrangement for this task that is known, or can be made from the one of picture `stays`.
-    fn known(&self, task: &Task, birds: &[Bird], stays: Option<(u64, bool)>) -> Option<Rc<Known>> {
+    fn known(&self, task: &Task, birds: &[Bird], stays: Option<(u64, bool)>) -> Option<Arc<Known>> {
         // What is on the screen comes before what was made for the same cutouts.
         let mut pictures = self.pictures.iter();
         let (stays, may_have_gaps) = stays.unzip();
@@ -1103,7 +1120,7 @@ impl Studio {
         };
         from_shown().or_else(|| {
             let mut all = self.pictures.iter().rev().map(|(_, known)| known);
-            let is_it = |known: &&Rc<Known>| {
+            let is_it = |known: &&Arc<Known>| {
                 known.task == *task && (stays.is_some() || known.first.is_none())
             };
             all.find(is_it).cloned()
@@ -1114,11 +1131,11 @@ impl Studio {
     /// Also returns the one from which it was made.
     fn changed(
         &self,
-        shown: &Rc<Known>,
+        shown: &Arc<Known>,
         gaps: &[usize],
         task: &Task,
         birds: &[Bird],
-    ) -> Option<(Rc<Known>, Arrangement)> {
+    ) -> Option<(Arc<Known>, Arrangement)> {
         // Always from the first one, because a bird would get smaller each time that somebody tries another photo of it.
         let first = shown.first.as_ref().unwrap_or(shown);
         let first = match gaps.is_empty() {
@@ -1141,11 +1158,11 @@ impl Studio {
         Some(arrangement)
     }
 
-    fn remember(&mut self, number: u64, known: Rc<Known>) {
+    fn remember(&mut self, number: u64, known: Arc<Known>) {
         self.pictures.retain(|(other, _)| *other != number);
         self.pictures.push_back((number, known));
-        let is_too_much = |pictures: &VecDeque<(u64, Rc<Known>)>| {
-            let all = pictures.iter().map(|(_, known)| Rc::as_ptr(known));
+        let is_too_much = |pictures: &VecDeque<(u64, Arc<Known>)>| {
+            let all = pictures.iter().map(|(_, known)| Arc::as_ptr(known));
             pictures.len() > PICTURES || BTreeSet::from_iter(all).len() > ARRANGEMENTS
         };
         while is_too_much(&self.pictures) {

@@ -2,7 +2,6 @@
 //! that the page only has to draw them. `beaker_animation::scene` has the rules.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use beaker::collage::{bough, Bird, Decoration, Names, Place, Point, Rect, Scenery};
@@ -268,7 +267,7 @@ pub(super) struct Set {
 /// A collage whose birds move. The page has all pictures already, and only needs the frames.
 #[derive(Clone)]
 pub(super) struct Collage {
-    pub found: Rc<Found>,
+    pub found: Arc<Found>,
     pub plan: Plan,
     pub fixes: BTreeMap<u32, Fix>,
     pub how: How,
@@ -470,7 +469,7 @@ impl Studio {
     }
 
     /// The birds of a collage and their places. `None` if another one has been ordered since.
-    fn found(&self, sheet: &Sheet) -> Option<&Rc<Found>> {
+    fn found(&self, sheet: &Sheet) -> Option<&Arc<Found>> {
         let show = self.show.as_ref()?;
         show.found.as_ref().filter(|_| show.number == sheet.picture)
     }

@@ -182,8 +182,6 @@ pub fn open(post: &Post) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::channel;
-
     use beaker::photo::Found;
 
     use super::*;
@@ -226,11 +224,7 @@ mod tests {
     fn beaker_still_finds_the_same() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(FOLDER);
         let paths = list().iter().map(|example| folder.join(&example.file));
-        let (sender, news) = channel();
-        let post = Post {
-            news: sender,
-            ctx: egui::Context::default(),
-        };
+        let (post, news) = Post::new(&egui::Context::default());
         let options = Options::default();
         let (kept, diary) = (Arc::new(Kept::new(None)), Arc::new(Diary::new(None)));
         let _work = work::open(paths.collect(), options.clone(), true, kept, diary, post);

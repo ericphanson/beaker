@@ -27,7 +27,7 @@ const WORKERS: usize = 4;
 
 /// Writes XMP files next to the photos, and everything else into the folder.
 pub fn save(mut job: Job, folder: Option<PathBuf>, post: Post) -> Handle {
-    start(move |stop| {
+    start(&post.clone(), "file", move |stop| {
         let watch = Watch {
             tell: &|event| post.send(News::Saving(event)),
             stop,

@@ -74,6 +74,7 @@ use crate::style::{bold, ground, hair, ink, pencil, sans, BODY, SMALL};
 use crate::view::{toggle_bones, Action};
 use crate::wait::{self, Rest};
 use crate::widgets::{self, Button, Icon, Look as Tone, Turned};
+use crate::work::Post;
 
 /// Previews show no more birds than this, because they are small.
 const FEW: usize = 9;
@@ -758,7 +759,7 @@ impl Collages {
     }
 
     /// Takes a picture of a bird from `work::Cutting`.
-    pub fn put(&mut self, ctx: &Context, number: u32, cutout: Result<Box<Cutout>, NoCutout>) {
+    pub fn put(&mut self, post: &Post, number: u32, cutout: Result<Box<Cutout>, NoCutout>) {
         if self.gives_up() || !self.cast.put(number, &cutout, &self.choice.wanted) {
             return;
         }
@@ -766,10 +767,10 @@ impl Collages {
             return;
         };
         self.live
-            .get_or_insert_with(|| Desk::open(ctx))
+            .get_or_insert_with(|| Desk::open(post, "picture"))
             .add(number, &cutout);
         self.side
-            .get_or_insert_with(|| Desk::open(ctx))
+            .get_or_insert_with(|| Desk::open(post, "previews"))
             .add(number, &cutout.at_most(SMALL_CUTOUT));
     }
 
@@ -2717,6 +2718,9 @@ impl Collages {
 impl Collages {
     /// Whether the picture on the screen is the one that was asked for.
     pub fn is_done(&self) -> bool {
+        if self.gives_up() {
+            return true;
+        }
         if self.list().is_empty() {
             return self.stage.is_empty();
         }
@@ -2733,19 +2737,16 @@ impl Collages {
         !is_open && self.ordered.is_some() && self.ordered_at().is_none() && is_whole
     }
 
-    pub fn has_cutout(&self, bird: u32) -> bool {
-        self.cast.is_cut(bird)
-    }
-
     /// Whether beaker has looked for the feet of all birds in the picture.
     pub fn knows_feet(&self) -> bool {
         let ready = self.ready();
         !ready.is_empty() && ready.iter().all(|(_, bird)| self.cast.knows_joints(*bird))
     }
 
-    /// Whether a picture or a cutout is still being made. Others can come later.
+    /// Whether a picture of the birds that are there is still being made. Others can come later.
     pub fn is_changing(&self) -> bool {
-        self.is_cutting() || self.ordered.is_none() || self.ordered_at().is_some()
+        let is_ordered = self.ordered.is_some() || self.ready().is_empty();
+        !is_ordered || self.ordered_at().is_some()
     }
 
     pub fn state(&self) -> String {
@@ -2943,13 +2944,6 @@ impl Collages {
             (at.y < lowest && hit == Some(bird)).then_some(at)
         });
         at.expect("there are birds").into()
-    }
-
-    /// Whether something can be shown of each bird, a cutout or a round piece of its photo.
-    pub fn has_all_pictures(&self) -> bool {
-        let seats = self.seats();
-        let is_there = |seat: &Seat| seat.shown.is_some() || seat.out.is_some();
-        !seats.is_empty() && seats.iter().all(is_there)
     }
 
     /// Where the birds are on the screen, from back to front.

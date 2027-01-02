@@ -1,19 +1,23 @@
-//! Plays visits with made-up workers. Answers arrive late and in bunches, new orders cross them, and a person does something in
-//! between. Whatever the order is, the page comes to rest, nothing that was asked for is lost, and the result is the same.
+//! Plays visits with made-up workers on the bench. Answers arrive late and in bunches, new orders cross them, and a person does something
+//! in between. Whatever the order is, the page comes to rest, nothing that was asked for is lost, and the result is the same.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::anyhow;
 use beaker::collage::joints::Joints;
+use beaker::photo::Source;
 use beaker::species::Rank;
 
-use super::steady::{cutout, flock, records, source};
+use super::bench::{self, watch, Dice};
+use super::steady::{cutout, flock, glance, records, source};
 use super::*;
 use crate::collage::animation::{self, Pace};
-use crate::collage::studio::native::by_hand::{random, LEFT, SEED};
 use crate::settings::Layer;
 use crate::view::collages::Seen;
-use crate::work::cuts::{Cuts, Step};
+use crate::work::cuts::{Cuts, Step, Told};
+use crate::work::hands::{Next, Work};
+use crate::work::Stop;
 
 /// What a person does, in words that do not depend on what is on the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,37 +42,241 @@ enum Act {
 /// has room for.
 const FLOCK: usize = 20;
 
-struct Visit {
-    gui: Gui<'static>,
+/// How the analysis and the cutters of a test behave.
+struct Orders {
     /// Whether beaker doesn't know the species, so that it takes all birds of a photo.
     has_flock: bool,
-    records: Vec<Record>,
-    /// The photos that are not analyzed yet.
-    left: Vec<usize>,
-    has_ended: bool,
-    /// Where the lists of birds arrive that are to be cut out, and what is left of the last one.
-    lists: Receiver<Wants>,
-    cuts: Cuts,
-    /// How many more birds are cut out.
-    most: usize,
     /// The model finds no outline of the bird in this photo.
     given_up: Option<usize>,
-    /// The background of the first picture of a scene.
+    /// How many more birds are cut out.
+    most: AtomicUsize,
+    /// How much they have told the page.
+    told: AtomicUsize,
+}
+
+impl Default for Orders {
+    fn default() -> Self {
+        Self {
+            has_flock: false,
+            given_up: None,
+            most: AtomicUsize::new(usize::MAX),
+            told: AtomicUsize::new(0),
+        }
+    }
+}
+
+/// What is in so many photos.
+fn photos(count: usize, has_flock: bool) -> Vec<Record> {
+    let mut records = records(count);
+    if has_flock {
+        flock(&mut records[0], FLOCK);
+        let birds = records.iter_mut().flat_map(|record| &mut record.birds);
+        for species in birds.flatten().filter_map(|bird| bird.species.as_mut()) {
+            (species.rank, species.name) = (Rank::Bird, None);
+        }
+    }
+    records
+}
+
+/// Knows from the start what is in the photos, and tells it one photo after the other.
+struct Analysis {
+    orders: Arc<Orders>,
+    sources: Vec<Source>,
+    records: Vec<Record>,
+    /// What was known before.
+    known: Vec<(usize, Record)>,
+    /// `None` until it has found the photos.
+    left: Option<Vec<usize>>,
+    dice: Dice,
+    post: Post,
+    stop: Stop,
+}
+
+impl Work for Analysis {
+    fn step(&mut self) -> Next {
+        if self.stop.load(Ordering::Relaxed) {
+            return Next::Done;
+        }
+        self.orders.told.fetch_add(1, Ordering::Relaxed);
+        let Some(left) = &mut self.left else {
+            let is_new = |photo: &usize| self.known.iter().all(|known| known.0 != *photo);
+            self.left = Some((0..self.records.len()).filter(is_new).collect());
+            let found = Found {
+                photos: std::mem::take(&mut self.sources),
+                ..Found::default()
+            };
+            let known = Known {
+                records: std::mem::take(&mut self.known),
+                ..Known::default()
+            };
+            let glances = (0..).zip(self.records.iter().map(glance)).collect();
+            self.post.send(News::Found(Arc::new(found)));
+            self.post.send(News::Known(known));
+            self.post.send(News::Glanced(glances));
+            return Next::Again;
+        };
+        if left.is_empty() {
+            self.post.send(News::Ended(Ok(())));
+            return Next::Done;
+        }
+        let photo = left.swap_remove(self.dice.below(left.len()));
+        let record = self.records[photo].clone();
+        self.post.send(News::Analyzed(photo, Ok(record)));
+        Next::Again
+    }
+}
+
+/// Cuts out made-up birds. It finds no joints, but it has looked for them.
+struct Cutters {
+    orders: Arc<Orders>,
+    lists: Receiver<Wants>,
+    cuts: Cuts,
+    /// What is done but not sent yet.
+    told: VecDeque<(u32, Told)>,
+    dice: Dice,
+    post: Post,
+    stop: Stop,
+}
+
+impl Work for Cutters {
+    fn step(&mut self) -> Next {
+        if self.stop.load(Ordering::Relaxed) {
+            return Next::Done;
+        }
+        if let Some((bird, told)) = self.told.pop_front() {
+            self.post.send(News::told(bird, told));
+            self.orders.told.fetch_add(1, Ordering::Relaxed);
+            return Next::Again;
+        }
+        for list in self.lists.try_iter() {
+            self.cuts.replace(list);
+        }
+        let Some((step, _)) = self.cuts.next() else {
+            return Next::Rest(None);
+        };
+        if step == Step::Cut {
+            let most = self.orders.most.load(Ordering::Relaxed);
+            if most == 0 {
+                return Next::Rest(None);
+            }
+            self.orders.most.store(most - 1, Ordering::Relaxed);
+        }
+        let mut birds = self.cuts.at(step);
+        let cut = birds.swap_remove(self.dice.below(birds.len()));
+        let told = &mut self.told;
+        match step {
+            Step::Look => {
+                if cut.with_joints {
+                    told.extend(self.cuts.know(&cut, None));
+                }
+                if !cut.has_cutout {
+                    told.extend(self.cuts.put(&cut, Ok(cutout(&cut, true))));
+                }
+            }
+            Step::Cut => {
+                let given_up = self.orders.given_up.map(|photo| source(photo).path);
+                let cutout = match given_up.as_ref() == Some(&cut.path) {
+                    true => Err(anyhow!("no outline")),
+                    false => Ok(cutout(&cut, false)),
+                };
+                told.extend(self.cuts.put(&cut, cutout));
+            }
+            // That is about photos.
+            Step::Survey => {}
+            Step::Joints => {
+                let birds = self.cuts.group(&cut.path);
+                let joints = vec![Some(Joints::default()); birds.len()];
+                told.extend(self.cuts.join(&birds, &joints));
+            }
+        }
+        Next::Again
+    }
+}
+
+struct Visit {
+    gui: Gui<'static>,
+    seed: u64,
+    orders: Arc<Orders>,
+    count: usize,
+    bars: Bars,
+    /// Since the test has begun to look at the scene.
+    scenes: Option<Scenes>,
+}
+
+/// How often the progress bar has begun.
+#[derive(Default)]
+struct Bars {
+    count: usize,
+    had_one: bool,
+}
+
+impl Bars {
+    fn look(&mut self, gui: &Gui) {
+        let has_one = gui.state().status.wait.is_on();
+        self.count += usize::from(has_one && !self.had_one);
+        self.had_one = has_one;
+    }
+}
+
+/// What was seen of the scenes of a visit in which nobody changes them.
+#[derive(Default)]
+struct Scenes {
+    /// The background of the first picture.
     first: Option<Scenery>,
-    is_watched: bool,
     /// How often a scene was compared with the one before.
     compared: usize,
     had_film: bool,
-    /// What the workers have said and the page has not heard.
-    on_the_way: VecDeque<News>,
-    /// How often the progress bar has begun.
-    bars: usize,
-    had_bar: bool,
+    /// As in `Orders`.
+    told: usize,
+}
+
+impl Scenes {
+    /// The place is the first one, and every bird that was there is still there, at the same place and as large as before.
+    #[track_caller]
+    fn look(&mut self, gui: &Gui, told: usize) {
+        let collages = &gui.state().views.collages;
+        let mut scenes = collages.scenes_now();
+        let is_same_moment = |pair: &&[Seen]| pair[0].moment == pair[1].moment;
+        for pair in scenes.windows(2).filter(is_same_moment) {
+            self.compared += 1;
+            assert_eq!(pair[0].still, pair[1].still, "the place has changed");
+            for (bird, area) in &pair[0].birds {
+                let now = pair[1].birds.get(bird);
+                let now = now.unwrap_or_else(|| panic!("{bird} has gone"));
+                // With its joints, it bends in another way.
+                let least = 0.1 * area.size().length();
+                let moves = [now.center() - area.center(), now.size() - area.size()];
+                let is_there = moves.iter().all(|by| by.length() < least);
+                assert!(is_there, "{bird} has moved from {area} to {now}");
+            }
+        }
+        // The button for saving the animation is never active for a moment only.
+        let has_film = collages.film_to_save().0.is_some();
+        let is_lost = self.had_film && !has_film;
+        let has_news = told != self.told;
+        assert!(has_news || !is_lost, "nothing is finished any more");
+        (self.had_film, self.told) = (has_film, told);
+        if let Some(now) = scenes.pop() {
+            assert_eq!(now.ovals, 0, "these birds are not cut out");
+            let scenery = now.scenery.expect("a background of beaker");
+            let first = *self.first.get_or_insert(scenery);
+            assert_eq!(scenery, first, "there is another background");
+        }
+    }
+}
+
+/// Looks at a frame of a visit.
+#[track_caller]
+fn look(gui: &Gui, orders: &Orders, bars: &mut Bars, scenes: Option<&mut Scenes>) {
+    bars.look(gui);
+    if let Some(scenes) = scenes {
+        scenes.look(gui, orders.told.load(Ordering::Relaxed));
+    }
 }
 
 impl Visit {
-    fn new(photos: usize, has_flock: bool) -> Self {
-        let mut gui = gui_at(10.0, PHONE, Vec::new(), Folders::default());
+    fn new(seed: u64, photos: usize, orders: Orders) -> Self {
+        let mut gui = gui_with(Some(seed), 10.0, PHONE, Vec::new(), Folders::default());
         // The page of a photo also needs the outlines and the bones of its birds.
         let settings = &mut gui.state_mut().settings;
         settings.boxes = Some(true);
@@ -79,73 +287,58 @@ impl Visit {
         }
         let mut visit = Self {
             gui,
-            has_flock,
-            records: Vec::new(),
-            left: Vec::new(),
-            has_ended: false,
-            lists: channel().1,
-            cuts: Cuts::default(),
-            most: usize::MAX,
-            given_up: None,
-            first: None,
-            is_watched: false,
-            compared: 0,
-            had_film: false,
-            on_the_way: VecDeque::new(),
-            bars: 0,
-            had_bar: false,
+            seed,
+            orders: Arc::new(orders),
+            count: 0,
+            bars: Bars::default(),
+            scenes: None,
         };
         visit.open(photos);
         visit.go(Place::Collages);
         visit
     }
 
-    /// Opens so many photos, as `App::open` does, but without its workers. Those that were open are known already.
+    /// Opens so many photos, as `App::open` does, but with other workers. Those that were analyzed are known already.
     fn open(&mut self, count: usize) {
-        let mut records = records(count);
-        if self.has_flock {
-            flock(&mut records[0], FLOCK);
-            let birds = records.iter_mut().flat_map(|record| &mut record.birds);
-            for species in birds.flatten().filter_map(|bird| bird.species.as_mut()) {
-                (species.rank, species.name) = (Rank::Bird, None);
-            }
-        }
-        let known = std::mem::replace(&mut self.records, records);
-        let known = Vec::from_iter((0..).zip(known).filter(|(k, _)| !self.left.contains(k)));
+        self.count = count;
         let app = self.gui.state_mut();
-        if count > 0 && !app.paths.is_empty() {
+        let known = app.collection.photos.iter().enumerate();
+        let known = known.filter(|(_, photo)| photo.is_analyzed());
+        let records = photos(count, self.orders.has_flock);
+        let known = Vec::from_iter(known.map(|(number, _)| (number, records[number].clone())));
+        if !app.paths.is_empty() {
             app.nav.restart(app.nav.place);
             let collage = app.collage();
             app.close();
             app.last_collage = collage;
         }
-        (self.lists, self.cuts) = (cut_by_hand(&mut self.gui), Cuts::default());
-        let app = self.gui.state_mut();
-        self.on_the_way.clear();
-        self.left = (0..count)
-            .filter(|k| known.iter().all(|one| one.0 != *k))
-            .collect();
-        self.has_ended = false;
         app.paths = vec!["/birds".into()];
         app.status.begin();
-        let glance = |record: &Record| Glance {
-            size: Some([600, 400]),
-            taken: record.taken,
+        let (dice, post) = (Dice::new(self.seed + 1), app.post.clone());
+        let analysis = |stop| {
+            Box::new(Analysis {
+                orders: self.orders.clone(),
+                sources: (0..count).map(source).collect(),
+                records,
+                known,
+                left: None,
+                dice: dice.clone(),
+                post: post.clone(),
+                stop,
+            }) as Box<dyn Work>
         };
-        let glances = (0..).zip(self.records.iter().map(glance)).collect();
-        let found = Found {
-            photos: (0..count).map(source).collect(),
-            ..Found::default()
-        };
-        let known = Known {
-            records: known,
-            ..Known::default()
-        };
-        self.on_the_way.extend([
-            News::Found(Arc::new(found)),
-            News::Known(known),
-            News::Glanced(glances),
-        ]);
+        app.work = Some(Handle::of(&post, "analysis", analysis));
+        app.cutting = Some(work::Cutting::of(&post, |stop, lists| {
+            Box::new(Cutters {
+                orders: self.orders.clone(),
+                lists,
+                cuts: Cuts::default(),
+                told: VecDeque::new(),
+                dice: dice.clone(),
+                post: post.clone(),
+                stop,
+            })
+        }));
     }
 
     fn go(&mut self, place: Place) {
@@ -180,159 +373,36 @@ impl Visit {
             }
             Act::Pace(pace) => make(&mut self.gui, Make::Animate(animation::Make::Pace(pace))),
             Act::Collages => self.go(Place::Collages),
-            Act::Add(count) => self.open(self.records.len() + count),
+            Act::Add(count) => self.open(self.count + count),
         }
-    }
-
-    /// The worker does one thing for a bird, if one is left. Returns whether there was one.
-    fn cut(&mut self) -> bool {
-        for list in self.lists.try_iter() {
-            self.cuts.replace(list);
-        }
-        let Some((step, _)) = self.cuts.next() else {
-            return false;
-        };
-        if step == Step::Cut {
-            if self.most == 0 {
-                return false;
-            }
-            self.most -= 1;
-        }
-        let mut birds = self.cuts.at(step);
-        let cut = birds.swap_remove(random(birds.len()));
-        let mut told = Vec::new();
-        match step {
-            Step::Look => {
-                if cut.with_joints {
-                    told.extend(self.cuts.know(&cut, None));
-                }
-                if !cut.has_cutout {
-                    told.extend(self.cuts.put(&cut, Ok(cutout(&cut, true))));
-                }
-            }
-            Step::Cut => {
-                let given_up = self.given_up.map(|photo| source(photo).path);
-                let cutout = match given_up.as_ref() == Some(&cut.path) {
-                    true => Err(anyhow!("no outline")),
-                    false => Ok(cutout(&cut, false)),
-                };
-                told.extend(self.cuts.put(&cut, cutout));
-            }
-            // That is about photos.
-            Step::Survey => {}
-            Step::Joints => {
-                let birds = self.cuts.group(&cut.path);
-                let joints = vec![Some(Joints::default()); birds.len()];
-                told = self.cuts.join(&birds, &joints);
-            }
-        }
-        let news = told.into_iter().map(|(bird, told)| News::told(bird, told));
-        self.on_the_way.extend(news);
-        true
-    }
-
-    /// The workers do one thing each, if they have anything to do.
-    fn work(&mut self) {
-        if random(3) == 0 && !self.left.is_empty() {
-            let photo = self.left.swap_remove(random(self.left.len()));
-            let record = self.records[photo].clone();
-            self.on_the_way.push_back(News::Analyzed(photo, Ok(record)));
-        } else if self.left.is_empty() && !self.has_ended {
-            self.has_ended = true;
-            self.on_the_way.push_back(News::Ended(Ok(())));
-        }
-        self.cut();
-    }
-
-    fn frame(&mut self) {
-        for _ in 0..random(4) {
-            self.work();
-        }
-        // Sometimes nothing arrives for a while, and then everything.
-        let count = match random(4) {
-            0 => 0,
-            1 => self.on_the_way.len(),
-            _ => random(3).min(self.on_the_way.len()),
-        };
-        for news in self.on_the_way.drain(..count) {
-            self.gui.state().post.send(news);
-        }
-        LEFT.set(0);
-        self.gui.step();
-        let has_bar = self.gui.state().status.wait.is_on();
-        self.bars += usize::from(has_bar && !self.had_bar);
-        self.had_bar = has_bar;
-        if self.is_watched {
-            self.look(count > 0);
-        }
-    }
-
-    /// Nobody has changed the scene, so its place is the first one, and every bird that was there is still there, at the same place
-    /// and as large as before.
-    #[track_caller]
-    fn look(&mut self, has_news: bool) {
-        let mut scenes = self.gui.state().views.collages.scenes_now();
-        let is_same_moment = |pair: &&[Seen]| pair[0].moment == pair[1].moment;
-        for pair in scenes.windows(2).filter(is_same_moment) {
-            self.compared += 1;
-            assert_eq!(pair[0].still, pair[1].still, "the place has changed");
-            for (bird, area) in &pair[0].birds {
-                let now = pair[1].birds.get(bird);
-                let now = now.unwrap_or_else(|| panic!("{bird} has gone"));
-                // With its joints, it bends in another way.
-                let least = 0.1 * area.size().length();
-                let moves = [now.center() - area.center(), now.size() - area.size()];
-                let is_there = moves.iter().all(|by| by.length() < least);
-                assert!(is_there, "{bird} has moved from {area} to {now}");
-            }
-        }
-        // The button for saving the animation is never active for a moment only.
-        let has_film = self.gui.state().views.collages.film_to_save().0.is_some();
-        let is_lost = self.had_film && !has_film;
-        assert!(has_news || !is_lost, "nothing is finished any more");
-        self.had_film = has_film;
-        if let Some(now) = scenes.pop() {
-            assert_eq!(now.ovals, 0, "these birds are not cut out");
-            let scenery = now.scenery.expect("a background of beaker");
-            let first = *self.first.get_or_insert(scenery);
-            assert_eq!(scenery, first, "there is another background");
-        }
-    }
-
-    fn is_at_rest(&self) -> bool {
-        let app = self.gui.state();
-        let collages = &app.views.collages;
-        let is_idle = self.left.is_empty() && self.has_ended && app.cuts.is_empty();
-        is_idle && self.on_the_way.is_empty() && collages.is_done() && LEFT.get() == 0
     }
 
     /// Nobody does anything any more.
     #[track_caller]
     fn rest(&mut self) {
+        // While birds move, they always need more frames.
         let ctx = self.gui.ctx.clone();
-        let mut still = 0;
-        for _ in 0..1500 {
-            // While birds move, they always need more frames. The collage of the photos before only comes back with the news.
-            let app = self.gui.state_mut();
-            if app.nav.place == Place::Collages && !app.views.collages.is_paused() {
-                let pause = Make::Animate(animation::Make::Play);
-                app.apply(Action::Make(pause), &ctx);
-            }
-            self.frame();
-            still = if self.is_at_rest() { still + 1 } else { 0 };
-            if still > 15 {
-                return;
-            }
+        let app = self.gui.state_mut();
+        if app.nav.place == Place::Collages && !app.views.collages.is_paused() {
+            let pause = Make::Animate(animation::Make::Play);
+            app.apply(Action::Make(pause), &ctx);
         }
-        let app = self.gui.state();
-        panic!(
-            "no rest: {}, {} birds and {} answers are on their way, {} studios are busy, bar {}, {:?}",
-            app.views.collages.state(),
-            app.cuts.len(),
-            self.on_the_way.len(),
-            LEFT.get(),
-            app.status.wait.is_on(),
-            app.nav.place,
+        let Self {
+            gui, bars, scenes, ..
+        } = self;
+        let orders = &self.orders;
+        watch(gui, |gui| look(gui, orders, bars, scenes.as_mut()));
+    }
+
+    /// Whatever there is time for, and a frame.
+    #[track_caller]
+    fn frame(&mut self) {
+        self.gui.step();
+        look(
+            &self.gui,
+            &self.orders,
+            &mut self.bars,
+            self.scenes.as_mut(),
         );
     }
 
@@ -347,18 +417,19 @@ impl Visit {
 
 /// Plays the same acts, each after so many photos, while everything arrives as this seed says.
 fn play(seed: u64, has_flock: bool, acts: &[(usize, Act)]) -> (Kind, Vec<Item>, usize) {
-    SEED.set(Some(seed * 0x9E37_79B9 + 1));
-    let mut visit = Visit::new(9, has_flock);
+    let orders = Orders {
+        has_flock,
+        ..Orders::default()
+    };
+    let mut visit = Visit::new(seed, 9, orders);
     for (wait, act) in acts {
-        for _ in 0..*wait {
-            visit.frame();
-        }
+        (0..*wait).for_each(|_| visit.frame());
         visit.act(*act);
     }
     visit.act(Act::Collages);
     visit.rest();
     let (kind, items) = visit.end();
-    let bars = visit.bars;
+    let bars = visit.bars.count;
     // Birds that move need their joints.
     visit.act(Act::Design(Kind::Scene));
     visit.act(Act::Pace(Pace::Natural));
@@ -368,7 +439,8 @@ fn play(seed: u64, has_flock: bool, acts: &[(usize, Act)]) -> (Kind, Vec<Item>, 
 }
 
 fn some_acts(seed: u64) -> Vec<(usize, Act)> {
-    SEED.set(Some(seed * 0x2545_F491 + 7));
+    let mut dice = Dice::new(seed + 7);
+    let mut random = |most| dice.below(most);
     let designs = [
         Kind::Star,
         Kind::Rosette,
@@ -401,6 +473,12 @@ fn some_acts(seed: u64) -> Vec<(usize, Act)> {
     acts
 }
 
+/// So many seeds, and others if `BEAKER_SEED` is another one.
+fn seeds(count: u64) -> std::ops::Range<u64> {
+    let first = count * bench::seed().unwrap_or(0);
+    first..first + count
+}
+
 /// What a thread said when it panicked.
 fn text_of(panic: Box<dyn std::any::Any + Send>) -> String {
     match panic.downcast::<String>() {
@@ -411,13 +489,8 @@ fn text_of(panic: Box<dyn std::any::Any + Send>) -> String {
 
 #[test]
 fn a_visit_ends_well_whatever_arrives_first() {
-    let number = |name: &str, usual: u64| {
-        let value = std::env::var(name).ok();
-        value.and_then(|value| value.parse().ok()).unwrap_or(usual)
-    };
-    let (first, count) = (number("VISIT", 0), number("VISITS", 6));
     let mut problems = Vec::new();
-    for seed in first..first + count {
+    for seed in seeds(6) {
         let acts = some_acts(seed);
         let ends = std::thread::scope(|scope| {
             let play = |order: u64| play(1000 * order + seed, seed % 2 == 1, &acts);
@@ -447,85 +520,95 @@ fn a_visit_ends_well_whatever_arrives_first() {
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
-/// Somebody looks at a photo and goes on to a scene when the last answer about that photo is on its way. Each bird of the
-/// scene still gets its bones.
+/// Somebody looks at a photo and goes on to a scene while the worker is at any step of its work for that photo. So an answer about it
+/// can be done but not sent yet. Each bird of the scene still gets its bones.
 #[test]
 fn an_answer_to_an_old_question_does_not_end_the_next_ones() {
-    SEED.set(Some(5));
-    let mut visit = Visit::new(4, false);
-    visit.rest();
-    visit.act(Act::Photo(0));
-    visit.gui.step();
-    assert!(!visit.gui.state().cuts.is_empty());
-    while visit.cut() {}
-    visit.act(Act::Collages);
-    visit.act(Act::Design(Kind::Scene));
-    visit.gui.step();
-    let wanted = visit.gui.state().cuts.len();
-    assert!(wanted > 4, "those of the photo and {wanted} of the scene");
-    visit.rest();
-    assert!(visit.gui.state().views.collages.knows_feet());
+    for steps in 0..4 {
+        let mut visit = Visit::new(5, 4, Orders::default());
+        visit.rest();
+        visit.act(Act::Photo(0));
+        visit.gui.draw();
+        assert!(!visit.gui.state().cuts.is_empty());
+        for _ in 0..steps {
+            visit.gui.bench.step_of(|name| name == "cutouts");
+        }
+        visit.act(Act::Collages);
+        visit.act(Act::Design(Kind::Scene));
+        visit.gui.draw();
+        visit.rest();
+        assert!(
+            visit.gui.state().views.collages.knows_feet(),
+            "{steps} steps"
+        );
+    }
 }
 
 /// The first scene, while photos are analyzed and birds are cut out, in several orders.
 #[test]
 fn a_scene_keeps_its_place_and_its_birds_until_somebody_changes_it() {
-    for seed in 0..5 {
-        SEED.set(Some(seed * 0x9E37_79B9 + 3));
-        let mut visit = Visit::new(9, false);
+    let mut compared = 0;
+    for seed in seeds(5) {
+        let mut dice = Dice::new(seed + 3);
+        let given_up = (seed % 2 == 0).then(|| dice.below(9));
+        let orders = Orders {
+            given_up,
+            ..Orders::default()
+        };
+        let mut visit = Visit::new(seed, 9, orders);
         // The last piece was one, too.
         visit.gui.state_mut().settings.collage.kind = Some(Kind::Scene);
-        visit.is_watched = true;
-        visit.given_up = (seed % 2 == 0).then(|| random(9));
-        for _ in 0..random(150) {
+        visit.scenes = Some(Scenes::default());
+        for _ in 0..dice.below(150) {
             visit.frame();
         }
         visit.rest();
         let collages = &visit.gui.state().views.collages;
         let count = collages.count_in_scene() + collages.left_out_of_scene().len();
-        assert_eq!(count, 9 - usize::from(visit.given_up.is_some()));
+        assert_eq!(count, 9 - usize::from(given_up.is_some()));
         let birds = |visit: &Visit| {
-            visit
-                .gui
-                .state()
-                .views
-                .collages
-                .scenes_now()
-                .remove(0)
-                .birds
+            let collages = &visit.gui.state().views.collages;
+            collages.scenes_now().remove(0).birds
         };
-        assert!(visit.compared > 0);
-        assert!(visit.had_film);
-        assert_eq!(visit.bars, 1);
+        let scenes = visit.scenes.take().expect("it was looked at");
+        compared += scenes.compared;
+        assert!(scenes.had_film);
+        assert_eq!(visit.bars.count, 1);
         let before = birds(&visit);
-        visit.is_watched = false;
         visit.act(Act::Shuffle);
         visit.rest();
         assert_ne!(birds(&visit), before);
     }
+    assert!(compared > 0, "no scene came after another one");
 }
 
 #[test]
 fn the_place_is_there_first_and_nobody_waits_for_slow_birds() {
-    for seed in 0..3 {
-        SEED.set(Some(seed * 0x9E37_79B9 + 3));
-        let mut visit = Visit::new(9, false);
-        visit.most = 0;
+    for seed in seeds(3) {
+        let orders = Orders {
+            most: AtomicUsize::new(0),
+            ..Orders::default()
+        };
+        let mut visit = Visit::new(seed, 9, orders);
         // The last piece was one, too.
         visit.gui.state_mut().settings.collage.kind = Some(Kind::Scene);
-        visit.is_watched = true;
+        visit.scenes = Some(Scenes::default());
         for cut in 0..4 {
             // Ten seconds.
-            for _ in 0..100 {
-                visit.frame();
-            }
+            (0..100).for_each(|_| visit.frame());
             let collages = &visit.gui.state().views.collages;
             assert!(!collages.scenes_now().is_empty(), "nothing is there");
             let count = collages.count_in_scene() + collages.left_out_of_scene().len();
             assert_eq!(count, collages.birds_cut_out());
-            // Beaker may look for another photo of a bird of which a part is missing.
-            assert!(count <= cut && count + 1 >= cut, "{count} of {cut}");
-            visit.most = 1;
+            // Birds that were found in the same moment in which the analysis ended join when all are cut out. And beaker may look for
+            // another photo of a bird of which a part is missing.
+            let late = 9 - collages.items().len();
+            assert!(
+                count <= cut && count + late + 1 >= cut,
+                "{count} of {cut}, {late} come late"
+            );
+            visit.orders.most.store(1, Ordering::Relaxed);
+            visit.gui.bench.wake("cutouts");
         }
     }
 }

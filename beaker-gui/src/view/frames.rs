@@ -110,16 +110,19 @@ impl Frames {
         }
     }
 
-    /// Whether all frames are there that were ordered.
+    /// Whether the one that is shown is as they were needed last.
     #[cfg(test)]
-    pub fn is_full(&self) -> bool {
-        self.ahead() + BATCH >= AHEAD - 1
+    pub fn is_new(&self) -> bool {
+        let shown = self.known.get(&self.now());
+        shown.is_some_and(|(round, _)| *round == self.round)
     }
+
     /// In frames since it began.
     #[cfg(test)]
     pub fn moment(&self) -> f64 {
         self.at
     }
+
     /// The one with which it begins.
     #[cfg(test)]
     pub fn first(&self) -> &[Layer] {

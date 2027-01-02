@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use beaker::detector::{Class, Found, Judged};
 use beaker::geometry::BBox;
 use beaker::sharpness::Sharpness;
@@ -497,25 +495,6 @@ pub fn many(photos: usize) -> Collection {
     }
     collection.refresh();
     collection
-}
-
-#[test]
-fn thousands_of_photos_are_filtered_between_two_frames() {
-    let collection = many(3000);
-    let filter = Filter {
-        text: "ard".into(),
-        detail: Some(10.0),
-        ..Filter::default()
-    };
-    for query in [Query::default(), with(filter)] {
-        let start = Instant::now();
-        let shown = collection.shown(&query);
-        let time = start.elapsed();
-        println!("{} of 3000 photos in {time:?}", shown.photos.len());
-        // Without optimization it takes ten times as long.
-        let most = if cfg!(debug_assertions) { 200 } else { 5 };
-        assert!(time < Duration::from_millis(most), "{time:?}");
-    }
 }
 
 #[test]

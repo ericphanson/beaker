@@ -981,9 +981,10 @@ impl Scenes {
             self.stickers.retain(|bird, _| birds.contains(bird));
         }
         let rests = fixes.is_none();
-        let is_other = std::mem::replace(&mut self.bent.rests, rests) != rests;
         let is_collage = self.shown.is_some() && self.scene().is_none();
-        if is_collage && is_other {
+        let was_resting = std::mem::replace(&mut self.bent.rests, rests);
+        let is_other = is_collage && was_resting != rests;
+        if is_other {
             self.share = 0.0;
         }
         let fade = match &self.before {
@@ -1059,12 +1060,12 @@ impl Scenes {
 
 #[cfg(test)]
 impl Scenes {
-    /// Whether these birds move on the screen, with all frames that were ordered.
+    /// Whether these birds move on the screen as they were ordered to do last.
     pub fn has_come(&self, sheet: &Sheet, joints: u32) -> bool {
         let shown = self.shown.as_ref().filter(|_| self.since().is_none());
         let asked = self.asked.as_ref().filter(|asked| asked.joints == joints);
         let is_it = asked.is_some_and(|asked| asked.of.collage() == Some(sheet));
-        is_it && shown.is_some_and(|set| set.frames.is_full())
+        is_it && shown.is_some_and(|set| set.frames.is_new())
     }
 
     pub fn jump(&mut self) -> f32 {
@@ -1660,17 +1661,12 @@ pub struct Seen {
 
 #[cfg(test)]
 impl Collages {
-    /// Whether the first scene or the next one doesn't cover everything yet.
-    pub fn is_scene_appearing(&self) -> bool {
-        self.scenes.scene().is_some() && self.scenes.share < 1.0
-    }
-
-    /// Whether the scene that was ordered last is on the screen and has all frames that were ordered.
+    /// Whether the scene that was ordered last is on the screen.
     pub fn is_scene_done(&self) -> bool {
-        let has_all = (self.scenes.scene()).is_some_and(|set| set.frames.is_full());
+        let is_new = (self.scenes.scene()).is_some_and(|set| set.frames.is_new());
         let is_last = self.scenes.since().is_none() && self.cut().is_none();
         let is_last = is_last && self.has_joints();
-        is_last && self.scenes.share == 1.0 && has_all
+        is_last && self.scenes.share == 1.0 && is_new
     }
 
     pub fn birds_cut_out(&self) -> usize {
@@ -1767,7 +1763,8 @@ impl Collages {
         seen.collect()
     }
 
-    /// The birds that can be seen, and a point of each one on the screen.
+    /// The birds that can be seen, and a point of each one on the screen. It is far from the edge, because a bird that moves would be
+    /// gone from there before a finger comes.
     pub fn birds_in_scene(&self) -> Vec<(u32, [f32; 2])> {
         let (set, canvas) = (
             self.scenes.shown.as_ref().unwrap(),
@@ -1781,7 +1778,10 @@ impl Collages {
                 let sum = corners.map(|k| to_screen(layer.points[k as usize]).to_vec2());
                 ((sum[0] + sum[1] + sum[2]) / 3.0).to_pos2()
             });
-            let mut middles = middles.filter(|at| canvas.contains(*at));
+            let mut middles = Vec::from_iter(middles.filter(|at| canvas.contains(*at)));
+            let middle = Rect::from_points(&middles).center();
+            middles.sort_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)));
+            let mut middles = middles.into_iter();
             let at = middles.find(|at| set.bird_at(&layers, canvas, *at) == Some(bird))?;
             Some((bird, at.into()))
         });

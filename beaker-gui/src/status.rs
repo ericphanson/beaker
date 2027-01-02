@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use beaker::models::Role;
 use beaker::session::Device;
 use beaker::watch::{grouped, megabytes, Event, Pace, Stage};
-use web_time::{Duration, Instant};
 
 use crate::collection::{Collection, Item, Photo};
 use crate::save::Plan;
@@ -13,7 +12,7 @@ use crate::wait::{self, Rest, Step, Wait};
 use crate::work::{Program, Saved};
 
 /// How long no data may arrive before beaker says so.
-const PATIENCE: Duration = Duration::from_secs(4);
+const PATIENCE: f64 = 4.0;
 
 /// The download of a smaller file shows tenths of a megabyte.
 pub const SMALL_FILE: u64 = 10_000_000;
@@ -37,7 +36,7 @@ pub struct Load {
     pub done: u64,
     pub total: Option<u64>,
     /// When the last byte arrived.
-    moved: Instant,
+    moved: f64,
 }
 
 impl Load {
@@ -62,8 +61,8 @@ impl Load {
     }
 
     /// Whether the connection seems to be gone.
-    pub fn is_stuck(&self) -> bool {
-        self.is_downloading() && self.moved.elapsed() > PATIENCE
+    pub fn is_stuck(&self, now: f64) -> bool {
+        self.is_downloading() && now - self.moved > PATIENCE
     }
 
     pub fn is_downloading(&self) -> bool {
@@ -73,6 +72,8 @@ impl Load {
 
 #[derive(Default)]
 pub struct Status {
+    /// The time of this frame, in seconds.
+    pub now: f64,
     pub state: State,
     /// The program that does the work, while the website still downloads it.
     pub program: Option<Program>,
@@ -84,9 +85,9 @@ pub struct Status {
     pub unfetched: Option<String>,
     is_loading_detector: bool,
     /// When the analysis began.
-    began: Option<Instant>,
+    began: Option<f64>,
     /// How long the last one took, whether something was downloaded meanwhile, and where the bird detector ran.
-    pub took: Option<Duration>,
+    pub took: Option<f64>,
     pub has_downloaded: bool,
     pub device: Option<Device>,
     pace: Pace,
@@ -168,6 +169,11 @@ impl Status {
         self.hear(event);
     }
 
+    /// Whether the connection seems to be gone.
+    pub fn is_stuck(&self) -> bool {
+        self.loads.iter().any(|load| load.is_stuck(self.now))
+    }
+
     fn note_load(&mut self, event: Event) {
         let load = match event {
             Event::Opened { role, .. } => {
@@ -178,13 +184,13 @@ impl Status {
                 role,
                 done,
                 total,
-                moved: Instant::now(),
+                moved: self.now,
             },
             Event::Waiting { role } | Event::Opening { role } | Event::Preparing { role } => Load {
                 role,
                 done: 0,
                 total: None,
-                moved: Instant::now(),
+                moved: self.now,
             },
             _ => return,
         };
@@ -209,7 +215,7 @@ impl Status {
             false => self.loads.first(),
         };
         awaited.map(|load| match load.is_downloading() {
-            true if load.is_stuck() => "Waiting for data".into(),
+            true if load.is_stuck(self.now) => "Waiting for data".into(),
             true => format!("Models {}", load.numbers()),
             false => "Loading the models".into(),
         })
@@ -268,7 +274,7 @@ impl Status {
         }
         self.is_loading_detector = false;
         self.pace = Pace::default();
-        (self.began, self.took) = (Some(Instant::now()), None);
+        (self.began, self.took) = (Some(self.now), None);
         self.has_downloaded = false;
         self.is_seen = false;
         self.needs_models = false;
@@ -276,7 +282,7 @@ impl Status {
 
     /// The analysis is complete.
     pub fn note_time(&mut self) {
-        self.took = self.began.take().map(|began| began.elapsed());
+        self.took = self.began.take().map(|began| self.now - began);
     }
 
     /// How long it usually takes to load the models that are on their way, and the program that runs them, in seconds.
@@ -537,7 +543,7 @@ mod tests {
         assert_eq!(joints.unwrap().numbers(), "0.3 of 0.8 MB");
         status.unnamed = 0;
         assert_eq!(status.short().unwrap(), "Models 5 of 30 MB");
-        status.loads[0].moved -= 2 * PATIENCE;
+        status.now += 2.0 * PATIENCE;
         assert_eq!(status.short().unwrap(), "Waiting for data");
         // The connection was gone when beaker looked for the bones, but it goes on with the other model.
         status.end_cutting(None);

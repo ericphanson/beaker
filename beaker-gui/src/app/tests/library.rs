@@ -204,21 +204,21 @@ fn a_sheet_says_where_a_picture_comes_from() {
 fn the_pictures_keep_their_order_while_birds_are_found() {
     let (mut gui, records) = analyzing_at([390.0, 664.0]);
     send(&mut gui, (0..4).map(|photo| found_in(&records, photo)));
-    wait_for_birds(&mut gui);
+    settle(&mut gui);
     gui.get_by_role_and_label(egui::Role::Tab, "Paper")
         .click_accesskit();
     gui.run_steps(5);
     let few = pictures(&gui);
     let all = format!("All {}", Scenery::ALL.len());
     send(&mut gui, (4..12).map(|photo| found_in(&records, photo)));
-    wait_for_birds(&mut gui);
+    settle(&mut gui);
     assert_eq!(pictures(&gui), few);
     gui.get_by_label(&all).click_accesskit();
     gui.run_steps(5);
     let there = pictures(&gui);
     send(&mut gui, (12..25).map(|photo| found_in(&records, photo)));
     send(&mut gui, [News::Ended(Ok(()))]);
-    rest(&mut gui);
+    settle(&mut gui);
     assert_eq!(pictures(&gui), there);
 }
 

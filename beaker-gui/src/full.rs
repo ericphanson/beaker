@@ -6,7 +6,6 @@ use std::sync::Arc;
 use crate::collection::Collection;
 use crate::tiles::PATIENCE;
 use crate::work::{self, Full, Post};
-use web_time::Instant;
 
 /// Pixels to keep in memory, beside the photo that is shown: 13 photos of 15 megapixels, or 4 of 45. In a browser, only
 /// the textures are kept, but phones have less memory.
@@ -20,8 +19,8 @@ const READERS: usize = if cfg!(target_arch = "wasm32") { 1 } else { 2 };
 
 pub struct FullPhotos {
     known: HashMap<usize, Result<Arc<Full>, String>>,
-    /// Since when.
-    reading: HashMap<usize, Instant>,
+    /// Since when, in seconds.
+    reading: HashMap<usize, f64>,
     /// Most urgent first.
     wanted: Vec<usize>,
     post: Post,
@@ -49,7 +48,7 @@ impl FullPhotos {
     /// Whether it takes so long to read this photo that somebody may think that nothing happens.
     pub fn is_slow(&self, photo: usize) -> bool {
         let since = self.reading.get(&photo);
-        since.is_some_and(|since| since.elapsed() > PATIENCE)
+        since.is_some_and(|since| self.post.now() - since > PATIENCE)
     }
 
     pub fn is_reading(&self) -> bool {
@@ -85,7 +84,7 @@ impl FullPhotos {
                 break;
             }
             if !self.known.contains_key(&photo) && !self.reading.contains_key(&photo) {
-                self.reading.insert(photo, Instant::now());
+                self.reading.insert(photo, self.post.now());
                 let path = collection.photos[photo].source.path.clone();
                 work::read(photo, path, self.post.clone());
             }

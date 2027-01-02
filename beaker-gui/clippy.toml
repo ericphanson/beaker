@@ -1,0 +1,7 @@
+# The time of the GUI is egui's `input.time`, which the tests let pass one frame after the other. Slow work is done by `work::hands`. Whatever
+# looks at the clock of the computer, or waits, makes tests depend on its speed.
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "use `input.time` of egui" },
+    { path = "std::time::SystemTime::now", reason = "use `input.time` of egui" },
+    { path = "std::thread::sleep", reason = "give the work to `Hands`, and wait in tests with `settle`" },
+]

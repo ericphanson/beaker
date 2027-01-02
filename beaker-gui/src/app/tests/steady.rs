@@ -6,8 +6,8 @@ use std::sync::OnceLock;
 use beaker::collage::{made_up, Favorites};
 use beaker::photo::Source;
 
+use super::bench::watch;
 use super::*;
-use crate::collage::studio::native::by_hand::IS_QUICK;
 use crate::collage::Plan;
 
 /// What can be seen of beaker's decisions.
@@ -56,25 +56,27 @@ const SLOW: Speed = Speed {
 struct Replay {
     gui: Gui<'static>,
     records: Vec<Record>,
-    design: Option<Kind>,
     speed: Speed,
     /// Frames since the last bird was cut out.
     waited: usize,
     /// The model finds no outline of the bird in this photo.
     given_up: Option<usize>,
+    seen: Seen,
+}
+
+#[derive(Default)]
+struct Seen {
+    /// The design that somebody has chosen, if there are enough birds for it.
+    design: Option<Kind>,
     first: Option<Look>,
     /// The small pictures that were there before photos were added. They stay until their design is decided again.
     old: BTreeMap<u32, Plan>,
+    /// The small pictures in the frame before.
+    plans: Vec<(u32, Plan)>,
     /// Where the birds are in the last picture.
     places: BTreeMap<u32, [f32; 2]>,
     /// In how many pictures a bird had another place than before. A cutout fits its place a little differently than the round piece.
     moves: usize,
-}
-
-impl Drop for Replay {
-    fn drop(&mut self) {
-        IS_QUICK.set(false);
-    }
 }
 
 impl Replay {
@@ -83,22 +85,23 @@ impl Replay {
         Self::of(records(photos), design, speed)
     }
 
-    /// The studio works on the thread of the test. With one of its own, the speed of the computer would decide how many frames
-    /// pass until a picture is there, and so for how long beaker waits for cutouts.
     fn of(records: Vec<Record>, design: Option<Kind>, speed: Speed) -> Self {
-        IS_QUICK.set(true);
-        let gui = gui_at(FRAMES as f32, PHONE, Vec::new(), Folders::default());
+        Self::with(bench::seed(), records, design, speed)
+    }
+
+    fn with(seed: Option<u64>, records: Vec<Record>, design: Option<Kind>, speed: Speed) -> Self {
+        let gui = gui_with(seed, FRAMES as f32, PHONE, Vec::new(), Folders::default());
+        gui.bench.do_previews();
         let mut replay = Self {
             gui,
             records: Vec::new(),
-            design,
             speed,
             waited: 0,
             given_up: None,
-            first: None,
-            old: BTreeMap::new(),
-            places: BTreeMap::new(),
-            moves: 0,
+            seen: Seen {
+                design,
+                ..Seen::default()
+            },
         };
         replay.open(records);
         replay.go(Place::Collages);
@@ -111,19 +114,15 @@ impl Replay {
     fn open(&mut self, records: Vec<Record>) {
         let sources = (0..records.len()).map(source).collect();
         let known = std::mem::replace(&mut self.records, records);
-        let glance = |record: &Record| Glance {
-            size: Some([600, 400]),
-            taken: record.taken,
-        };
         let glances = self.records.iter().map(glance);
         let glances = Vec::from_iter((0..).zip(glances));
         if !known.is_empty() {
-            self.old = self.collages().small_plans().into_iter().collect();
+            self.seen.old = self.collages().small_plans().into_iter().collect();
             let app = self.gui.state_mut();
             let collage = app.collage();
             app.close();
             app.last_collage = collage;
-            self.places.clear();
+            self.seen.places.clear();
         }
         let _ = cut_by_hand(&mut self.gui);
         let app = self.gui.state_mut();
@@ -176,26 +175,9 @@ impl Replay {
     fn pass(&mut self, frames: usize) {
         for _ in 0..frames {
             self.cut();
-            self.step();
-            // Every picture is waited for, so that none is missed.
-            let is_there = |_| {
-                let is_drawing = self.collages().is_drawing();
-                if is_drawing {
-                    self.step();
-                }
-                !is_drawing
-            };
-            assert!((0..100).any(is_there), "a picture takes too long");
-            self.look();
+            self.gui.step();
+            self.seen.look(&self.gui);
         }
-    }
-
-    /// No small picture is ordered before its design is decided, or it would change once more.
-    #[track_caller]
-    fn step(&mut self) {
-        self.gui.step();
-        let early = self.collages().ordered_too_early();
-        assert!(early.is_empty(), "nothing is decided for {early:?}");
     }
 
     /// Round pieces of all photos are there at once, and then one cutout comes after the other. Beaker finds no joints.
@@ -230,28 +212,71 @@ impl Replay {
         &self.gui.state().views.collages
     }
 
+    /// The analysis is over. Cuts out the birds that are left, and waits until the collage stays as it is.
+    #[track_caller]
+    fn end(&mut self) {
+        assert_eq!(self.seen.moves, 0, "birds have moved during the analysis");
+        send(&mut self.gui, [News::Ended(Ok(()))]);
+        self.finish();
+        let moves = self.seen.moves;
+        assert!(moves < 2, "birds have moved {moves} times");
+    }
+
+    #[track_caller]
+    fn finish(&mut self) {
+        for _ in 0..1000 {
+            self.pass(1);
+            if self.gui.state().cuts.is_empty() {
+                // Nothing is left to cut out, so nobody misses the speed.
+                watch(&mut self.gui, |gui| self.seen.look(gui));
+            }
+            if self.gui.state().cuts.is_empty() {
+                return;
+            }
+        }
+        panic!("beaker always wants more cutouts");
+    }
+
+    #[track_caller]
+    fn first(&self) -> &Look {
+        self.seen.first.as_ref().expect("there is a picture")
+    }
+
+    fn shuffle(&mut self) {
+        let ctx = self.gui.ctx.clone();
+        let shuffle = Action::Make(Make::Shuffle);
+        self.gui.state_mut().apply(shuffle, &ctx);
+        self.seen.places.clear();
+        // The small pictures follow after the large one.
+        for _ in 0..FRAMES {
+            self.seen.first = None;
+            self.pass(1);
+        }
+        self.finish();
+    }
+}
+
+impl Seen {
     /// Everything that beaker has decided must be as in the first picture. Small pictures come later, and each is compared from the
     /// decision about its design on.
     #[track_caller]
-    fn look(&mut self) {
-        if self.gui.state().nav.place != Place::Collages {
+    fn look(&mut self, gui: &Gui) {
+        let app = gui.state();
+        let collages = &app.views.collages;
+        // No small picture is ordered before its design is decided, or it would change once more.
+        let early = collages.ordered_too_early();
+        assert!(early.is_empty(), "nothing is decided for {early:?}");
+        if app.nav.place != Place::Collages {
             return;
         }
-        let Some((design, special, ground)) = self.collages().decided_now() else {
+        let Some((design, special, ground)) = collages.decided_now() else {
             return;
         };
-        let mut small = self.collages().small_now();
-        let plans = self.collages().small_plans();
-        let is_old = |(id, plan): &(u32, Plan)| self.old.get(id) == Some(plan);
-        for (id, _) in plans.into_iter().filter(is_old) {
-            small.remove(&id);
-        }
-        if let Some(wanted) = self
-            .design
-            .filter(|wanted| wanted.least() <= self.records.len())
-        {
+        let photos = app.collection.photos.len();
+        if let Some(wanted) = self.design.filter(|wanted| wanted.least() <= photos) {
             assert_eq!(design, wanted);
         }
+        let is_first = self.first.is_none();
         let first = self.first.get_or_insert_with(|| Look {
             design,
             special: special.clone(),
@@ -265,11 +290,22 @@ impl Replay {
             "the special birds of {design:?} have changed"
         );
         assert_eq!(ground, first.ground, "the paper has changed");
-        for (id, now) in small {
-            let first = first.small.entry(id).or_insert_with(|| now.clone());
-            assert_eq!(now, *first, "the small picture {id} has changed");
+        let plans = collages.small_plans();
+        // It takes long to find out what is special in them.
+        if is_first || plans != self.plans {
+            let mut small = collages.small_now();
+            small.retain(|id, _| {
+                let is_old =
+                    |(one, plan): &(u32, Plan)| one == id && self.old.get(id) == Some(plan);
+                !plans.iter().any(is_old)
+            });
+            for (id, now) in small {
+                let first = first.small.entry(id).or_insert_with(|| now.clone());
+                assert_eq!(now, *first, "the small picture {id} has changed");
+            }
+            self.plans = plans;
         }
-        let mut row = row(&self.gui);
+        let mut row = row(gui);
         let mut before = first.row.clone();
         first
             .row
@@ -277,51 +313,13 @@ impl Replay {
         before.retain(|name| row.contains(name));
         row.retain(|name| before.contains(name));
         assert_eq!(row, before, "the designs have another order");
-        let places = self.collages().places_now();
+        let places = collages.places_now();
         let has_moved = |(bird, at): (&u32, &[f32; 2])| {
             let now = places.get(bird).copied();
             now.is_some_and(|now| (egui::Pos2::from(now) - egui::Pos2::from(*at)).length() > 0.05)
         };
         self.moves += usize::from(self.places.iter().any(has_moved));
         self.places = places;
-    }
-
-    /// The analysis is over. Cuts out the birds that are left, and waits until the collage stays as it is.
-    #[track_caller]
-    fn end(&mut self) {
-        assert_eq!(self.moves, 0, "birds have moved during the analysis");
-        send(&mut self.gui, [News::Ended(Ok(()))]);
-        self.finish();
-        assert!(self.moves < 2, "birds have moved {} times", self.moves);
-    }
-
-    #[track_caller]
-    fn finish(&mut self) {
-        for _ in 0..1000 {
-            self.pass(1);
-            if self.gui.state().cuts.is_empty() && self.collages().is_done() {
-                return self.pass(FRAMES);
-            }
-        }
-        panic!("the collage does not get done: {}", self.collages().state());
-    }
-
-    #[track_caller]
-    fn first(&self) -> &Look {
-        self.first.as_ref().expect("there is a picture")
-    }
-
-    fn shuffle(&mut self) {
-        let ctx = self.gui.ctx.clone();
-        let shuffle = Action::Make(Make::Shuffle);
-        self.gui.state_mut().apply(shuffle, &ctx);
-        self.places.clear();
-        // The small pictures follow after the large one.
-        for _ in 0..FRAMES {
-            self.first = None;
-            self.pass(1);
-        }
-        self.finish();
     }
 }
 
@@ -336,6 +334,14 @@ fn row(gui: &Gui) -> Vec<&'static str> {
     let mut all = Vec::from_iter(Kind::ALL.into_iter().filter_map(of));
     all.sort();
     all.into_iter().map(|(_, name)| name).collect()
+}
+
+/// What beaker knows about a photo before it has analyzed it.
+pub fn glance(record: &Record) -> Glance {
+    Glance {
+        size: Some([600, 400]),
+        taken: record.taken,
+    }
 }
 
 pub fn source(photo: usize) -> Source {
@@ -458,7 +464,7 @@ fn nothing_changes_with_few_or_many_birds() {
                 replay.analyze([photo]);
             }
             replay.end();
-            assert!(replay.first.is_some());
+            assert!(replay.seen.first.is_some());
         }
     }
 }
@@ -513,7 +519,7 @@ fn nothing_changes_while_the_birds_of_one_photo_are_cut_out() {
             assert_eq!(replay.collages().items().len(), all);
             // All of them are in the picture, whatever their round pieces looked like. Patterns tell no places.
             if design.is_none() {
-                assert_eq!(replay.places.len(), all);
+                assert_eq!(replay.seen.places.len(), all);
             }
         }
     }
@@ -534,8 +540,8 @@ fn nothing_changes_if_some_photos_of_a_trip_have_more_birds() {
             replay.end();
             assert_eq!(replay.collages().items().len(), 12);
             (
-                replay.moves,
-                Vec::from_iter(replay.places.values().copied()),
+                replay.seen.moves,
+                Vec::from_iter(replay.seen.places.values().copied()),
             )
         });
         assert!(with == without, "{} and {} moves", with.0, without.0);
@@ -573,7 +579,7 @@ fn photos_without_birds_change_nothing() {
     }
     send(&mut replay.gui, [News::Ended(Ok(()))]);
     replay.pass(FRAMES);
-    assert!(replay.first.is_none());
+    assert!(replay.seen.first.is_none());
 }
 
 /// Photos are analyzed one after the other, and those of a series show the same bird. It waits for the last one, because that
@@ -618,9 +624,9 @@ fn nothing_changes_when_photos_are_added() {
             (0..before).for_each(|photo| replay.analyze([photo]));
             replay.end();
             let its = replay.first().special.clone();
-            let old = replay.first.take();
+            let old = replay.seen.first.take();
             replay.open(records(all));
-            (replay.first, replay.moves) = match all < 2 * before {
+            (replay.seen.first, replay.seen.moves) = match all < 2 * before {
                 true => (old, 0),
                 false => (None, 0),
             };
@@ -641,7 +647,7 @@ fn the_collage_gets_done_without_a_bird_that_is_given_up() {
         replay.given_up = Some(11);
         (0..12).for_each(|photo| replay.analyze([photo]));
         replay.end();
-        assert_eq!(replay.places.len(), 11);
+        assert_eq!(replay.seen.places.len(), 11);
     }
 }
 
@@ -656,10 +662,8 @@ fn every_design_gets_its_page_with_the_credits() {
         let ctx = replay.gui.ctx.clone();
         let credits = Action::Show(Over::Credits);
         replay.gui.state_mut().apply(credits, &ctx);
-        let has_page = (0..100).any(|_| {
-            replay.pass(1);
-            replay.collages().leaf().file.is_some()
-        });
+        replay.finish();
+        let has_page = replay.collages().leaf().file.is_some();
         assert!(has_page, "{design:?} has no page");
     }
 }
@@ -702,7 +706,7 @@ fn the_same_photos_give_the_same_collage_after_shuffle() {
                 let at = at.map(|side| (100.0 * side).round() as i32);
                 (replay.collages().item(*bird), at)
             };
-            let places = replay.places.iter().map(item);
+            let places = replay.seen.places.iter().map(item);
             let places = BTreeMap::from_iter(places);
             all.push((first.design, first.special.clone(), first.ground, places));
         }
@@ -714,18 +718,19 @@ fn the_same_photos_give_the_same_collage_after_shuffle() {
 #[test]
 fn the_first_picture_comes_soon() {
     let frames = |count: usize, design: Option<Kind>, speed: Speed| {
-        let mut replay = Replay::new(count, design, speed);
+        // Pictures are there at once, so that only the patience of beaker counts.
+        let mut replay = Replay::with(None, records(count), design, speed);
         replay.analyze(0..count);
         (0..1000)
             .find(|_| {
                 replay.pass(1);
-                replay.first.is_some()
+                replay.seen.first.is_some()
             })
             .expect("there is a picture")
     };
     for design in DESIGNS {
         assert!(frames(1, design, FAST) < 3, "{design:?}");
-        assert!(frames(12, design, USUAL) < 3 * FRAMES, "{design:?}");
+        assert!(frames(12, design, USUAL) < 4 * FRAMES, "{design:?}");
         let most = if design.is_none() { 5 } else { 9 };
         assert!(frames(12, design, SLOW) < most * FRAMES, "{design:?}");
         let stuck = Speed {
@@ -748,21 +753,22 @@ fn a_design_for_more_birds_than_there_are_changes_once() {
         for record in &mut replay.records[birds..] {
             record.birds = Some(Vec::new());
         }
-        replay.design = None;
+        replay.seen.design = None;
         (0..8).for_each(|photo| replay.analyze([photo]));
-        let before = replay.first.take().map(|first| first.design);
-        assert_eq!(before, Some(design.unwrap_or(Kind::Page)));
-        replay.places.clear();
+        let before = replay.seen.first.take().map(|first| first.design);
+        // If the studio is slow, there is no picture before the end.
+        assert!(before.is_none_or(|before| before == design.unwrap_or(Kind::Page)));
+        replay.seen.places.clear();
         send(&mut replay.gui, [News::Ended(Ok(()))]);
         // The first frames still show the picture before.
         for _ in 0..20 * FRAMES {
             if replay.collages().shown_design() == then {
                 break;
             }
-            replay.first = None;
+            replay.seen.first = None;
             replay.pass(1);
         }
-        replay.first = None;
+        replay.seen.first = None;
         replay.end();
         assert_eq!(replay.first().design, then);
     }

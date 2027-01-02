@@ -1,10 +1,10 @@
-//! Everything slow, away from the thread that draws. `native` does it on threads and `web` in a browser, behind the
-//! same few functions. Results come back as `News` through one channel, and work that takes long stops when its
+//! Everything slow, away from the thread that draws. `native` leaves it to `hands`, which are threads, and `web` to workers of the
+//! browser, behind the same few functions. Results come back as `News` through one channel, and work that takes long stops when its
 //! `Handle` is dropped.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
 use anyhow::{ensure, Result};
@@ -32,6 +32,8 @@ use crate::outline::Traced;
 use crate::save::{Plan, Shot};
 
 pub mod cuts;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod hands;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
@@ -259,14 +261,32 @@ pub struct Job {
     pub photos: Vec<Source>,
 }
 
-/// Sends news to the window and wakes it up.
+/// Sends news to the GUI and wakes it up. It also knows who does the work from which news come.
 #[derive(Clone)]
 pub struct Post {
     pub news: Sender<News>,
     pub ctx: egui::Context,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub hands: Arc<dyn hands::Hands>,
 }
 
 impl Post {
+    pub fn new(ctx: &egui::Context) -> (Self, Receiver<News>) {
+        let (news, heard) = channel();
+        let post = Self {
+            news,
+            ctx: ctx.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            hands: Arc::new(hands::Threads),
+        };
+        (post, heard)
+    }
+
+    /// The time of the GUI, in seconds. In the tests, it only goes on with the frames.
+    pub fn now(&self) -> f64 {
+        self.ctx.input(|input| input.time)
+    }
+
     pub fn send(&self, news: News) {
         // Nobody listens any more once other photos are open.
         let _ = self.news.send(news);
@@ -329,7 +349,7 @@ pub const NO_OUTLINE: &str = "it has no clear outline";
 
 /// The name under which a cutout is kept. Another model makes another one. The number goes up when `About` has more to
 /// tell, or when beaker makes other cutouts with the same model.
-fn cutout_name(cut: &Cut) -> String {
+pub fn cutout_name(cut: &Cut) -> String {
     let model = model_name(Role::Cutout);
     let model = &model[..model.len().min(8)];
     format!("{}-{}-6-{model}", crate::kept::id(&cut.path), cut.index)

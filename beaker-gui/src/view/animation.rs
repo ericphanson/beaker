@@ -333,7 +333,7 @@ impl Collages {
         self.choice.recipe.pace(self.kind())
     }
 
-    pub(super) fn moves(&self) -> bool {
+    pub fn moves(&self) -> bool {
         self.pace() != Pace::Still
     }
 
@@ -343,7 +343,7 @@ impl Collages {
     }
 
     /// Whether everything stays as it is on the screen.
-    pub(super) fn is_at_rest(&self) -> bool {
+    pub fn is_at_rest(&self) -> bool {
         self.is_paused() || !self.moves()
     }
 
@@ -921,8 +921,11 @@ fn upright(bird: &Bird) -> beaker::collage::Rect {
 
 #[cfg(test)]
 impl Collages {
-    /// Whether all birds on the canvas move as they should, and all frames are there that were ordered.
+    /// Whether all birds on the canvas move as they were ordered to do last. Those of some designs cannot move.
     pub fn can_all_move(&self) -> bool {
+        if !self.can_move() {
+            return true;
+        }
         let places = self.stage.poses().iter();
         let mut birds = places.map(|place| place.bird as u32);
         self.sheet()
@@ -977,6 +980,14 @@ impl Collages {
 
     pub fn is_flying(&self, bird: u32) -> bool {
         self.scenes.jointed(bird).unwrap().is_flying
+    }
+
+    /// Whether a film is made that is not done yet.
+    pub fn is_filming(&self) -> bool {
+        self.animation
+            .gif
+            .as_ref()
+            .is_some_and(|gif| gif.done.is_none())
     }
 
     pub fn gif(&self) -> Option<Arc<Vec<u8>>> {

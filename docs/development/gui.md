@@ -251,15 +251,19 @@ The releases contain the GUI for Macs, Windows and Linux. `just gui-pack TARGET`
 
 `app/tests.rs` drives the whole GUI without a screen, using [egui_kittest](https://docs.rs/egui_kittest). `opened` and `analyzed` start it with a few photos and made-up detections, and `photos_with_lines` creates files that can be opened without a model. The tests find buttons by their accessible names, so a button without one can't be tested. Two tests need the bird detector.
 
+The GUI hands its slow work to `Hands` in `work/hands.rs` as a series of steps. In the program, each piece of work has a thread of its own. In the tests, `app/tests/bench.rs` runs the steps between two frames on the thread of the test, so nothing depends on the speed of the computer. `settle` is the only way to wait: it draws frames until no work is left and the page has everything that it needs, and it fails if the page waits for something that nobody works on.
+
+The time of the GUI is `input.time` of egui. In a test, it passes one frame at a time. `clippy.toml` forbids the clock of the computer and `sleep`, except where the program really waits for something outside, such as a dialog of the system. Pictures for the screen are small in tests, because nobody looks at their pixels. Saved files have their full size.
+
+By default, all work is done before the next frame. With a seed, a random part of it is done in random order, as on a slow computer. The same seed repeats the same order, and a test that fails prints what was done before each frame:
+
+```bash
+BEAKER_SEED=7 cargo nextest run steady
+```
+
 `just web-check` only finds code that doesn't compile. To see whether the GUI works in Chromium, Firefox and WebKit, install the tools with `evaluation/web/setup.sh`, build it with `just web-build`, and run `evaluation/web/window.mjs`. It adds photos at desktop and phone size, reloads the page while it works, measures the time between frames, and saves screenshots and errors.
 
 A test can also give orders to the web worker directly, without the page: `web/orders.mjs` has the functions for this, and `web/storage.mjs` uses them for what goes wrong only at certain moments, such as a photo that was copied by half. `just web-test-photos` runs the models as well, also in a private window.
-
-To print how long it takes to filter and draw 3,000 photos, run:
-
-```bash
-cargo test --release -- --nocapture thousands
-```
 
 ## What is missing
 

@@ -7,7 +7,7 @@ use egui::{RichText, Ui};
 use super::{bar, fact, line, main, models::load, quiet, say, End, Sheet};
 use crate::collection::Item;
 use crate::nav::Step;
-use crate::status::{Load, State, Status};
+use crate::status::{State, Status};
 use crate::style::{field, medium, pencil, red, sans, BODY};
 use crate::view::{Action, Cx, Verb};
 use crate::widgets::Button;
@@ -187,7 +187,7 @@ fn models(ui: &mut Ui, status: &Status, options: &Options) {
             fact(ui, title, &format!("{} MB", megabytes(bytes)));
         }
     }
-    if status.loads.iter().any(Load::is_stuck) {
+    if status.is_stuck() {
         quiet(ui, "No data arrives. What has arrived is kept.", pencil());
     }
 }

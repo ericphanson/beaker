@@ -1,13 +1,13 @@
 //! The work on threads.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read as _;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,7 @@ use beaker::watch::{Event, Watch};
 use egui::{ColorImage, Rect, TextureHandle, TextureOptions};
 
 use super::cuts::{problem, Cuts, Step, Survey, Told, Wants};
+use super::hands::{once, Next, Wake, Work};
 use super::{
     check_part, copy, copy_name, crop, cutout_name, files, joints_file, joints_name, made_by,
     on_screen, read_joints, read_stage, stage_name, tile_from_copy, tile_of, Excerpt, Known, News,
@@ -59,12 +60,32 @@ const SCREEN: u32 = 4096;
 
 pub type Stop = Arc<AtomicBool>;
 
-/// Work goes on until it is done or this is dropped.
-pub struct Handle(pub Stop);
+/// Work goes on until it is done or this is dropped. Work that is at rest has to be woken to notice that.
+pub struct Handle(pub Stop, Wake);
 
 impl Drop for Handle {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
+        self.wake();
+    }
+}
+
+impl Handle {
+    /// Somebody begins this work, which gets to know when it has to stop.
+    pub fn of(post: &Post, name: &'static str, work: impl FnOnce(Stop) -> Box<dyn Work>) -> Self {
+        let stop = Stop::default();
+        let work = work(stop.clone());
+        Self(stop, post.hands.take(name, work))
+    }
+
+    /// For work that a test does.
+    #[cfg(test)]
+    pub fn of_nobody(stop: Stop) -> Self {
+        Self(stop, Arc::new(|| {}))
+    }
+
+    pub fn wake(&self) {
+        (self.1)();
     }
 }
 
@@ -73,7 +94,7 @@ impl Drop for Handle {
 #[derive(Default)]
 pub struct Queue {
     list: Mutex<List>,
-    more: Condvar,
+    makers: OnceLock<Vec<Wake>>,
 }
 
 #[derive(Default)]
@@ -92,12 +113,18 @@ impl Queue {
     /// The photos on the screen are only of interest in a browser.
     pub fn replace(&self, wants: Vec<(Want, PathBuf)>, _: &[usize]) {
         self.list().wants = wants;
-        self.more.notify_all();
+        self.wake();
     }
 
     pub fn close(&self) {
         self.list().is_closed = true;
-        self.more.notify_all();
+        self.wake();
+    }
+
+    fn wake(&self) {
+        for wake in self.makers.get().into_iter().flatten() {
+            wake();
+        }
     }
 
     fn done(&self, want: Want) {
@@ -135,11 +162,9 @@ impl Full {
     }
 }
 
-fn start(work: impl FnOnce(&Stop) + Send + 'static) -> Handle {
-    let stop = Stop::default();
-    let handle = Handle(stop.clone());
-    thread::spawn(move || work(&stop));
-    handle
+/// Begins work that is done in one step.
+fn start(post: &Post, name: &'static str, work: impl FnOnce(&Stop) + Send + 'static) -> Handle {
+    Handle::of(post, name, |stop| once(move || work(&stop)))
 }
 
 /// Models are downloaded without asking, because the first screen says so.
@@ -278,7 +303,7 @@ pub fn analyze(
 
 /// Tells what `work` is doing and how it ends.
 fn working(post: Post, work: impl FnOnce(&Post, &Watch) -> Result<()> + Send + 'static) -> Handle {
-    start(move |stop| {
+    start(&post.clone(), "analysis", move |stop| {
         let watch = Watch {
             tell: &|event| {
                 // The window hears about photos by other news.
@@ -496,37 +521,38 @@ fn analyze_all(
 
 /// Makes the pictures that are in the queue until it is closed.
 pub fn make_tiles(queue: Arc<Queue>, kept: Arc<Kept>, post: Post) {
-    for _ in 0..TILE_MAKERS {
-        let (queue, kept, post) = (queue.clone(), kept.clone(), post.clone());
-        thread::spawn(move || {
-            while let Some((want, path)) = next(&queue) {
-                let tile = make_tile(want, &path, &kept).map_err(|error| format!("{error:#}"));
-                post.send(News::Tile(want, tile));
-                queue.done(want);
-            }
-        });
-    }
+    let makers = (0..TILE_MAKERS).map(|_| {
+        let (queue, kept, own) = (queue.clone(), kept.clone(), post.clone());
+        let work = move || {
+            let (want, path) = match next(&queue) {
+                Ok(next) => next,
+                Err(rest) => return rest,
+            };
+            let tile = make_tile(want, &path, &kept).map_err(|error| format!("{error:#}"));
+            own.send(News::Tile(want, tile));
+            queue.done(want);
+            Next::Again
+        };
+        post.hands.take("tiles", Box::new(work))
+    });
+    let _ = queue.makers.set(makers.collect());
     // Once per start is enough, and other work goes first.
-    thread::spawn(move || kept.shrink(MOST_BYTES));
+    let shrink = move || kept.shrink(MOST_BYTES);
+    post.hands.take("cache", once(shrink));
 }
 
-/// Waits for the next picture to make. Returns `None` once the queue is closed.
-fn next(queue: &Queue) -> Option<(Want, PathBuf)> {
+/// The next picture to make, or what to do without one.
+fn next(queue: &Queue) -> Result<(Want, PathBuf), Next> {
     let mut list = queue.list();
-    loop {
-        if list.is_closed {
-            return None;
-        }
-        while let Some((want, path)) = list.wants.pop() {
-            if list.in_hand.insert(want) {
-                return Some((want, path));
-            }
-        }
-        list = queue
-            .more
-            .wait(list)
-            .unwrap_or_else(PoisonError::into_inner);
+    if list.is_closed {
+        return Err(Next::Done);
     }
+    while let Some((want, path)) = list.wants.pop() {
+        if list.in_hand.insert(want) {
+            return Ok((want, path));
+        }
+    }
+    Err(Next::Rest(None))
 }
 
 fn make_tile(want: Want, path: &Path, kept: &Kept) -> Result<ColorImage> {
@@ -583,6 +609,8 @@ pub fn ask(post: Post, pick: Pick, start: Option<PathBuf>) -> Receiver<Vec<PathB
 /// What was chosen in a dialog. If it is over sooner than anybody could close it, Linux had no way to show it.
 fn shown<T>(post: &Post, advice: &str, dialog: impl FnOnce() -> Option<T>) -> Option<T> {
     const TOO_SOON: Duration = Duration::from_millis(300);
+    // The thread of the dialog waits for a person, and no test opens one.
+    #[allow(clippy::disallowed_methods)]
     let start = Instant::now();
     let chosen = dialog();
     if cfg!(target_os = "linux") && chosen.is_none() && start.elapsed() < TOO_SOON {
@@ -602,7 +630,8 @@ fn picture(ctx: &egui::Context, photo: &Photo, longest_side: u32) -> TextureHand
 
 /// Decodes one photo.
 pub fn read(i: usize, path: PathBuf, post: Post) {
-    thread::spawn(move || {
+    let hands = post.hands.clone();
+    let work = move || {
         let monitor = post.ctx.input(|input| {
             let points = input.viewport().monitor_size?;
             Some(points * input.pixels_per_point)
@@ -624,99 +653,139 @@ pub fn read(i: usize, path: PathBuf, post: Post) {
             })
         });
         post.send(News::Full(i, full.map_err(|error| format!("{error:#}"))));
-    });
+    };
+    hands.take("photo", once(work));
 }
 
 /// Reads parts of a photo.
 pub fn excerpt(Excerpt { bird, path, parts }: Excerpt, post: Post) {
-    thread::spawn(move || {
+    let hands = post.hands.clone();
+    let work = move || {
         let photo = photo::read(&path).map_err(|error| format!("{error:#}"));
         for (closeness, area, density) in parts {
             let detail = photo.as_ref().map(|photo| Detail::of(photo, area, density));
             let detail = detail.map_err(String::clone);
             post.send(News::Excerpt(bird, closeness, detail));
         }
-    });
+    };
+    hands.take("excerpt", once(work));
 }
 
 /// Works on what the page wanted last until this is dropped.
 pub struct Cutting {
-    _work: Handle,
+    work: Handle,
     lists: Sender<Wants>,
 }
 
 impl Cutting {
     pub fn start(options: Options, kept: Arc<Kept>, post: Post) -> Self {
+        Self::of(&post.clone(), |stop, lists| {
+            Box::new(Cutters {
+                lists,
+                options,
+                kept,
+                post,
+                stop,
+                cuts: Cuts::default(),
+                told: VecDeque::new(),
+                tools: Tools::default(),
+            })
+        })
+    }
+
+    /// Somebody begins this work, which hears the lists of what the page wants.
+    pub fn of(post: &Post, work: impl FnOnce(Stop, Receiver<Wants>) -> Box<dyn Work>) -> Self {
         let (lists, wanted) = channel();
-        let work = start(move |stop| cut_all(&wanted, &options, &kept, &post, stop));
-        Self { _work: work, lists }
+        let work = Handle::of(post, "cutouts", |stop| work(stop, wanted));
+        Self { work, lists }
     }
 
     pub fn replace(&self, wants: Wants) {
         let _ = self.lists.send(wants);
+        self.work.wake();
     }
 
     /// A test does the work.
     #[cfg(test)]
     pub fn by_hand() -> (Self, Receiver<Wants>) {
         let (lists, wanted) = channel();
-        let work = Handle(Stop::default());
-        (Self { _work: work, lists }, wanted)
+        let work = Handle::of_nobody(Stop::default());
+        (Self { work, lists }, wanted)
     }
 }
 
-fn cut_all(
-    lists: &Receiver<Wants>,
-    options: &Options,
-    kept: &Kept,
-    post: &Post,
-    stop: &AtomicBool,
-) {
-    let watch = Watch {
-        tell: &|event| post.send(News::Cutting(event)),
-        stop,
-    };
-    let mut cuts = Cuts::default();
-    let mut tools = Tools::default();
-    while !watch.is_stopped() {
-        let (survey, next) = (cuts.survey(), cuts.next());
-        let is_idle = survey.is_none() && next.is_none();
-        let wait = if is_idle { REST } else { Duration::ZERO };
-        if let Ok(wants) = lists.recv_timeout(wait) {
-            cuts.replace(wants);
-            continue;
+struct Cutters {
+    lists: Receiver<Wants>,
+    options: Options,
+    kept: Arc<Kept>,
+    post: Post,
+    stop: Stop,
+    cuts: Cuts,
+    /// What is done but not sent yet.
+    told: VecDeque<News>,
+    tools: Tools,
+}
+
+impl Work for Cutters {
+    /// Surveys a photo, or does the next thing for one or several birds.
+    fn step(&mut self) -> Next {
+        let Self {
+            options,
+            kept,
+            post,
+            cuts,
+            told: done,
+            tools,
+            ..
+        } = self;
+        let watch = Watch {
+            tell: &|event| post.send(News::Cutting(event)),
+            stop: &self.stop,
+        };
+        if watch.is_stopped() {
+            return Next::Done;
         }
-        if let Some(survey) = survey {
+        // That is a step of its own, because the page can want something else before it hears this.
+        if let Some(news) = done.pop_front() {
+            post.send(news);
+            return Next::Again;
+        }
+        for wants in self.lists.try_iter() {
+            cuts.replace(wants);
+        }
+        if let Some(survey) = cuts.survey() {
             let found = tools.survey(&survey, options, kept, &watch);
             let told = cuts.surveyed(&survey, found, &watch);
-            for (survey, found) in told.into_iter().flatten() {
-                post.send(News::Surveyed(survey, found));
-            }
-            continue;
+            let told = told.into_iter().flatten();
+            done.extend(told.map(|(survey, found)| News::Surveyed(survey, found)));
+            return Next::Again;
         }
-        let Some((step, cut)) = next else {
-            // Open models take a lot of memory.
-            tools = Tools::default();
-            continue;
+        let Some((step, cut)) = cuts.next() else {
+            return Next::Rest(Some(REST));
         };
         let told = match step {
-            Step::Look => Ok(look(&mut cuts, kept)),
+            Step::Look => Ok(look(cuts, kept)),
             Step::Cut => tools.cut(&cut, options, kept, &watch).map(|cutout| {
                 let told = cuts.put(&cut, cutout);
                 told.into_iter().collect()
             }),
             // No bird needs it.
-            Step::Survey => continue,
-            Step::Joints => tools.find_joints(&cut.path, &mut cuts, options, kept, &watch),
+            Step::Survey => return Next::Again,
+            Step::Joints => tools.find_joints(&cut.path, cuts, options, kept, &watch),
         };
         // All birds that need this model next have the same problem.
         let told = told.or_else(|error| {
             let problem = problem(&error, &watch)?;
             Ok::<_, Error>(cuts.fail(&cuts.at(step), &problem))
         });
-        for (number, told) in told.into_iter().flatten() {
-            post.send(News::told(number, told));
-        }
+        let told = told.into_iter().flatten();
+        done.extend(told.map(|(number, told)| News::told(number, told)));
+        Next::Again
+    }
+
+    /// Open models take a lot of memory.
+    fn rested(&mut self) {
+        self.tools = Tools::default();
     }
 }
 
@@ -889,11 +958,13 @@ pub fn give(name: String, _: &'static str, bytes: Vec<u8>, _: bool, post: Post) 
 /// Writes what the owner decided into the diary.
 pub fn keep(diary: Arc<Diary>, entries: Vec<Entry>, post: Post) {
     diary.add(entries);
-    thread::spawn(move || {
+    let hands = post.hands.clone();
+    let work = move || {
         if let Err(error) = diary.write() {
             post.send(News::Trouble(format!("cannot save your changes: {error}")));
         }
-    });
+    };
+    hands.take("diary", once(work));
 }
 
 #[cfg(test)]
@@ -903,14 +974,86 @@ mod tests {
     use crate::examples;
     use image::RgbImage;
     use std::fs;
-    use std::sync::mpsc::channel;
 
-    /// For news that nobody hears.
-    fn post() -> Post {
-        Post {
-            news: channel().0,
-            ctx: egui::Context::default(),
+    /// Nobody waits for a model before the photos are there, with the names that their birds have had, and a stop ends the download.
+    /// The environment belongs to all tests of a process, so this one has its own.
+    #[test]
+    fn photos_are_there_while_a_server_is_silent() {
+        const OWN: &str = "BEAKER_TEST";
+        if std::env::var_os(OWN).is_none() {
+            let mut alone = std::process::Command::new(std::env::current_exe().unwrap());
+            let test = "work::native::tests::photos_are_there_while_a_server_is_silent";
+            alone.args(["--exact", test]).env(OWN, test);
+            return assert!(alone.status().unwrap().success());
         }
+        let folder = tempfile::tempdir().unwrap();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/model.onnx", server.local_addr().unwrap());
+        std::env::set_var("ONNX_MODEL_CACHE_DIR", folder.path().join("models"));
+        std::env::set_var("BEAKER_DETECT_MODEL_URL", &url);
+        std::env::set_var("BEAKER_IDENTIFY_MODEL_URL", url);
+        let options = Options::default();
+        let kept = Arc::new(Kept::new(Some(folder.path().join("cache"))));
+        let day = folder.path().join("day");
+        fs::create_dir(&day).unwrap();
+        for k in 0..4 {
+            let photo = day.join(format!("{k}.png"));
+            RgbImage::new(60, 40).save(&photo).unwrap();
+            // The names of the first two are from before somebody has said where the photos were taken.
+            if k < 2 {
+                let [found_by, _, scored_by] = made_by(&options);
+                let line = Line {
+                    id: id(&photo),
+                    found_by,
+                    named_by: "without a place".into(),
+                    scored_by,
+                    record: Record {
+                        birds: Some(vec![examples::birds().remove(0).2]),
+                        ..Record::default()
+                    },
+                };
+                kept.keep_record(&photo, &line);
+            }
+        }
+        let (post, told) = Post::new(&egui::Context::default());
+        let begin = || {
+            let (options, kept) = (options.clone(), kept.clone());
+            let diary = Arc::new(Diary::new(None));
+            open(vec![day.clone()], options, true, kept, diary, post.clone())
+        };
+        let work = begin();
+        let (mut known, mut read, mut is_waiting) = (Vec::new(), HashSet::new(), false);
+        while known.is_empty() || read.len() < 2 || !is_waiting {
+            match told.recv().unwrap() {
+                News::Known(all) => {
+                    assert_eq!(all.outdated, [0, 1].into());
+                    known = all.records;
+                }
+                News::Read(photo, _) => drop(read.insert(photo)),
+                News::Doing(Event::Downloading { .. }) => is_waiting = true,
+                News::Ended(_) => panic!("there is no model"),
+                _ => {}
+            }
+        }
+        assert!(known
+            .iter()
+            .all(|(_, known)| known.birds()[0].species.is_some()));
+        assert_eq!(read, [2, 3].into());
+        drop(work);
+        let end = |told: &Receiver<News>| {
+            told.iter().find_map(|news| match news {
+                News::Ended(result) => Some(result),
+                _ => None,
+            })
+        };
+        assert!(end(&told).is_some());
+        drop(server);
+        let _work = begin();
+        let problem = end(&told).unwrap().unwrap_err();
+        assert!(
+            problem.contains("cannot download the bird detector"),
+            "{problem}"
+        );
     }
 
     /// What comes with the website is what the model finds.
@@ -922,11 +1065,7 @@ mod tests {
         let (size, birds) = (examples::glances()[k].1.size, &examples::all_birds()[k]);
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(examples::list()[k].path());
         let survey = Survey::new(k, path, size.unwrap(), birds);
-        let (news, told) = channel();
-        let post = Post {
-            news,
-            ctx: egui::Context::default(),
-        };
+        let (post, told) = Post::new(&egui::Context::default());
         let cutting = Cutting::start(Options::default(), Kept::new(None).into(), post);
         cutting.replace(Wants {
             surveys: vec![survey.clone()],
@@ -947,11 +1086,7 @@ mod tests {
     /// The thread goes on after that, because other birds are wanted later.
     #[test]
     fn a_bird_whose_photo_is_gone_has_an_answer_too() {
-        let (news, told) = channel();
-        let post = Post {
-            news,
-            ctx: egui::Context::default(),
-        };
+        let (post, told) = Post::new(&egui::Context::default());
         let cutting = Cutting::start(Options::default(), Kept::new(None).into(), post);
         for number in [0, 1 << 31, 1] {
             let cut = Cut {
@@ -969,7 +1104,7 @@ mod tests {
                 cuts: vec![cut],
                 ..Wants::default()
             });
-            let of = match told.recv_timeout(Duration::from_secs(100)).unwrap() {
+            let of = match told.recv().unwrap() {
                 News::Cut(of, Err(NoCutout::Bird(_))) | News::Traced(of, Err(_)) => of,
                 _ => panic!("there is no photo"),
             };
@@ -1011,14 +1146,17 @@ mod tests {
 
     #[test]
     fn a_picture_is_no_larger_than_the_graphics_card_takes() {
-        let (post, photo) = (post(), Photo::from(RgbImage::new(5000, 10)));
+        let (ctx, photo) = (
+            egui::Context::default(),
+            Photo::from(RgbImage::new(5000, 10)),
+        );
         for (most, side) in [(2048, 2048), (16384, SCREEN)] {
             let card = egui::RawInput {
                 max_texture_side: Some(most),
                 ..Default::default()
             };
-            post.ctx.run_ui(card, |_| {}).textures_delta.clear();
-            let picture = picture(&post.ctx, &photo, SCREEN);
+            ctx.run_ui(card, |_| {}).textures_delta.clear();
+            let picture = picture(&ctx, &photo, SCREEN);
             assert_eq!(picture.resolution()[0], side as usize);
         }
     }
@@ -1028,8 +1166,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("upright.png");
         RgbImage::new(400, 600).save(&path).unwrap();
-        let (news, heard) = channel();
-        let post = Post { news, ..post() };
+        let (post, heard) = Post::new(&egui::Context::default());
         let mut input = egui::RawInput::default();
         let viewport = input.viewports.get_mut(&input.viewport_id).unwrap();
         viewport.monitor_size = Some(egui::vec2(300.0, 200.0));

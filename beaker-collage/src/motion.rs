@@ -159,12 +159,15 @@ impl Motion {
             let order = order(birds, &places).into_iter();
             self.birds = order.map(|k| self.birds[k].clone()).collect();
         }
+        if self.is_still() {
+            self.birds.iter_mut().for_each(Moving::arrive);
+        }
         let (over, still): (Vec<_>, Vec<_>) = self.birds.iter().partition(|b| b.over.is_some());
         still.into_iter().chain(over).map(Moving::pose).collect()
     }
 
-    /// Whether another step without a new target would change nothing that can be seen, so that a window
-    /// can stop drawing.
+    /// Whether another step without a new target would change nothing, so that a window can stop drawing. What is left of a way is too
+    /// short to be seen, and the next step ends it.
     pub fn is_still(&self) -> bool {
         self.birds.iter().all(|bird| {
             let away =
@@ -194,6 +197,16 @@ impl Moving {
             pace: dice.between(PACE[0], PACE[1]),
             hesitation: dice.between(HESITATION[0], HESITATION[1]),
         }
+    }
+
+    /// Ends the way. Otherwise the bird would move on a little whenever something else has the page drawn.
+    fn arrive(&mut self) {
+        self.now = Place {
+            turn: self.goal,
+            is_mirrored: self.now.is_mirrored,
+            ..self.home
+        };
+        (self.speed, self.growth, self.spin) = (Point::default(), 0.0, 0.0);
     }
 
     /// Moves it toward its place. It takes `glide` seconds for most of the way.

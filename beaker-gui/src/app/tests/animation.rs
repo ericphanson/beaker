@@ -12,7 +12,7 @@ fn animation(size: [f32; 2]) -> Gui<'static> {
     let mut gui = collages_at(20.0, size);
     click(&mut gui, "Natural");
     settle(&mut gui);
-    watch(&mut gui, 20);
+    gui.run_steps(20);
     gui
 }
 
@@ -24,7 +24,8 @@ fn can_click(gui: &Gui, label: &str) -> bool {
 
 /// Clicks "Save" as soon as that is possible. It is gray while something is still to come.
 fn open_sheet(gui: &mut Gui) {
-    wait_until(gui, |gui| can_click(gui, "Save"));
+    settle(gui);
+    assert!(can_click(gui, "Save"));
     click(gui, "Save");
     // The sheet comes from below.
     gui.run_steps(5);
@@ -32,7 +33,14 @@ fn open_sheet(gui: &mut Gui) {
 
 /// Makes a file with the animation.
 pub(super) fn save(gui: &mut Gui, kind: FileKind) {
+    begin_to_save(gui, kind);
+    gui.bench.go_on();
+}
+
+/// Nobody works on the file yet.
+pub(super) fn begin_to_save(gui: &mut Gui, kind: FileKind) {
     open_sheet(gui);
+    gui.bench.hold("picture");
     // A still scene is always a picture.
     if kind != FileKind::Picture {
         click(gui, kind.title());
@@ -40,14 +48,6 @@ pub(super) fn save(gui: &mut Gui, kind: FileKind) {
     click(gui, &format!("Make the {}", kind.noun()));
     // It goes away again.
     gui.run_steps(5);
-}
-
-/// Lets so many frames of the screen pass. A step here takes less time than the studio has on a real screen.
-pub(super) fn watch(gui: &mut Gui, frames: usize) {
-    for _ in 0..frames.div_ceil(10) {
-        wait_until(gui, |gui| gui.state().views.collages.can_all_move());
-        gui.run_steps(10);
-    }
 }
 
 /// The birds in the picture, wherever that is on the screen. On a computer, it is larger here than beside the designs.
@@ -132,7 +132,7 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
         assert!(!sees(&gui, "Pause") && !sees(&gui, "How often"));
         click(&mut gui, "Natural");
         settle(&mut gui);
-        watch(&mut gui, 20);
+        gui.run_steps(20);
         assert_sees(&gui, &["Pause"]);
         assert!(can_save(&gui));
         show(&mut gui, "Motion");
@@ -142,7 +142,7 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
         assert_eq!(moved(&places, &birds(&gui)), 0);
         let first = shapes(&gui);
         assert_eq!(first.len(), there);
-        watch(&mut gui, 20);
+        gui.run_steps(20);
         assert!(2 * others(&first, &shapes(&gui)).len() > there);
 
         click(&mut gui, "Pause");
@@ -152,7 +152,7 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
         // Nothing is drawn any more, either.
         assert!(gui.try_run().is_ok());
         click(&mut gui, "Play");
-        watch(&mut gui, 20);
+        gui.run_steps(20);
         assert!(2 * others(&still, &shapes(&gui)).len() > there);
 
         // Without any motion, all are as in their photos.
@@ -161,12 +161,13 @@ fn the_birds_of_the_collage_move_until_they_are_paused() {
             gui.get_by_label(one.title()).click_accesskit();
             gui.run_steps(3);
         }
-        watch(&mut gui, 10);
+        // They need a moment to come to rest.
+        gui.run_steps(20);
         let still = shapes(&gui);
         gui.run_steps(60);
         assert!(others(&still, &shapes(&gui)).is_empty());
         click(&mut gui, "Undo");
-        watch(&mut gui, 20);
+        gui.run_steps(20);
         // The last one was "Blink".
         assert!(!others(&still, &shapes(&gui)).is_empty());
         assert_eq!(moved(&places, &birds(&gui)), 0, "they stay in their places");
@@ -179,19 +180,19 @@ fn another_design_moves_as_the_last_one_if_it_can() {
     let first = birds(&gui).len();
     click(&mut gui, "Circle");
     settle(&mut gui);
-    watch(&mut gui, 20);
+    gui.run_steps(20);
     let at = gui.state().views.collages.a_bird();
     touch(&mut gui, egui::TouchPhase::Start, at);
     touch(&mut gui, egui::TouchPhase::End, at);
     gui.run_steps(3);
     click(&mut gui, "Take out");
     settle(&mut gui);
-    watch(&mut gui, 20);
+    gui.run_steps(20);
     assert_eq!(birds(&gui).len(), first - 1);
     // A print is one picture. The birds move without it.
     gui.state_mut().views.collages.print_dots();
     settle(&mut gui);
-    watch(&mut gui, 20);
+    gui.run_steps(20);
     assert_eq!(birds(&gui).len(), first - 1);
     // In a kaleidoscope, there are no birds that could move.
     let choose = |gui: &mut Gui, kind: Kind| {
@@ -201,7 +202,7 @@ fn another_design_moves_as_the_last_one_if_it_can() {
     choose(&mut gui, Kind::Kaleidoscope);
     assert!(can_save(&gui) && !sees(&gui, "Pause") && !sees(&gui, "Natural"));
     choose(&mut gui, Kind::Circle);
-    watch(&mut gui, 20);
+    gui.run_steps(20);
     // Then there is nothing to play, and it is a print again.
     click(&mut gui, "Still");
     settle(&mut gui);
@@ -210,14 +211,14 @@ fn another_design_moves_as_the_last_one_if_it_can() {
     // The movement is taken back by itself.
     click(&mut gui, "Undo");
     settle(&mut gui);
-    watch(&mut gui, 20);
+    gui.run_steps(20);
     assert_eq!(birds(&gui).len(), first - 1);
 }
 
 #[test]
 fn decorations_stand_still_between_the_birds() {
     let mut gui = collages_at(60.0, [1280.0, 800.0]);
-    rest(&mut gui);
+    settle(&mut gui);
     let there = birds(&gui).len();
     decorate(&mut gui, "Fern");
     let places = in_picture(&gui);
@@ -225,7 +226,7 @@ fn decorations_stand_still_between_the_birds() {
     // The fern is still selected, but it has no joints.
     click(&mut gui, "Natural");
     settle(&mut gui);
-    watch(&mut gui, 20);
+    gui.run_steps(20);
     assert_sees(&gui, &["Nod"]);
     assert!(can_save(&gui));
     assert_eq!(moved(&places, &in_picture(&gui)), 0);
@@ -239,7 +240,7 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
         // So that every bird turns its head within a few seconds.
         show(&mut gui, "Motion");
         turn(&mut gui, "How often", 20);
-        watch(&mut gui, 10);
+        settle(&mut gui);
         click(&mut gui, "Pause");
         let before = shapes(&gui);
         let places = birds(&gui);
@@ -247,30 +248,30 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
         assert!(others(&before, &shapes(&gui)).is_empty());
         let joint = gui.state().views.collages.joints_on_screen()[0].0;
         drag_joint(&mut gui, joint, [7.0, 5.0]);
-        wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
+        settle(&mut gui);
         assert_eq!(moved(&places, &birds(&gui)), 0);
         // While it is corrected, it is as in its photo.
         let moved = |gui: &mut Gui, step: &str| {
             let still = shapes(gui);
             click(gui, "Play");
-            // The neck only matters while the head is turned.
+            // The neck only matters while the head is turned far enough.
             let is_turned = |gui: &mut Gui| {
                 let now = shapes(gui);
                 let pairs = still.iter().zip(&now).filter(|((own, _), _)| **own == bird);
                 let points = pairs.flat_map(|((_, old), (_, new))| old.iter().zip(new));
                 points
                     .map(|(a, b)| (*a - *b).length())
-                    .any(|away| away > 0.05)
+                    .any(|away| away > 0.15)
             };
             let has_turned = (0..100).any(|_| {
-                watch(gui, 10);
+                gui.run_steps(10);
                 is_turned(gui)
             });
             assert!(has_turned);
             click(gui, "Pause");
             let before = shapes(gui);
             click(gui, step);
-            wait_until(gui, |gui| gui.state().views.collages.can_all_move());
+            settle(gui);
             gui.run_steps(3);
             others(&before, &shapes(gui))
         };
@@ -286,7 +287,7 @@ fn a_joint_that_is_dragged_changes_only_its_bird() {
         assert!(!gui.state().views.collages.is_fixed(bird));
         let is_flying = gui.state().views.collages.is_flying(bird);
         click(&mut gui, if is_flying { "Sitting" } else { "Flying" });
-        wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
+        settle(&mut gui);
         assert_ne!(gui.state().views.collages.is_flying(bird), is_flying);
     }
 }
@@ -306,7 +307,7 @@ fn bones_and_reasons_show_how_the_birds_are_moved() {
         show(&mut gui, "Joints");
         // What somebody has chosen is the reason now.
         click(&mut gui, if is_flying { "Sitting" } else { "Flying" });
-        wait_until(&mut gui, |gui| gui.state().views.collages.can_all_move());
+        settle(&mut gui);
         show(&mut gui, "Why");
         assert_sees(&gui, &["because you chose"]);
         click(&mut gui, "Done");
@@ -327,7 +328,7 @@ fn bones_and_reasons_show_how_the_birds_are_moved() {
 /// Shows the bones, and returns the tags. None covers a head, and all stay while the birds move.
 fn tags(gui: &mut Gui) -> Vec<(String, egui::Rect)> {
     settle(gui);
-    watch(gui, 20);
+    gui.run_steps(20);
     click(gui, "Show why");
     gui.run_steps(3);
     let (tags, heads) = gui.state().views.collages.tags();
@@ -336,7 +337,7 @@ fn tags(gui: &mut Gui) -> Vec<(String, egui::Rect)> {
         assert!(!text.is_empty() && !is_on_head, "{text}");
     }
     let before = shapes(gui);
-    watch(gui, 20);
+    gui.run_steps(20);
     assert!(!others(&before, &shapes(gui)).is_empty());
     assert_eq!(gui.state().views.collages.tags().0, tags);
     click(gui, "Show why");
@@ -354,7 +355,7 @@ fn all_birds_have_a_tag_or_none_has() {
         touch(&mut gui, egui::TouchPhase::End, at);
         gui.run_steps(3);
         click(&mut gui, "Take out");
-        rest(&mut gui);
+        settle(&mut gui);
     }
     decorate(&mut gui, "Fern"); // It has no reasons, and doesn't count
     assert_eq!(tags(&mut gui).len(), 4);
@@ -364,16 +365,21 @@ fn all_birds_have_a_tag_or_none_has() {
 fn a_gif_has_the_birds_of_the_collage() {
     let mut gui = animation(PHONE);
     let number = birds(&gui).len();
-    save(&mut gui, FileKind::Gif);
+    begin_to_save(&mut gui, FileKind::Gif);
     assert!(!can_save(&gui));
     click(&mut gui, "Stop");
     assert!(can_save(&gui));
-    save(&mut gui, FileKind::Gif);
+    gui.bench.go_on();
+    begin_to_save(&mut gui, FileKind::Gif);
     // The birds move meanwhile.
+    gui.bench.go_on();
     let before = shapes(&gui);
-    watch(&mut gui, 10);
+    for _ in 0..10 {
+        gui.bench.step();
+        gui.draw();
+    }
     assert!(!others(&before, &shapes(&gui)).is_empty());
-    wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
+    settle(&mut gui);
     assert_sees(&gui, &["Save…"]);
     let bytes = gui.state().views.collages.gif().unwrap();
 
@@ -432,13 +438,13 @@ fn a_gif_of_the_collage_stays_while_the_phone_is_turned() {
     for [x, y] in [[844.0, 390.0], PHONE, [390.0, 790.0]] {
         gui.set_size([x, y].into());
         settle(&mut gui);
-        watch(&mut gui, 10);
-        wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
+        gui.run_steps(10);
+        settle(&mut gui);
     }
     // Somebody who chooses a format wants that one.
     gui.state_mut().views.collages.choose_format(Format::Square);
     settle(&mut gui);
-    watch(&mut gui, 10);
+    gui.run_steps(10);
     assert!(gui.state().views.collages.gif().is_none());
 }
 
@@ -466,7 +472,7 @@ fn no_tab_has_to_be_scrolled_on_a_phone() {
         // The same for a bird.
         gui.state_mut().views.collages.choose_design(Kind::Circle);
         settle(&mut gui);
-        watch(&mut gui, 20);
+        gui.run_steps(20);
         correct(&mut gui);
         let too_high = crate::frame::TOO_HIGH.get();
         assert!(too_high < 0.5, "{too_high} on {size:?}");
@@ -476,7 +482,7 @@ fn no_tab_has_to_be_scrolled_on_a_phone() {
 #[test]
 fn a_hint_is_shown_once() {
     let mut gui = collages_at(20.0, PHONE);
-    wait_for(&mut gui, "Touch a bird to change it");
+    assert_sees(&gui, &["Touch a bird to change it"]);
     gui.run_steps(300);
     for tab in ["Birds", "Format", "Design"] {
         open_tab(&mut gui, tab);
@@ -534,18 +540,19 @@ fn birds_do_not_jump_when_they_move_in_another_way() {
         ("Speed", -3),
     ] {
         turn(&mut gui, name, steps);
-        watch(&mut gui, 60);
+        settle(&mut gui);
+        gui.run_steps(60);
     }
     let far = jump(&mut gui);
     assert!(0.0 < far && far < 0.03, "{far}");
     assert!(!others(&first, &shapes(&gui)).is_empty());
     // They also stay as they are if they get sharper pictures.
     click(&mut gui, "Pause");
-    watch(&mut gui, 10);
+    gui.run_steps(10);
     jump(&mut gui);
     gui.set_size([2000.0, 1400.0].into());
     settle(&mut gui);
-    watch(&mut gui, 10);
+    gui.run_steps(10);
     let far = jump(&mut gui);
     assert!(far < 0.03, "{far}");
 }
@@ -579,14 +586,16 @@ fn a_website_gets_a_script_or_a_page() {
         click(&mut gui, "Close");
         gui.run_steps(5);
         for kind in [FileKind::Script, FileKind::Page] {
-            save(&mut gui, kind);
+            begin_to_save(&mut gui, kind);
             assert_sees(&gui, &[&format!("Making the {}", kind.noun())]);
-            wait_until(&mut gui, |gui| gui.state().views.collages.gif().is_some());
+            gui.bench.go_on();
+            settle(&mut gui);
             let file = gui.state().views.collages.gif().unwrap();
             let file = std::str::from_utf8(&file).unwrap();
             assert_eq!(file.starts_with("<!DOCTYPE html>"), kind == FileKind::Page);
             assert!(file.contains("\"pictures\":") && file.contains("Animation of "));
-            wait_for(&mut gui, " MB");
+            settle(&mut gui);
+            assert_sees(&gui, &[" MB"]);
             click(&mut gui, "Close");
         }
     }
@@ -603,17 +612,9 @@ fn save_is_ready_once_and_opens_its_sheet() {
     ] {
         let mut gui = collages_at(20.0, PHONE);
         gui.state_mut().views.collages.begin_with(kind, pace);
-        let (mut ready, mut rests) = (Vec::new(), 0);
-        let start = Instant::now();
-        while rests < 100 {
-            assert!(start.elapsed().as_secs() < 120, "{}", all(&gui));
-            std::thread::sleep(Duration::from_millis(5));
-            // Every single frame counts.
-            gui.step();
-            ready.push(can_click(&gui, "Save"));
-            let is_waiting = gui.state().status.wait.share().is_some();
-            rests = if is_waiting { 0 } else { rests + 1 };
-        }
+        // Every single frame counts.
+        let mut ready = Vec::new();
+        watch(&mut gui, |gui| ready.push(can_click(gui, "Save")));
         ready.dedup();
         assert_eq!(ready, [false, true], "{kind:?}, {pace:?}");
         open_sheet(&mut gui);

@@ -14,12 +14,11 @@ use egui::{pos2, vec2, ColorImage, Rect, TextureHandle, TextureId, TextureOption
 use crate::collection::Collection;
 use crate::kept::Kept;
 use crate::work::{self, Post, Queue, Want};
-use web_time::{Duration, Instant};
 
 /// Memory for textures. A window of 2560 x 1440 points with two pixels per point has 59 MB of pixels.
 const MOST_BYTES: usize = 200_000_000;
 /// How long a picture may take before there is a sign that beaker works on it.
-pub const PATIENCE: Duration = Duration::from_millis(300);
+pub const PATIENCE: f64 = 0.3;
 
 #[derive(Default)]
 pub struct Tiles {
@@ -35,8 +34,9 @@ pub struct Tiles {
     seen_before: Vec<usize>,
     /// What the queue was told last.
     asked: Vec<Want>,
-    /// Since when that is missing.
-    since: HashMap<Want, Instant>,
+    /// Since when that is missing, in seconds.
+    since: HashMap<Want, f64>,
+    ctx: egui::Context,
     failed: HashSet<(usize, Option<PixelRect>)>,
     queue: Arc<Queue>,
 }
@@ -56,7 +56,8 @@ pub struct Picture {
 
 impl Tiles {
     pub fn new(kept: Arc<Kept>, post: Post) -> Self {
-        let tiles = Self::default();
+        let mut tiles = Self::default();
+        tiles.ctx = post.ctx.clone();
         work::make_tiles(tiles.queue.clone(), kept, post);
         tiles
     }
@@ -149,8 +150,8 @@ impl Tiles {
     /// Whether this picture takes so long that somebody may think that nothing happens.
     pub fn is_slow(&self, photo: usize, part: Option<PixelRect>) -> bool {
         let is_it = |want: &Want| (want.photo, want.part) == (photo, part);
-        let mut since = self.since.iter();
-        since.any(|(want, since)| is_it(want) && since.elapsed() > PATIENCE)
+        let (mut since, now) = (self.since.iter(), self.ctx.input(|input| input.time));
+        since.any(|(want, since)| is_it(want) && now - since > PATIENCE)
     }
 
     pub fn has_failed(&self, photo: usize, part: Option<PixelRect>) -> bool {
@@ -178,11 +179,12 @@ impl Tiles {
     /// Asks for what was missing in this frame and frees what was not shown for long. To be called after all views.
     pub fn end_frame(&mut self, collection: &Collection) {
         self.frame += 1;
+        let now = self.ctx.input(|input| input.time);
         let missing = std::mem::take(&mut self.missing);
         let mut since = std::mem::take(&mut self.since);
         let times = missing.iter().map(|want| {
             let time = since.remove(want);
-            (*want, time.unwrap_or_else(Instant::now))
+            (*want, time.unwrap_or(now))
         });
         self.since = times.collect();
         let seen = std::mem::take(&mut self.seen);

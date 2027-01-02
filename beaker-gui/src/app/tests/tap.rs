@@ -2,7 +2,7 @@
 
 use egui::{Pos2, Role, Shape, TouchPhase};
 
-use super::animation::{show, watch};
+use super::animation::show;
 use super::scene::at_scene;
 use super::*;
 use crate::nav::Step;
@@ -43,27 +43,6 @@ fn moved_by(before: &[Vec<Pos2>], now: &[Vec<Pos2>]) -> Vec<f32> {
     far.filter(|far| *far > 0.01).collect()
 }
 
-/// Whether the page asks for more frames.
-fn goes_on(gui: &Gui) -> bool {
-    let mut screens = gui.output().viewport_output.values();
-    screens.any(|screen| screen.repaint_delay < Duration::from_millis(100))
-}
-
-/// Waits until nothing moves and the page asks for no more frames. What a slow computer finishes late, such as a better
-/// cutout, can still arrange the birds anew after they have come to rest.
-fn be_quiet(gui: &mut Gui) {
-    for _ in 0..40 {
-        rest(gui);
-        let before = corners(gui);
-        gui.run_steps(30);
-        if !goes_on(gui) && corners(gui) == before {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    panic!("something goes on");
-}
-
 pub(super) fn tap_at(gui: &mut Gui, at: [f32; 2]) {
     touch(gui, TouchPhase::Start, at);
     touch(gui, TouchPhase::End, at);
@@ -72,10 +51,9 @@ pub(super) fn tap_at(gui: &mut Gui, at: [f32; 2]) {
 #[test]
 fn a_bird_of_a_collage_answers_and_its_neighbors_stay() {
     let mut gui = collages_at(60.0, PHONE);
-    be_quiet(&mut gui);
+    settle(&mut gui);
     // The first tap opens the panel of the bird, and the second one closes it.
     for _ in 0..2 {
-        assert!(!goes_on(&gui), "nobody taps, so nothing is drawn anew");
         let at = gui.state().views.collages.a_bird();
         let before = corners(&gui);
         let pose = birds(&gui);
@@ -92,14 +70,14 @@ fn a_bird_of_a_collage_answers_and_its_neighbors_stay() {
         assert!((0.5..20.0).contains(&far), "{far}");
         assert_eq!(corners(&gui), before);
         assert_eq!(stir::count(&gui.ctx), 0);
-        be_quiet(&mut gui);
+        settle(&mut gui);
     }
 }
 
 #[test]
 fn a_finger_that_moves_a_bird_gets_no_answer() {
     let mut gui = collages_at(60.0, PHONE);
-    rest(&mut gui);
+    settle(&mut gui);
     let at = gui.state().views.collages.a_bird();
     touch(&mut gui, TouchPhase::Start, at);
     for by in 1..10 {
@@ -114,7 +92,7 @@ fn a_finger_that_moves_a_bird_gets_no_answer() {
 fn a_pattern_answers_where_it_is_tapped() {
     let mut gui = collages_at(60.0, PHONE);
     gui.state_mut().views.collages.choose_design(Kind::Rosette);
-    be_quiet(&mut gui);
+    settle(&mut gui);
     let before = corners(&gui);
     let canvas = gui.state().views.collages.canvas_on_screen();
     tap_at(&mut gui, canvas.center().into());
@@ -171,26 +149,9 @@ fn a_bird_in_its_photo_gets_a_little_larger() {
 /// Taps something while the animation is paused. At most so many pictures move, and then they are where they were.
 fn taps_while_paused(gui: &mut Gui, picture: &str, at: [f32; 2], most: usize) {
     let all = |gui: &Gui| corners_on(gui, gui.get_by_label_contains(picture).rect());
-    // The birds come to rest in the picture at which it was paused. Until all have the meshes that were ordered before that,
-    // some can still move by a pixel.
-    let has_all = |gui: &Gui| {
-        let collages = &gui.state().views.collages;
-        match collages.shown_design() == Kind::Scene {
-            true => collages.is_scene_done(),
-            false => collages.can_all_move(),
-        }
-    };
-    let mut before = all(gui);
-    loop {
-        wait_until(gui, has_all);
-        gui.run_steps(30);
-        let now = all(gui);
-        let is_still = now == before && has_all(gui);
-        before = now;
-        if is_still {
-            break;
-        }
-    }
+    // The birds come to rest in the picture at which it was paused.
+    settle(gui);
+    let before = all(gui);
     tap_at(gui, at);
     assert_eq!(stir::count(&gui.ctx), 1);
     let mut far = 0.0_f32;
@@ -218,12 +179,12 @@ fn a_bird_in_a_scene_answers() {
 #[test]
 fn birds_and_decorations_of_a_collage_that_moves_answer() {
     let mut gui = collages_at(60.0, PHONE);
-    rest(&mut gui);
+    settle(&mut gui);
     decorate(&mut gui, "Moon");
     show(&mut gui, "Design");
     click(&mut gui, "Natural");
     settle(&mut gui);
-    watch(&mut gui, 20);
+    gui.run_steps(20);
     click(&mut gui, "Pause");
     gui.run_steps(10);
     let collages = |gui: &Gui| {
