@@ -141,10 +141,11 @@ const tests = {
   async 'a download continues on the next visit'(open) {
     const page = await open();
     trouble = { cut: HALF };
-    await page.evaluate(async file => {
+    // How much the model needs is only known when the list of models has arrived, so the test brings the number.
+    await page.evaluate(async ([file, part]) => {
       const model = onCpu(file);
-      while ((await model.load()) < model.bytes / 3);
-    }, QUALITY);
+      while ((await model.load()) < part);
+    }, [QUALITY, converted.bytes / 3]);
     await page.close();
     trouble = null, requests = [];
     const second = await open();

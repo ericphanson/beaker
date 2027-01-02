@@ -95,6 +95,22 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
       assert.equal(await page.evaluate(() => new SharedArrayBuffer(8).byteLength), 8);
     });
 
+    // WebKit sometimes does this by itself (see index.html).
+    test('the site starts, also if the browser drops the second load of the first visit', async () => {
+      const server = await serve(() => versions[0]);
+      const page = await (await browser.newContext()).newPage();
+      await page.addInitScript(() => addEventListener('beforeunload', () => {
+        if (!history.state?.wasReloaded || localStorage.wasDropped) return;
+        localStorage.wasDropped = true;
+        setTimeout(() => stop());
+      }));
+      await page.goto(server.address);
+      await started(page);
+      assert.ok(await page.evaluate(() => localStorage.wasDropped), 'nothing was dropped, so this tests nothing');
+      await page.context().close();
+      server.close();
+    });
+
     // The program of the page has started, and that of its workers and the tables are here. Only then is a version used
     // without a network.
     const hasPrograms = page => page.waitForFunction(() => window.started && !beaker.program());

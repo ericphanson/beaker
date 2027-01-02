@@ -57,8 +57,12 @@
       await new Promise(resolve => worker.addEventListener('statechange', resolve, { once: true }));
     }
     history.replaceState({ ...state, wasReloaded: true }, '');
-    location.reload();
-    await new Promise(() => {}); // Nothing may start before that
+    // WebKit drops the reload if the service worker answers before the browser has heard from this page that it is loading. Then
+    // this page is still here, and reloads again. Nothing else may start before that.
+    for (let wait = 2000; ; wait *= 2) {
+      location.reload();
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
   };
   await isolate().catch(error => console.warn('No threads:', error));
 

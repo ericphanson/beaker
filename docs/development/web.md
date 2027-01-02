@@ -37,7 +37,7 @@ Every directory except for `models` has a hash of its content in its name, so a 
 
 `sw.js` makes three things possible:
 
-- **Threads.** They need shared memory, which browsers only allow if the server sends two headers, and GitHub Pages can't do that. The service worker adds them. Therefore the page loads twice on the first visit, but waits only once: before it reloads, it tells the service worker which files it is going to need, so their download has already begun. If the service worker can't start, the site works with one thread.
+- **Threads.** They need shared memory, which browsers only allow if the server sends two headers, and GitHub Pages can't do that. The service worker adds them. Therefore the page loads twice on the first visit, but waits only once: before it reloads, it tells the service worker which files it is going to need, so their download has already begun. WebKit sometimes drops this reload: the service worker can answer before the browser has heard from the page that it is loading. So if the page is still there after 2 seconds, it reloads again. If the service worker can't start, the site works with one thread.
 - **Smaller downloads.** GitHub Pages only compresses with gzip. `pack.mjs` writes a version in Zstandard next to each program, font and table, and `sw.js` unpacks it with [fzstd](https://github.com/101arrowz/fzstd).
 - **Visits without a network.** All files that a visit has used are kept, except for the models, which [beaker stores itself](#download-and-storage).
 
