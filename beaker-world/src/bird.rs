@@ -3,7 +3,8 @@
 use beaker_collage::geometry::Point;
 use serde::{Deserialize, Serialize};
 
-use crate::{Floor, STEPS, TURN};
+use crate::go::{steep, turning};
+use crate::{side, Floor, Goes, On, State, Surface, STEPS, TURNS};
 
 /// What doesn't change about a bird while the world goes on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -11,25 +12,45 @@ pub struct Bird {
     /// No two birds of a world have the same key. It decides who goes first if nothing else does, and what chance decides for this
     /// bird.
     pub key: u32,
-    /// Its length at the lower edge of the floor. On the ground, it needs a circle with this diameter.
+    /// How many lengths a unit of the bird has if it is neither near nor far.
     pub size: f32,
-    /// How many of its own lengths it moves in a second.
-    pub speed: f32,
-    pub way: Way,
+    /// How much larger it is than others at its distance. This is 1, unless somebody has chosen its height.
+    pub near: f32,
+    /// Half of its length, in units. On the floor, it needs a circle with this radius.
+    pub half: f32,
+    /// How far its bill is in front of its feet when it picks something up, in units.
+    pub reach: f32,
+    pub travel: Travel,
     pub mind: Mind,
-    pub script: Script,
+    /// Nobody else eats here, even while the bird is away.
+    pub home: Point,
 }
 
-/// How a bird moves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// How a bird gets to another place.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Way {
-    Walk,
-    Hop,
-    Swim,
-    Fly,
+pub enum Travel {
+    /// It walks, runs or hops. A usual step leads so many units forward, and it takes `rate` of them in a second. Its steps can only
+    /// begin to lead elsewhere when one leg is below its body, or while it is in the air. That is so after each whole number of
+    /// steps and this `phase`, from 0 to 0.5.
+    Walks { step: f32, rate: f32, phase: f32 },
+    /// It goes so many units in a second.
+    Swims { speed: f32 },
+    /// It is always in the air, and only passes over things.
+    Flies,
     /// It can't leave its place and only looks, for example because it sits on a branch in its photo.
-    Look,
+    Stays,
+}
+
+impl Travel {
+    pub(crate) fn is_on_feet(&self) -> bool {
+        matches!(self, Self::Walks { .. })
+    }
+
+    /// Whether the bird can go to another place.
+    pub fn moves(&self) -> bool {
+        matches!(self, Self::Walks { .. } | Self::Swims { .. })
+    }
 }
 
 /// What decides for a bird. Each has its own function in `decide.rs`.
@@ -42,110 +63,157 @@ pub enum Mind {
     Food,
 }
 
-/// Where a bird stands, and how far it has turned.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Pose {
-    pub at: Point,
-    /// From -1 (left) to 1 (right). In between, the bird is turning around.
-    pub facing: f32,
+/// What birds do without any input. It only depends on the time, and is repeated after a while, so animated GIFs can show it, too.
+pub trait Script {
+    /// What the bird with this key does at a step. `None` while it is outside of the picture.
+    fn state(&self, key: u32, step: u32) -> Option<State>;
 }
 
-/// What a bird does without any input: a loop that only depends on the time, so animated GIFs can show it, too.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Script {
-    /// Nobody else eats here, even while the bird is away.
-    pub home: Point,
-    /// The side to which it faces at home, unless it strolls to the other side.
+/// The script of a bird in a game without a scene. It rests at home.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Habit {
     pub faces_left: bool,
-    /// Where the bird strolls from time to time, if it can go there. It turns around there and comes back.
+    /// By how many degrees it is turned in its place.
+    pub turn: f32,
+    /// Where it goes from time to time, if it can. It turns around there and comes back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stroll: Option<Point>,
+    pub strolls: Option<Point>,
 }
 
 impl Bird {
-    fn new(key: u32, way: Way, speed: f32, home: [f32; 2]) -> Self {
-        let script = Script {
-            home: Point::new(home[0], home[1]),
-            faces_left: false,
-            stroll: None,
-        };
+    fn new(key: u32, travel: Travel, home: [f32; 2]) -> Self {
         Self {
             key,
-            size: 1.0,
-            speed,
-            way,
+            size: 0.1,
+            near: 1.0,
+            half: 0.8,
+            reach: 0.6,
+            travel,
             mind: Mind::Food,
-            script,
+            home: Point::new(home[0], home[1]),
         }
     }
 
     pub fn walks(key: u32, home: [f32; 2]) -> Self {
-        Self::new(key, Way::Walk, 1.5, home)
-    }
-
-    pub fn hops(key: u32, home: [f32; 2]) -> Self {
-        Self::new(key, Way::Hop, 2.0, home)
+        let travel = Travel::Walks {
+            step: 0.8,
+            rate: 1.2,
+            phase: 0.0,
+        };
+        Self::new(key, travel, home)
     }
 
     pub fn swims(key: u32, home: [f32; 2]) -> Self {
-        Self::new(key, Way::Swim, 1.0, home)
+        Self::new(key, Travel::Swims { speed: 0.6 }, home)
     }
 
     pub fn flies(key: u32, home: [f32; 2]) -> Self {
-        Self::new(key, Way::Fly, 4.0, home)
+        Self::new(key, Travel::Flies, home)
     }
 
-    pub fn looks(key: u32, home: [f32; 2]) -> Self {
-        Self::new(key, Way::Look, 0.0, home)
+    pub fn stays(key: u32, home: [f32; 2]) -> Self {
+        Self::new(key, Travel::Stays, home)
     }
 
-    pub fn strolls(mut self, to: [f32; 2]) -> Self {
-        self.script.stroll = Some(Point::new(to[0], to[1]));
-        self
+    /// How much larger than usual it looks here.
+    pub fn near(&self, floor: &Floor, at: Point) -> f32 {
+        self.near * floor.sizes.at(at.y)
+    }
+
+    /// How many lengths one of its units has here.
+    pub fn unit(&self, floor: &Floor, at: Point) -> f32 {
+        self.size * self.near(floor, at)
+    }
+
+    /// Whether it needs its place on the floor.
+    pub(crate) fn is_on_floor(&self, floor: &Floor) -> bool {
+        self.travel != Travel::Flies
+            && (floor.areas.iter()).any(|area| area.rect.contains(self.home))
     }
 
     /// The radius of the circle that it needs here.
     pub(crate) fn radius(&self, floor: &Floor, at: Point) -> f32 {
-        self.size * floor.scale(at) / 2.0
+        self.half * self.unit(floor, at)
     }
+}
 
-    /// How far it moves from here in one step.
-    pub(crate) fn stride(&self, floor: &Floor, at: Point) -> f32 {
-        self.speed * self.size * floor.scale(at) / STEPS as f32
-    }
-
-    /// Where its script has it at this step: it rests at home, walks away, turns around, comes back, and turns around again.
-    pub fn scripted(&self, floor: &Floor, step: u32) -> Pose {
-        let home = self.script.home;
-        let can = |to: &Point| floor.between(self.way, home, *to).is_some();
-        let to = self.script.stroll.filter(can).unwrap_or(home);
-        let side = if self.script.faces_left { -1.0 } else { 1.0 };
-        let side = crate::side(to - home, side);
-        let rest = Pose {
-            at: home,
-            facing: side,
+impl Habit {
+    /// What the bird does at a step: it rests at home, goes away, turns around, comes back, and turns around again.
+    pub fn state(&self, bird: &Bird, floor: &Floor, step: u32) -> State {
+        let home = bird.home;
+        let can = |to: &Point| floor.between(&bird.travel, home, *to).is_some();
+        let to = self.strolls.filter(can).unwrap_or(home);
+        let way = to - home;
+        let first = side(way, if self.faces_left { -1.0 } else { 1.0 });
+        // At most as far with each step as it can go where it is smallest
+        let least = bird.unit(floor, home).min(bird.unit(floor, to));
+        let (count, seconds) = match bird.travel {
+            Travel::Walks { step, rate, .. } => {
+                let count = (steep(way, first) / (step * least)).ceil();
+                (count, count / (0.7 * rate))
+            }
+            Travel::Swims { speed } => (0.0, way.length() / (0.5 * speed * least)),
+            Travel::Flies | Travel::Stays => (0.0, 0.0),
         };
-        // A bird that comes back later can only catch up with its script if the script is slower than the bird
-        let stride = 0.5 * self.stride(floor, home).min(self.stride(floor, to));
-        if to == home || stride <= 0.0 {
-            return rest;
-        }
-        let walk = ((to - home).length() / stride).ceil() as u32;
-        let turn = (2.0 / TURN) as u32;
-        let leg = walk + turn;
-        let Some(gone) = (step % (REST + 2 * leg)).checked_sub(REST) else {
-            return rest;
+        let takes = (seconds * STEPS as f32).ceil() as u32;
+        let leg = takes + TURNS;
+        let gone = (step % (REST + 2 * leg)).checked_sub(REST);
+        let (goes_back, moment) = match gone {
+            Some(gone) if takes > 0 => (gone >= leg, gone % leg),
+            _ => (true, leg),
         };
-        let moment = gone % leg;
-        let part = moment.min(walk) as f32 / walk as f32;
-        let turned = moment.saturating_sub(walk) as f32 * TURN;
-        let (from, to, side) = match gone / leg {
-            0 => (home, to, side),
-            _ => (to, home, -side),
+        let part = moment.min(takes) as f32 / takes.max(1) as f32;
+        let (from, to, side) = match goes_back {
+            false => (home, to, first),
+            true => (to, home, -first),
         };
-        Pose {
-            at: from + (to - from) * part,
-            facing: side * (1.0 - turned),
+        let at = match part == 1.0 || takes == 0 {
+            true => to,
+            false => from + (to - from) * part,
+        };
+        let (facing, up) = turning(moment.saturating_sub(takes), [side, -side]);
+        let unit = bird.unit(floor, at);
+        let surface = floor.areas.iter().find(|area| area.rect.contains(at));
+        let goes = match bird.travel {
+            Travel::Flies => Goes::Flies {
+                beats: 0.0,
+                power: 1.0,
+                climb: Some(0.0),
+                roll: 0.0,
+            },
+            _ if takes == 0 || part == 1.0 => match bird.travel {
+                Travel::Walks { .. } => Goes::STANDS,
+                _ => Goes::Stays,
+            },
+            Travel::Walks { step, .. } => {
+                let stride = (to - from) / (count * step * unit);
+                Goes::Walks {
+                    steps: count * part,
+                    pace: 1.0,
+                    stride: Point::new(side * stride.x, stride.y),
+                }
+            }
+            _ => Goes::Swims {
+                strokes: 0.0,
+                pace: 1.0,
+                speed: (to - from).x / seconds,
+            },
+        };
+        State {
+            facing,
+            up,
+            turn: self.turn,
+            on: match (bird.travel, surface.map(|area| area.surface)) {
+                (Travel::Flies, _) => On::Air,
+                (Travel::Stays, _) => On::Perch(None),
+                (_, Some(Surface::Water)) => On::Water,
+                (_, Some(Surface::Shallows)) => On::Shallows,
+                (_, Some(Surface::Paper)) => On::Paper,
+                _ => On::Ground,
+            },
+            goes,
+            clock: step as f32 / STEPS as f32,
+            ..State::new(at, bird.near(floor, at))
         }
     }
 }

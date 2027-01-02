@@ -10,6 +10,7 @@ authors.workspace      = true
 
 [dependencies]
 beaker-collage = { path = "../beaker-collage" }
+libm   = "0.2"
 serde  = { version = "1.0", features = ["derive"] }
 # Without `float_roundtrip`, a world that is saved and loaded can differ in the last digit
 serde_json = { version = "1", features = ["float_roundtrip"] }

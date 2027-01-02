@@ -16,6 +16,7 @@ pub mod paint;
 mod painter;
 pub mod paper;
 mod plan;
+mod play;
 mod reel;
 mod route;
 mod script;
@@ -30,6 +31,7 @@ use std::ops::Range;
 use beaker_collage::bough::Planted;
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::{Bird, Perch, Place, Scenery};
+use beaker_world::Floor;
 use serde::{Deserialize, Serialize};
 
 use air::Air;
@@ -52,6 +54,7 @@ use crate::state::{Camera, On, State};
 use crate::sway::{Held, Moved, Swaying};
 use crate::wind::Wind;
 use body::Body;
+use play::Play;
 use script::Script;
 
 /// A bird of a scene with everything that its frames need.
@@ -59,6 +62,8 @@ use script::Script;
 pub struct Actor {
     /// Its position in the list of birds.
     pub bird: usize,
+    /// No other bird of the scene has this [key](crate::key).
+    pub key: u32,
     /// The name of its species, or of its genus or family if the species is uncertain.
     pub name: Option<String>,
     pub role: Role,
@@ -77,6 +82,8 @@ pub struct Actor {
     body: Body,
     /// What it should do, but can't with this photo or in this place.
     pub cannot: Vec<Does>,
+    /// Whether it can go to another place, or swim there, if something happens that isn't in its script.
+    can_go: bool,
     /// Its feet can't be seen in the photo, so it stands behind something.
     is_hidden: bool,
     /// What it sits on: the position in [`Scene::perches`].
@@ -197,6 +204,10 @@ pub struct Scene {
     pub paper: Option<Paper>,
     /// `None` for a collage, whose places come from its design.
     plan: Option<plan::Plan>,
+    /// Where birds can go.
+    floor: Floor,
+    /// What they do after people have done something. Otherwise, they follow their scripts.
+    play: Option<Play>,
 }
 
 /// The parts of the stage on the canvas, in pixels.
@@ -382,9 +393,15 @@ impl Scene {
 
     /// What each bird does at a moment, in the order of the actors. `None` if it is outside of the canvas.
     pub fn states(&self, time: f32) -> Vec<Option<State>> {
-        let time = self.begin + time * self.speed;
-        let states = self.actors.iter().map(|actor| actor.script.state(time));
-        states.collect()
+        let passed = time * self.speed;
+        let scripts = self
+            .actors
+            .iter()
+            .map(|actor| actor.script.state(self.begin + passed));
+        match &self.play {
+            Some(play) => play.states(passed, scripts),
+            None => scripts.collect(),
+        }
     }
 
     /// All birds that can be seen at a moment, from back to front.

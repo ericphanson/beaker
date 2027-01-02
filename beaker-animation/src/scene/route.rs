@@ -10,7 +10,7 @@ use crate::pace::ahead;
 use crate::rhythm::{Rhythm, Rows};
 use crate::rig::Rig;
 use crate::skin::{smooth, soft, Skin};
-use crate::state::{Goes, State};
+use crate::state::{Goes, State, USUAL};
 
 const TAU: f32 = std::f32::consts::TAU;
 /// How much faster the wings of a bird beat that stays in one place in the air.
@@ -695,7 +695,7 @@ pub(crate) struct Ground {
 }
 
 /// Steps, or hops, in a second.
-fn rate(gait: Gait, can_walk: bool, wades: bool) -> f32 {
+pub fn rate(gait: Gait, can_walk: bool, wades: bool) -> f32 {
     match (gait, can_walk) {
         _ if wades => 0.6,
         (Gait::Runs, true) => 2.2,
@@ -741,7 +741,7 @@ impl Ground {
         let hops = matches!(gait, Gait::Hops | Gait::Climbs);
         let can_walk = !hops && skin.stride() > 0.0;
         let rate = rate(gait, can_walk, wades);
-        let step = Stride::new(gait, skin, 1.0).ahead * size * near;
+        let step = Stride::usual(gait, skin) * size * near;
         let goes = Vec::from_iter(goes.iter().copied());
         let next = |k: usize| match goes.len() {
             1 => seconds,
@@ -808,7 +808,7 @@ impl Ground {
         let can_walk = !hops && skin.stride() > 0.0;
         let faster = if wades { WADES } else { 1.0 };
         let rate = faster * rate(gait, can_walk, wades) * dice.between(0.9, 1.15);
-        let step = Stride::new(gait, skin, 1.0).ahead * size * near;
+        let step = Stride::usual(gait, skin) * size * near;
         let tour = Tour {
             room: room.map(|room| (room / step.max(1e-6)).trunc()),
             speed: rate,
@@ -959,7 +959,11 @@ impl Ground {
         let mut state = State::new(self.from, self.near);
         state.facing = side(now.goes_right);
         state.at.x += (now.at + state.facing * steps) * self.step;
-        state.goes = Goes::Walks { steps, pace };
+        state.goes = Goes::Walks {
+            steps,
+            pace,
+            stride: USUAL,
+        };
         if now.doing == Doing::TurnAround {
             (state.facing, state.up) = (around(now.goes_right, part), hop(part));
         }

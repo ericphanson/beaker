@@ -64,6 +64,8 @@ pub struct Pose {
     pub swing: [f32; 2],
     /// How far the ankle of each leg bends, in degrees, which lifts the foot. A leg without a known ankle gets shorter.
     pub lift: [f32; 2],
+    /// How much lower each foot is, in units, because it is nearer to the viewer than the body.
+    pub down: [f32; 2],
 }
 
 impl Pose {
@@ -93,6 +95,7 @@ impl Pose {
             beat: self.beat * share,
             swing: self.swing.map(|angle| angle * share),
             lift: self.lift.map(|angle| angle * share),
+            down: self.down.map(|down| down * share),
         }
     }
 
@@ -114,6 +117,7 @@ impl Pose {
             beat: first.beat,
             swing: both(self.swing, other.swing),
             lift: both(self.lift, other.lift),
+            down: both(self.down, other.down),
         }
     }
 }
@@ -140,6 +144,7 @@ impl Pose {
             pairs(beat(self), beat(other), 0.8),
             pairs(self.swing, other.swing, 6.0),
             pairs(self.lift, other.lift, 8.0),
+            pairs(self.down, other.down, 0.05),
         ];
         let off = own.into_iter().chain(limbs.into_iter().flatten());
         off.map(f32::abs).fold(0.0, f32::max)
@@ -543,7 +548,8 @@ impl Skin {
         let (Some(swing), Some(lift)) = (pose.swing.get(leg), pose.lift.get(leg)) else {
             return still;
         };
-        if [*swing, *lift, pose.crouch] == [0.0; 3] {
+        let lower = Point::new(0.0, pose.down[leg]);
+        if [*swing, *lift, pose.crouch, lower.y] == [0.0; 4] {
             return still;
         }
         let [.., crouches, steps] = self.free;
@@ -565,8 +571,10 @@ impl Skin {
             true => ankle + (self.bent_ankle(rest, rest.hip + down, foot) - ankle) * crouches,
             false => ankle,
         };
-        let ankle = rest.ankle.map_or(Point::default(), |at| bent - at);
-        [ankle, foot - rest.foot]
+        let ankle = rest
+            .ankle
+            .map_or(Point::default(), |at| bent - at + lower / 2.0);
+        [ankle, foot - rest.foot + lower]
     }
 
     /// Whether the ankle of a leg is behind the line from the hip to the foot. A straight leg bends like that.

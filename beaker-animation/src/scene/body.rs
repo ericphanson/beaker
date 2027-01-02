@@ -9,7 +9,7 @@ use super::{Shown, IN_FRONT};
 use crate::manner::{Manner, Wave};
 use crate::reason::Reason;
 use crate::skin::{smooth, Pose, Skin};
-use crate::state::{Camera, Goes, On, State};
+use crate::state::{Camera, Goes, On, State, USUAL};
 use crate::takeoff::Takeoff;
 
 /// Swimmers rise and fall, and lean a little, by so many units and degrees.
@@ -37,7 +37,7 @@ pub(crate) struct Body {
     pub base: Point,
     pub gait: Gait,
     /// Which part of a step it has done when it stands. With a quarter, its legs are beside each other. `None` if it stands as in its
-    /// photo.
+    /// photo. See [`stand`](Self::stand).
     pub stands: Option<f32>,
     pub manner: Manner,
     /// How it rises and falls on the water, and how it leans there.
@@ -82,12 +82,12 @@ impl Body {
         let has_left = matches!(state.goes, Goes::Leaves { .. } | Goes::Lands { .. });
         let air = motion.air + if has_left { 0.0 } else { state.up };
         let base = below - Point::new(0.0, air * size);
-        let goes_right = !matches!(self.view, View::Side { goes_right: false });
-        let width = if goes_right { 1.0 } else { -1.0 } * turned(state.facing);
+        let width = if self.looks_right() { 1.0 } else { -1.0 } * turned(state.facing);
         let across = Point::toward(motion.turn + state.turn) * size;
         let (right, down) = (across * width, Point::new(-across.y, across.x));
         let mut pose = self.manner.pose(state.clock, state.head, &state.begun);
-        (pose.swing, pose.lift) = (motion.pose.swing, motion.pose.lift);
+        (pose.swing, pose.lift, pose.down) =
+            (motion.pose.swing, motion.pose.lift, motion.pose.down);
         if let (Goes::Flies { beats, power, .. }, true) = (state.goes, self.can_beat) {
             pose.flap(beats, 1.0);
             pose.wings = pose.wings.map(|wave| wave * power);
@@ -125,11 +125,20 @@ impl Body {
         }
     }
 
+    /// Whether its photo shows it from its right side.
+    pub fn looks_right(&self) -> bool {
+        !matches!(self.view, View::Side { goes_right: false })
+    }
+
     fn motion(&self, state: &State, skin: &Skin) -> Motion {
         let mut motion = match state.goes {
-            Goes::Walks { steps, pace } => self.walk(steps, pace, state.facing, skin),
+            Goes::Walks {
+                steps,
+                pace,
+                stride,
+            } => self.walk(steps, pace, stride, state.facing, skin),
             Goes::Stays | Goes::Leaves { .. } | Goes::Lands { .. } if self.stands.is_some() => {
-                self.walk(0.0, 0.0, state.facing, skin)
+                self.walk(0.0, 0.0, USUAL, state.facing, skin)
             }
             Goes::Swims { strokes, pace, .. } => Motion {
                 off: Point::new(PUSH * state.facing.signum() * pace * wave(strokes), 0.0),
@@ -154,21 +163,40 @@ impl Body {
         motion
     }
 
+    /// Which part of a step it has done when it stands. `None` if its legs stay as they are in its photo, also on its way.
+    pub fn stand(&self, skin: &Skin) -> Option<f32> {
+        let hops = matches!(self.gait, Gait::Hops | Gait::Climbs);
+        let can_walk = !hops && skin.stride() > 0.0;
+        self.stands.or_else(|| skin.stands()).filter(|_| can_walk)
+    }
+
+    /// How far a usual step leads, in units.
+    pub fn step(&self, skin: &Skin) -> f32 {
+        self.stride(skin, 1.0, USUAL).ahead
+    }
+
+    fn stride(&self, skin: &Skin, steps: f32, leads: Point) -> Stride {
+        Stride::new(self.gait, skin, steps, leads, self.stand(skin).is_some())
+    }
+
     /// The body goes forward over a foot that stays where it is, so it is a little before or behind its place during a step.
-    fn walk(&self, steps: f32, pace: f32, side: f32, skin: &Skin) -> Motion {
-        let stride = |steps: f32| Stride::new(self.gait, skin, steps);
-        let stands = self.stands.unwrap_or_default();
+    fn walk(&self, steps: f32, pace: f32, leads: Point, side: f32, skin: &Skin) -> Motion {
+        let usual = self.step(skin);
+        // Down in the picture, in units.
+        let leads = Point::new(leads.x, leads.y * usual);
+        let stride = |steps: f32| self.stride(skin, steps, leads);
+        let stands = self.stand(skin).unwrap_or_default();
         let mut now = stride(stands + steps);
         if stands > 0.0 {
             // It puts down its foot before it stands.
             let lifts = smooth((1.4 * pace).min(1.0));
             now.pose.lift = now.pose.lift.map(|lift| lifts * lift);
         }
-        let ahead = now.ahead - stride(stands).ahead - steps * stride(1.0).ahead;
+        let ahead = now.ahead - stride(stands).ahead - steps * (leads.x * usual);
         Motion {
             pose: now.pose,
             turn: now.turn,
-            off: Point::new(side.signum() * ahead, -now.up),
+            off: Point::new(side.signum() * ahead, now.down - now.up),
             air: now.air,
         }
     }
@@ -239,6 +267,8 @@ pub(crate) struct Stride {
     pub pose: Pose,
     /// In units, to where the bird looks.
     pub ahead: f32,
+    /// How much farther down in the picture it is than if it went there evenly.
+    pub down: f32,
     /// How far its feet carry it up, in units, and how far it is above the ground.
     pub up: f32,
     pub air: f32,
@@ -246,14 +276,22 @@ pub(crate) struct Stride {
 }
 
 impl Stride {
-    pub fn new(gait: Gait, skin: &Skin, steps: f32) -> Self {
+    /// How far a step leads, in units, if nothing changes it.
+    pub fn usual(gait: Gait, skin: &Skin) -> f32 {
+        Self::new(gait, skin, 1.0, USUAL, true).ahead
+    }
+
+    /// `leads` is where a step leads: so many times as far as usual, and so many units down in the picture.
+    pub fn new(gait: Gait, skin: &Skin, steps: f32, leads: Point, moves_legs: bool) -> Self {
         // A bird that hops does so with both legs, even if they could walk. So does one that climbs, when it is on the ground.
         let hops = matches!(gait, Gait::Hops | Gait::Climbs);
-        let walks = (!hops).then(|| skin.walk(steps)).flatten();
+        let walks = (!hops && moves_legs).then(|| skin.walk(steps, leads));
+        let walks = walks.flatten();
         if let Some((pose, by)) = walks {
             return Self {
                 pose,
-                ahead: by.x.abs(),
+                ahead: leads.x.signum() * by.x.abs(),
+                down: 0.0,
                 up: -by.y,
                 air: 0.0,
                 turn: 0.0,
@@ -273,7 +311,8 @@ impl Stride {
         let side = if is_left { 1.0 } else { -1.0 };
         Self {
             pose: Pose::default(),
-            ahead: long * (count + smooth(part)),
+            ahead: leads.x * (long * (count + smooth(part))),
+            down: leads.y * (count + smooth(part) - steps),
             up: 0.0,
             air,
             turn: rock * side * libm::sinf(part * std::f32::consts::PI),

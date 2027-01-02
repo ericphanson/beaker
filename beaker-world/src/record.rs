@@ -1,9 +1,11 @@
 //! Everything that a world needs to happen again in the same way.
 
+use std::collections::BTreeMap;
+
 use beaker_collage::geometry::Point;
 use serde::{Deserialize, Serialize};
 
-use crate::{Bird, Floor, World, STEPS};
+use crate::{Bird, Floor, Habit, Script, State, World, STEPS};
 
 /// What a person does. A world ignores an input that is impossible, such as food outside of the floor. So a record stays valid if
 /// somebody takes birds or inputs out of it.
@@ -16,11 +18,15 @@ pub enum Input {
     Tap(u32),
 }
 
-/// A game, as people save it and as a failed test prints it.
+/// A game, as people save it and as a failed test prints it. It is also the [`Script`] of its birds, unless they are in a scene,
+/// which has one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Record {
     pub floor: Floor,
     pub birds: Vec<Bird>,
+    /// What these birds do without any input, by their keys. The others rest at home.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub habits: BTreeMap<u32, Habit>,
     pub seed: u32,
     /// Each with the step before which it happens, in the order of the steps.
     pub inputs: Vec<(u32, Input)>,
@@ -31,6 +37,7 @@ impl Record {
         Self {
             floor,
             birds: Vec::new(),
+            habits: BTreeMap::new(),
             seed: 0,
             inputs: Vec::new(),
         }
@@ -38,6 +45,17 @@ impl Record {
 
     pub fn bird(mut self, bird: Bird) -> Self {
         self.birds.push(bird);
+        self
+    }
+
+    /// The last bird goes there from time to time.
+    pub fn strolls(mut self, to: [f32; 2]) -> Self {
+        let strolls = Some(Point::new(to[0], to[1]));
+        let key = self.birds.last().map(|bird| bird.key);
+        self.habits.extend(key.map(|key| {
+            let habit = Habit::default();
+            (key, Habit { strolls, ..habit })
+        }));
         self
     }
 
@@ -56,8 +74,8 @@ impl Record {
     }
 
     /// The world before its first step.
-    pub fn world(&self) -> World {
-        World::new(self.floor.clone(), self.birds.clone(), self.seed)
+    pub fn world(&self, script: &dyn Script) -> World {
+        World::new(self.floor.clone(), self.birds.clone(), self.seed, script)
     }
 
     /// The inputs of a step.
@@ -72,12 +90,21 @@ impl Record {
         steps.max().unwrap_or(0)
     }
 
-    /// The world after this many seconds.
+    /// The world after this many seconds, if the birds have no scene.
     pub fn after(&self, seconds: f32) -> World {
-        let mut world = self.world();
+        let mut world = self.world(self);
         while world.step < (seconds * STEPS as f32) as u32 {
-            world.step(&self.at(world.step));
+            world.step(&self.at(world.step), self);
         }
         world
+    }
+}
+
+impl Script for Record {
+    fn state(&self, key: u32, step: u32) -> Option<State> {
+        let bird = self.birds.iter().find(|bird| bird.key == key)?;
+        let usual = Habit::default();
+        let habit = self.habits.get(&key).unwrap_or(&usual);
+        Some(habit.state(bird, &self.floor, step))
     }
 }

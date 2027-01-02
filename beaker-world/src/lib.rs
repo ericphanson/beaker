@@ -1,8 +1,9 @@
-//! Birds that react to what people do: food lies on a lawn, and birds come, eat and go home.
+//! What birds do at a moment, and how they react to what people do: food lies on a lawn, and birds come, eat and go home.
 //!
-//! A [`World`] is a pure calculation. It goes on in steps of 1/30 s, and the same [`Record`] (floor, birds, seed, and inputs with
-//! their steps) gives the same world on every computer. There is no clock, no thread, no file and no drawing here. Whoever shows a
-//! world reads the [`State`] of each bird.
+//! A [`State`] says in plain numbers what a bird does, and whoever draws birds only reads that. The state comes from a [`Script`],
+//! which is a loop that somebody has planned, or from a [`World`]. A world is a pure calculation. It goes on in steps of 1/30 s, and
+//! the same [`Record`] (floor, birds, seed, and inputs with their steps) gives the same world on every computer. There is no clock,
+//! no thread, no file and no drawing here.
 //!
 //! [`kit`] tests the rules with random games. `docs/development/world.md` describes how to add a test and how to play a failure
 //! again.
@@ -10,26 +11,27 @@
 mod bird;
 mod decide;
 mod floor;
+mod go;
 pub mod kit;
 mod record;
+mod state;
 mod world;
 
 #[cfg(test)]
 mod tests;
 
-pub use bird::{Bird, Mind, Pose, Script, Way};
+pub use bird::{Bird, Habit, Mind, Script, Travel};
 pub use decide::Reason;
-pub use floor::{Area, Floor, Surface};
+pub use floor::{Area, Floor, Sizes, Surface};
+pub use go::{Goal, Motion, TURNS};
 pub use record::{Input, Record};
-pub use world::{Actor, Doing, Offer, State, Thing, World};
+pub use state::{Begun, Gesture, Goes, On, State, USUAL};
+pub use world::{Actor, Doing, Meet, Offer, Thing, World, PECK};
 
 use beaker_collage::geometry::Point;
 
 /// In one second.
 pub const STEPS: u32 = 30;
-
-/// How far a bird turns in one step, where 2 is from one side to the other. Binary fractions add up without rounding errors.
-pub const TURN: f32 = 0.125;
 
 /// The side to which a bird turns that goes this way: -1 (left) or 1 (right). If it goes nearly straight up or down, it stays on the
 /// side that it is facing already.

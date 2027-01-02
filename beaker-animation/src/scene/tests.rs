@@ -22,6 +22,7 @@ use crate::state::{Goes, State};
 #[path = "../../tests/common/mod.rs"]
 #[allow(dead_code)]
 mod common;
+mod play;
 
 /// The time between two frames of a film.
 const FRAME: f32 = 0.04;

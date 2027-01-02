@@ -60,15 +60,15 @@ fn play(game: &str, with_numbers: bool) {
         }
         return;
     }
-    let result = GARDEN.play(&record);
-    let mut world = record.world();
+    let result = GARDEN.play(&record, &record);
+    let mut world = record.world(&record);
     // Until the rule is broken, or until nothing has happened for a while
     let (mut last, broken) = (0, result.as_ref().err().map(|broken| broken.step));
     while broken.map_or(world.step < record.end().max(last) + 20 * STEPS, |end| {
         world.step < end
     }) {
         let before = world.clone();
-        world.step(&record.at(world.step));
+        world.step(&record.at(world.step), &record);
         for line in kit::tell(&before, &world) {
             println!(
                 "{:6.1} s  step {:5}  {line}",
@@ -113,38 +113,38 @@ fn measure() {
     );
 }
 
-/// Steps per second on a large lawn, where there is always food.
+/// Steps per second on a lawn with small birds, where new food falls each second.
 fn speed(count: u32) -> f32 {
-    let side = (2.0 * count as f32).sqrt().ceil();
-    let mut record = Record::on(Floor::lawn(2.0 * side, 2.0 * side));
+    let side = (count as f32).sqrt().ceil();
+    let mut record = Record::on(Floor::lawn(2.0));
+    let size = 0.5 / side;
     for key in 0..count {
         let (column, row) = (key % side as u32, key / side as u32);
-        let home = [2.0 * column as f32 + 1.0, 2.0 * row as f32 + 1.0];
-        record = record.bird(Bird::walks(key, home));
+        let home = [2.0 * column as f32 + 1.0, row as f32 + 0.5].map(|at| at / side);
+        let bird = Bird::walks(key, home);
+        record = record.bird(Bird { size, ..bird });
     }
     let steps = 60 * STEPS;
     for second in 0..60 {
-        for k in 0..count.div_ceil(10) {
-            let place = (second * 7919 + k * 104_729) % 10_000;
-            let at = [(place % 100) as f32, (place / 100) as f32];
-            record = record.food(second as f32, at.map(|at| at / 100.0 * 2.0 * side));
-        }
+        let place = second * 7919 % 10_000;
+        let at = [(place % 100) as f32 / 50.0, (place / 100) as f32 / 100.0];
+        record = record.food(second as f32, at);
     }
     let inputs = Vec::from_iter((0..steps).map(|step| record.at(step)));
-    let mut world = record.world();
+    let mut world = record.world(&record);
     let start = Instant::now();
-    inputs.iter().for_each(|inputs| world.step(inputs));
+    inputs.iter().for_each(|inputs| world.step(inputs, &record));
     steps as f32 / start.elapsed().as_secs_f32()
 }
 
 /// For how many seconds the food of a garden lies there on average. `None` if nobody eats.
 fn wait(record: &Record) -> Option<f32> {
-    let mut world = record.world();
+    let mut world = record.world(record);
     let (mut lying, mut eaten) = (0, 0);
     let mut since = Vec::new();
     while world.step < record.end() + 300 * STEPS {
         let before = world.clone();
-        world.step(&record.at(world.step));
+        world.step(&record.at(world.step), record);
         since.resize(world.put as usize, world.step);
         let gone = before
             .things

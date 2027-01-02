@@ -641,6 +641,7 @@ dependencies = [
  "ab_glyph",
  "anyhow",
  "beaker-collage",
+ "beaker-world",
  "color_quant",
  "gif",
  "image",
@@ -723,6 +724,16 @@ dependencies = [
  "web-time",
  "winit",
  "winresource",
+]
+
+[[package]]
+name = "beaker-world"
+version = "0.8.0"
+dependencies = [
+ "beaker-collage",
+ "libm",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

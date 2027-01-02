@@ -7,13 +7,16 @@ pub fn tell(before: &World, after: &World) -> Vec<String> {
     let mut lines = Vec::new();
     for thing in after.things.iter().filter(|thing| thing.key >= before.put) {
         let (key, at) = (thing.key, thing.at);
-        lines.push(format!("food {key} lies at {:.1}, {:.1}", at.x, at.y));
+        lines.push(format!("food {key} lies at {:.2}, {:.2}", at.x, at.y));
     }
     for (actor, old) in after.birds.iter().zip(&before.birds) {
-        let (key, new, old) = (actor.bird.key, &actor.state, &old.state);
+        let (key, new) = (actor.bird.key, actor);
         let mut say = |what: String| lines.push(format!("bird {key} {what}"));
-        if new.looks > old.looks {
-            say("was tapped and looks up".into());
+        if matches!(new.doing, Doing::Look(_))
+            && new.doing != old.doing
+            && old.doing == Doing::Script
+        {
+            say("looks".into());
         }
         if let (Doing::Eat { thing, .. }, true) = (old.doing, new.eaten > old.eaten) {
             say(format!("has eaten food {thing}"));
@@ -29,11 +32,11 @@ pub fn tell(before: &World, after: &World) -> Vec<String> {
                     "waits for food {thing}, because bird {by} has it or is in the way"
                 )),
                 Reason::OutOfReach => say("can't get to any food".into()),
+                Reason::InTheAir { thing } => say(format!("flies over food {thing}")),
                 Reason::Script => {}
             }
         }
-        let home = |world: &World, pose| pose == actor.bird.scripted(&world.floor, world.step);
-        if home(after, new.pose) && !home(before, old.pose) {
+        if new.doing == Doing::Script && matches!(old.doing, Doing::Back(_)) {
             say("follows its script again".into());
         }
     }

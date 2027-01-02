@@ -60,13 +60,13 @@ impl Sizes {
             (None, meters @ [_, ..]) => meters.iter().sum::<f32>() / meters.len() as f32,
             (None, []) => return None,
         };
-        Some(Self {
+        let curve = beaker_world::Sizes {
             horizon: horizon.filter(|_| on_surface.is_some()),
             edge: edge.unwrap_or_default(),
-            at_edge: 1.0,
-            power: 1.0,
-            meter: Some(meter),
-        })
+            ..beaker_world::Sizes::SAME
+        };
+        let meter = Some(meter);
+        Some(Self { curve, meter })
     }
 }
 
@@ -216,12 +216,12 @@ impl Planner {
         /// heights.
         const LEAST: f32 = 0.3;
         const BEHIND: f32 = 0.8;
-        let (Some(meter), Some(horizon)) = (self.sizes.meter, self.sizes.horizon) else {
+        let (Some(meter), Some(horizon)) = (self.sizes.meter, self.sizes.curve.horizon) else {
             return far;
         };
         let size = player.true_size() * meter;
         let needs = CLEAR * self.canvas.x.min(self.canvas.y) / size;
-        let y = horizon + (self.sizes.edge - horizon) * needs;
+        let y = horizon + (self.sizes.curve.edge - horizon) * needs;
         let is_beside = |role: Role| match role {
             Role::Fly | Role::Perch => false,
             role => (role == Role::Walk) == (player.role == Role::Walk),

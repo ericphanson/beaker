@@ -70,6 +70,16 @@ impl Habit {
         self.traits.map_or(Gait::Walks, |traits| traits.gait)
     }
 
+    /// Whether a bird in a collage can leave its place on its feet. People have to see them, or it would slide.
+    pub fn goes_over_paper(&self, bird: &Bird, rig: &Rig) -> bool {
+        let is_side = View::of(bird, rig).0 != View::Front;
+        let is_whole = !bird.is_decoration && !rig.is_cut && !rig.is_flying && self.others == 0;
+        let has_feet = is_side && is_whole && legs(bird, rig).is_some();
+        has_feet
+            && self.gait() != Gait::Barely
+            && !matches!(Role::of(bird, rig).0, Role::Fly | Role::Swim)
+    }
+
     /// Whether it swims where its feet don't reach the ground, so that they are never seen in the water.
     fn swims(&self) -> bool {
         let lives = self.traits.map(|traits| traits.life);

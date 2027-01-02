@@ -3,18 +3,30 @@
 use beaker_collage::geometry::{Point, Rect};
 use serde::{Deserialize, Serialize};
 
-use crate::Way;
+use crate::Travel;
 
-/// The ground of a place. All lengths are in the same unit, which each place chooses for itself. They are not in pixels, because a
-/// place can be larger than the picture that shows it.
+/// What birds walk or swim on, as the picture shows it. Places are in lengths, as in a [`State`](crate::State).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Floor {
-    /// The whole floor. Birds that fly can go anywhere on it.
+    /// Everything that the picture shows.
     pub rect: Rect,
-    /// The size of a bird at the upper edge, relative to its size at the lower edge: 1 without perspective.
-    pub far: f32,
-    /// Birds that don't fly stay in their area.
+    pub sizes: Sizes,
+    /// How high a circle on the floor is in the picture, compared with its width. It is 1 on paper, which is seen from above.
+    pub flat: f32,
+    /// Birds stay in their area.
     pub areas: Vec<Area>,
+}
+
+/// How much larger birds are where they are nearer. The true size grows evenly with the distance below the horizon.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Sizes {
+    /// `None` if all birds have the same size.
+    pub horizon: Option<f32>,
+    /// A height at which birds have the size `at_edge`.
+    pub edge: f32,
+    pub at_edge: f32,
+    /// The true ratio of two sizes is raised to this power.
+    pub power: f32,
 }
 
 /// A bird can go from any point of the box to any other one in a straight line.
@@ -28,37 +40,68 @@ pub struct Area {
 #[serde(rename_all = "snake_case")]
 pub enum Surface {
     Ground,
+    /// Water in which birds can stand.
+    Shallows,
     Water,
     /// The background of a collage, where all birds can move.
     Paper,
 }
 
 impl Surface {
-    pub fn carries(self, way: Way) -> bool {
-        match way {
-            Way::Walk | Way::Hop => self != Self::Water,
-            Way::Swim => self != Self::Ground,
-            Way::Fly => true,
-            Way::Look => false,
+    pub fn carries(self, travel: &Travel) -> bool {
+        match travel {
+            Travel::Walks { .. } => self != Self::Water,
+            Travel::Swims { .. } => matches!(self, Self::Water | Self::Paper),
+            Travel::Flies | Travel::Stays => false,
         }
     }
 }
 
+impl Sizes {
+    /// Birds have the same size everywhere.
+    pub const SAME: Self = Self {
+        horizon: None,
+        edge: 1.0,
+        at_edge: 1.0,
+        power: 1.0,
+    };
+
+    /// How many times as large as usual a bird is at this height of the picture.
+    pub fn at(&self, y: f32) -> f32 {
+        let Some(horizon) = self.horizon else {
+            return 1.0;
+        };
+        let ratio = ((y - horizon) / (self.edge - horizon)).max(0.01);
+        self.at_edge * libm::powf(ratio, self.power)
+    }
+}
+
 impl Floor {
-    fn of(surface: Surface, size: Point, far: f32) -> Self {
-        let rect = Rect::of_size(size);
-        let areas = vec![Area { surface, rect }];
-        Self { rect, far, areas }
+    /// How flat circles on the ground and on the water look.
+    pub const FLAT: f32 = 0.3;
+
+    fn of(surface: Surface, width: f32, sizes: Sizes, flat: f32) -> Self {
+        let rect = Rect::of_size(Point::new(width, 1.0));
+        Self {
+            rect,
+            sizes,
+            flat,
+            areas: vec![Area { surface, rect }],
+        }
     }
 
-    /// A sheet of paper, without perspective.
-    pub fn paper(width: f32, height: f32) -> Self {
-        Self::of(Surface::Paper, Point::new(width, height), 1.0)
+    /// A sheet of paper that is so many times as wide as it is high.
+    pub fn paper(width: f32) -> Self {
+        Self::of(Surface::Paper, width, Sizes::SAME, 1.0)
     }
 
     /// A lawn on which birds are half as large at the upper edge as at the lower edge.
-    pub fn lawn(width: f32, height: f32) -> Self {
-        Self::of(Surface::Ground, Point::new(width, height), 0.5)
+    pub fn lawn(width: f32) -> Self {
+        let sizes = Sizes {
+            horizon: Some(-1.0),
+            ..Sizes::SAME
+        };
+        Self::of(Surface::Ground, width, sizes, Self::FLAT)
     }
 
     /// Adds a brook that crosses the whole floor between these two distances from the left edge.
@@ -82,20 +125,15 @@ impl Floor {
         self
     }
 
-    /// The size of a bird here, relative to its size at the lower edge.
-    pub fn scale(&self, at: Point) -> f32 {
-        let Rect { top, bottom, .. } = self.rect;
-        let near = ((at.y - top) / (bottom - top)).clamp(0.0, 1.0);
-        self.far + (1.0 - self.far) * near
+    /// The box in which a bird can go from one point to the other. `None` if it can't.
+    pub fn between(&self, travel: &Travel, from: Point, to: Point) -> Option<Rect> {
+        let both = |area: &&Area| area.rect.contains(from) && area.rect.contains(to);
+        let mut areas = (self.areas.iter()).filter(|area| area.surface.carries(travel));
+        areas.find(both).map(|area| area.rect)
     }
 
-    /// The box in which a bird can go from one point to the other. `None` if it can't.
-    pub fn between(&self, way: Way, from: Point, to: Point) -> Option<Rect> {
-        let both = |rect: &Rect| rect.contains(from) && rect.contains(to);
-        if way == Way::Fly {
-            return Some(self.rect).filter(both);
-        }
-        let mut areas = self.areas.iter().filter(|area| area.surface.carries(way));
-        areas.find(|area| both(&area.rect)).map(|area| area.rect)
+    /// How far two points of the floor are from each other if somebody looks at it from above.
+    pub fn apart(&self, a: Point, b: Point) -> f32 {
+        Point::new(a.x - b.x, (a.y - b.y) / self.flat).length()
     }
 }

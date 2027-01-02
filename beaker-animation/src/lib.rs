@@ -38,6 +38,6 @@ pub use rhythm::Rhythm;
 pub use rig::{Fix, Joint, Rig};
 pub use scene::Scene;
 pub use skin::{Pose, Skin};
-pub use state::{Begun, Camera, Gesture, Goes, On, State};
+pub use state::{Begun, Camera, Gesture, Goes, On, State, USUAL};
 pub use takeoff::{Ascent, Moment, Takeoff};
 pub use wind::Wind;

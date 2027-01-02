@@ -10,16 +10,16 @@ mod tell;
 use std::fmt;
 use std::ops::Range;
 
-use crate::{Input, Record, World, STEPS};
+use crate::{Input, Record, Script, World, STEPS};
 
-pub use garden::{garden, GARDEN};
+pub use garden::{garden, inputs, GARDEN};
 pub use tell::tell;
 
 pub struct Game {
     /// Makes the record of a random game from a seed.
     pub deal: fn(u64) -> Record,
     /// [`World::step`], or a step with a mistake in a test of this kit.
-    pub step: fn(&mut World, &[Input]),
+    pub step: fn(&mut World, &[Input], &dyn Script),
     pub rules: &'static [Rule],
     /// What still has to happen after the last input until the game is over. `None` if it is over.
     pub unfinished: fn(&World) -> Option<String>,
@@ -32,7 +32,7 @@ pub struct Game {
 pub struct Rule {
     pub name: &'static str,
     /// Compares the worlds before and after a step, and describes what is wrong.
-    pub broken: fn(&World, &World) -> Option<String>,
+    pub broken: fn(&World, &World, &dyn Script) -> Option<String>,
 }
 
 /// Something that has to happen in some of the random games. Otherwise they don't test it.
@@ -72,12 +72,13 @@ const SAVED: u32 = 2 * STEPS;
 const LEAST: u32 = 10 * STEPS;
 
 impl Game {
-    /// Plays a game until it is over, and checks all rules. Returns how often each situation has happened.
-    pub fn play(&self, record: &Record) -> Result<Vec<u32>, Broken> {
-        let mut world = record.world();
+    /// Plays a game until it is over, and checks all rules. Returns how often each situation has happened. Without a scene, `script`
+    /// is the record.
+    pub fn play(&self, record: &Record, script: &dyn Script) -> Result<Vec<u32>, Broken> {
+        let mut world = record.world(script);
         let mut other = record.clone();
         other.birds.reverse();
-        let mut other = other.world();
+        let mut other = other.world(script);
         let mut saved = reloaded(&world);
         let mut reached = vec![0; self.situations.len()];
         let calm = record.end().max(LEAST);
@@ -85,12 +86,12 @@ impl Game {
         loop {
             let inputs = record.at(world.step);
             let before = world.clone();
-            (self.step)(&mut world, &inputs);
-            (self.step)(&mut other, &inputs);
+            (self.step)(&mut world, &inputs, script);
+            (self.step)(&mut other, &inputs, script);
             let step = world.step;
             let broken = |rule, what| Broken { rule, step, what };
             for rule in self.rules {
-                if let Some(what) = (rule.broken)(&before, &world) {
+                if let Some(what) = (rule.broken)(&before, &world, script) {
                     return Err(broken(rule.name, what));
                 }
             }
@@ -100,7 +101,7 @@ impl Game {
             if step.is_multiple_of(SAVED) {
                 while saved.step < step {
                     let inputs = record.at(saved.step);
-                    (self.step)(&mut saved, &inputs);
+                    (self.step)(&mut saved, &inputs, script);
                 }
                 if saved != world {
                     return Err(broken(AGAIN, difference(&world, &saved)));
@@ -128,45 +129,48 @@ impl Game {
         let mut games = vec![0; self.situations.len()];
         for seed in seeds {
             let whole = (self.deal)(seed);
-            match self.play(&whole) {
-                Ok(reached) => {
-                    let reached = reached.iter().map(|count| u32::from(*count > 0));
-                    games
-                        .iter_mut()
-                        .zip(reached)
-                        .for_each(|(sum, one)| *sum += one);
-                }
-                Err(broken) => {
-                    let (record, broken) = self.smaller(&whole, broken);
-                    return Err(Box::new(Found {
-                        seed,
-                        whole,
-                        record,
-                        broken,
-                    }));
-                }
-            }
+            let reached = self.check(seed, &whole, &whole)?;
+            let reached = reached.iter().map(|count| u32::from(*count > 0));
+            (games.iter_mut().zip(reached)).for_each(|(sum, one)| *sum += one);
         }
         Ok(games)
     }
 
+    /// Plays one game, and makes it smaller if it breaks a rule. `seed` is only its name.
+    pub fn check(
+        &self,
+        seed: u64,
+        whole: &Record,
+        script: &dyn Script,
+    ) -> Result<Vec<u32>, Box<Found>> {
+        self.play(whole, script).map_err(|broken| {
+            let (record, broken) = self.smaller(whole, broken, script);
+            Box::new(Found {
+                seed,
+                whole: whole.clone(),
+                record,
+                broken,
+            })
+        })
+    }
+
     /// Leaves out inputs and birds, and lets the rest happen sooner, as long as the same rule is broken.
-    fn smaller(&self, whole: &Record, broken: Broken) -> (Record, Broken) {
+    fn smaller(&self, whole: &Record, broken: Broken, script: &dyn Script) -> (Record, Broken) {
         let mut best = (whole.clone(), broken);
         loop {
             let before = best.0.clone();
             fewer(&before.inputs, |inputs| {
                 let (inputs, record) = (inputs.to_vec(), best.0.clone());
-                self.fails(Record { inputs, ..record }, &mut best)
+                self.fails(Record { inputs, ..record }, &mut best, script)
             });
             fewer(&before.birds, |birds| {
                 let (birds, record) = (birds.to_vec(), best.0.clone());
-                self.fails(Record { birds, ..record }, &mut best)
+                self.fails(Record { birds, ..record }, &mut best, script)
             });
             let mut sooner = best.0.clone();
             sooner.inputs.iter_mut().for_each(|(step, _)| *step /= 2);
             if sooner != best.0 {
-                self.fails(sooner, &mut best);
+                self.fails(sooner, &mut best, script);
             }
             if best.0 == before {
                 return best;
@@ -176,14 +180,14 @@ impl Game {
 
     /// Whether a game breaks the same rule as the best one so far, and then it becomes the best one. If it needs a coincidence, it
     /// may only do so with another seed.
-    fn fails(&self, record: Record, best: &mut (Record, Broken)) -> bool {
+    fn fails(&self, record: Record, best: &mut (Record, Broken), script: &dyn Script) -> bool {
         let seeds = [record.seed].into_iter().chain(0..20);
         let mut games = seeds.map(|seed| Record {
             seed,
             ..record.clone()
         });
         let found = games.find_map(|record| {
-            let broken = self.play(&record).err()?;
+            let broken = self.play(&record, script).err()?;
             (broken.rule == best.1.rule).then_some((record, broken))
         });
         found.map(|found| *best = found).is_some()
@@ -219,7 +223,7 @@ fn reloaded(world: &World) -> World {
 /// Whether two worlds are the same, apart from the order of the birds.
 fn same(a: &World, b: &World) -> bool {
     let all = a.birds.iter().all(|actor| b.birds.contains(actor));
-    all && (a.step, a.put, &a.things) == (b.step, b.put, &b.things)
+    all && (a.step, a.put, a.calm, &a.things) == (b.step, b.put, b.calm, &b.things)
 }
 
 fn difference(a: &World, b: &World) -> String {
@@ -228,7 +232,7 @@ fn difference(a: &World, b: &World) -> String {
         let other = birds.find(|other| other.bird.key == one.bird.key)?;
         (one != other).then(|| {
             let key = one.bird.key;
-            format!("bird {key} is {:?}, and then {:?}", one.state, other.state)
+            format!("bird {key} is {one:?}, and then {other:?}")
         })
     });
     other.unwrap_or_else(|| format!("things are {:?}, and then {:?}", a.things, b.things))
@@ -237,13 +241,13 @@ fn difference(a: &World, b: &World) -> String {
 /// A number for each step of a game until 20 s after its last input. It depends on the whole world and on all steps before, so two
 /// programs that print the same number have calculated the same game.
 pub fn numbers(record: &Record) -> Vec<u64> {
-    let mut world = record.world();
+    let mut world = record.world(record);
     // FNV-1a
     let add = |sum: u64, byte: u8| (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
     let mut sum = 0xcbf2_9ce4_8422_2325;
     let steps = 0..record.end() + 20 * STEPS;
     let number = |step| {
-        world.step(&record.at(step));
+        world.step(&record.at(step), record);
         let text = serde_json::to_vec(&world).expect("a world is plain data");
         sum = text.into_iter().fold(sum, add);
         sum
@@ -291,55 +295,58 @@ impl fmt::Display for Found {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Doing, Reason};
+    use crate::{Doing, Goes, Reason};
 
-    /// A tap finishes the turn of a bird at once.
-    fn jumps(world: &mut World, inputs: &[Input]) {
+    /// A tapped bird stops in the middle of a step.
+    fn stumbles(world: &mut World, inputs: &[Input], script: &dyn Script) {
+        world.step(inputs, script);
         for actor in &mut world.birds {
-            if inputs.contains(&Input::Tap(actor.bird.key)) {
-                actor.state.pose.facing = actor.state.pose.facing.signum();
+            let is_tapped = inputs.contains(&Input::Tap(actor.bird.key));
+            if let (true, Some(state)) = (is_tapped, &mut actor.state) {
+                if let Goes::Walks { steps, pace, .. } = &mut state.goes {
+                    (*steps, *pace) = (0.0, 0.0);
+                }
             }
         }
-        world.step(inputs);
     }
 
     /// Birds stay where they have eaten.
-    fn stays(world: &mut World, inputs: &[Input]) {
+    fn stays(world: &mut World, inputs: &[Input], script: &dyn Script) {
         let before = world.clone();
-        world.step(inputs);
+        world.step(inputs, script);
         for (actor, old) in world.birds.iter_mut().zip(before.birds) {
-            if old.state.eaten > 0 && old.state.doing == Doing::Script {
-                actor.state.pose = old.state.pose;
+            if matches!(old.doing, Doing::Back(_)) {
+                *actor = old;
             }
         }
     }
 
     /// Birds that wait for a seed eat it together with the bird that has it.
-    fn eats_twice(world: &mut World, inputs: &[Input]) {
-        let waits = Vec::from_iter(world.birds.iter().map(|actor| actor.state.why));
-        world.step(inputs);
+    fn eats_twice(world: &mut World, inputs: &[Input], script: &dyn Script) {
+        let waits = Vec::from_iter(world.birds.iter().map(|actor| actor.why));
+        world.step(inputs, script);
         for (actor, why) in world.birds.iter_mut().zip(waits) {
             if let Reason::Taken { thing, .. } = why {
                 let gone = !world.things.iter().any(|other| other.key == thing);
-                actor.state.eaten += u32::from(gone);
+                actor.eaten += u32::from(gone);
             }
         }
     }
 
     /// The first bird in the list eats faster.
-    fn prefers(world: &mut World, inputs: &[Input]) {
-        world.step(inputs);
+    fn prefers(world: &mut World, inputs: &[Input], script: &dyn Script) {
+        world.step(inputs, script);
         let first = world.birds.first_mut();
-        if let Some(Doing::Eat { left, .. }) = first.map(|actor| &mut actor.state.doing) {
+        if let Some(Doing::Eat { left, .. }) = first.map(|actor| &mut actor.doing) {
             *left = (*left).min(5);
         }
     }
 
     #[test]
     fn planted_mistakes_are_found_and_made_small() {
-        type Step = fn(&mut World, &[Input]);
+        type Step = fn(&mut World, &[Input], &dyn Script);
         let mistakes: [(Step, &str); 4] = [
-            (jumps, "Nobody jumps"),
+            (stumbles, "Feet never slide"),
             (stays, ENDS),
             (eats_twice, "Each seed is eaten once"),
             (prefers, ORDER),
@@ -351,7 +358,7 @@ mod tests {
             let Record { birds, inputs, .. } = &found.record;
             assert!(birds.len() <= 3 && inputs.len() <= 4, "{found}");
             // What is left still fails in the same way
-            assert_eq!(game.play(&found.record), Err(found.broken));
+            assert_eq!(game.play(&found.record, &found.record), Err(found.broken));
         }
     }
 

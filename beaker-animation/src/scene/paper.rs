@@ -8,6 +8,7 @@ use beaker_collage::draw::Finish;
 use beaker_collage::geometry::{Dice, Point, Rect};
 use beaker_collage::image::RgbaImage;
 use beaker_collage::{foot, Bird, Place};
+use beaker_world::Floor;
 
 use super::body::{pitch, Body};
 use super::habit::Habit;
@@ -119,6 +120,8 @@ impl Scene {
             let (plant, at) = points.min_by(|a, b| far(a.1).total_cmp(&far(b.1)))?;
             (far(at) < near).then(|| (plant, swaying[plant].hold(at)))
         };
+        let keys = Vec::from_iter(homes.iter().map(|home| home.key));
+        let keys = distinct(&keys, homes.len());
         let actor = |(k, (idle, manner, reasons)): (usize, Does)| {
             let (bird, skin, place) = (&birds[k], &skins[k], &homes[k].place);
             let (base, habit) = (foot(bird), Habit::of(bird));
@@ -130,6 +133,7 @@ impl Scene {
             let holds_on = (!bird.is_decoration).then(|| holds_on(feet, NEAR * place.size));
             Actor {
                 bird: k,
+                key: keys[k],
                 name: habit.name().map(Into::into),
                 role: Role::Perch,
                 way: Way::Stay,
@@ -166,6 +170,7 @@ impl Scene {
                     has_shadow: false,
                 },
                 cannot: Vec::new(),
+                can_go: habit.goes_over_paper(bird, &skin.rig),
                 is_hidden: false,
                 perch: None,
                 holds_on: holds_on.flatten(),
@@ -199,6 +204,8 @@ impl Scene {
             steps: false,
             paper: Some(paper),
             plan: None,
+            floor: Floor::paper(width / height),
+            play: None,
         }
     }
 }

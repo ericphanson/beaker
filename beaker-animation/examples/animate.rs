@@ -31,7 +31,9 @@ use beaker_animation::draw::draw_bones;
 use beaker_animation::gif::{Colors, Film};
 use beaker_animation::scene::paint::{picture, skin, Picture};
 use beaker_animation::scene::{Home, Made, Paper, Reel};
-use beaker_animation::{Ascent, Lively, Moment, Moves, Pose, Rig, Scene, Skin, Takeoff, Wish};
+use beaker_animation::{
+    Ascent, Lively, Moment, Moves, Pose, Rig, Scene, Skin, Takeoff, Wish, USUAL,
+};
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{self, DynamicImage, Rgba, RgbaImage};
 use beaker_collage::{About, Bird, Finish, Place};
@@ -357,7 +359,7 @@ fn walk(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
             Point::default(),
         );
         let puppet = Puppet::new(bird, place, options);
-        if puppet.skin.walk(0.0).is_some() {
+        if puppet.skin.walk(0.0, USUAL).is_some() {
             walkers.push((puppet, place.at));
         }
     }
@@ -368,7 +370,7 @@ fn walk(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
         let mut canvas = RgbaImage::from_pixel(width, cell * walkers.len() as u32, GROUND);
         for (row, (walker, start)) in walkers.iter_mut().enumerate() {
             let turns = options.get("turns", 1.2) * number as f32 / rate as f32;
-            let (pose, by) = walker.skin.walk(turns).unwrap_or_default();
+            let (pose, by) = walker.skin.walk(turns, USUAL).unwrap_or_default();
             // From one side to the other.
             let side = if walker.skin.rig.faces_right {
                 0.0

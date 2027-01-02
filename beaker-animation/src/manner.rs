@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::gif;
 use crate::skin::{smooth, soft, Pose};
-use crate::state::{Begun, Gesture};
+use crate::state::{share, Begun, Gesture};
 
 const TAU: f32 = std::f32::consts::TAU;
 /// Breaths per second, and how much wider and narrower the chest gets.
@@ -180,7 +180,7 @@ impl Manner {
 
     fn add(&self, begun: &Begun, pose: &mut Pose) {
         let moves = &self.moves;
-        let (since, share) = (begun.since, begun.share());
+        let (since, share) = (begun.since, share(begun));
         match begun.gesture {
             Gesture::Look { nod, turn, reach } => {
                 pose.nod += nod * share * moves.nod;

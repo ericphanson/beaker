@@ -19,6 +19,7 @@ use beaker_collage::geometry::{median, Dice, Point, Rect};
 use beaker_collage::perch::Kind;
 use beaker_collage::traits::{Flight, Gait, Traits};
 use beaker_collage::{Bird, Perch, Scenery};
+use beaker_world::{Area, Floor, Surface};
 
 use super::body::{pitch, Body, Flight as InFlight};
 use super::explain::shared;
@@ -266,27 +267,18 @@ struct Planner {
     own: Vec<Rect>,
 }
 
-/// How large birds are at a height of the water or the ground. The true size grows evenly with the distance below the horizon,
-/// but at the far edge of a lake, a duck would be a speck.
+/// How large birds are at a height of the water or the ground. With their true sizes, a duck at the far edge of a lake would be a
+/// speck.
 #[derive(Debug, Clone)]
 struct Sizes {
-    /// The horizon, and a height at which birds have the size `at_edge`.
-    horizon: Option<f32>,
-    edge: f32,
-    at_edge: f32,
-    /// The true ratio of two sizes is raised to this power.
-    power: f32,
+    curve: beaker_world::Sizes,
     /// How long one meter is where birds have their full size. Only known if the scale of the picture is.
     meter: Option<f32>,
 }
 
 impl Sizes {
     fn at(&self, y: f32) -> f32 {
-        let Some(horizon) = self.horizon else {
-            return 1.0;
-        };
-        let ratio = ((y - horizon) / (self.edge - horizon)).max(0.01);
-        self.at_edge * libm::powf(ratio, self.power)
+        self.curve.at(y)
     }
 
     /// `zones` are the water and the ground that are used, and `bottom` is the lower edge of the picture.
@@ -297,16 +289,21 @@ impl Sizes {
         const NEAREST: f32 = 1.08;
         let far = zones.iter().map(|zone| zone[0]).fold(f32::MAX, f32::min);
         let edge = zones.iter().map(|zone| zone[1]).fold(f32::MIN, f32::max);
-        let horizon = horizon.filter(|horizon| *horizon < far && far < edge);
-        let below = |y: f32| y - horizon.unwrap_or_default();
+        let Some(horizon) = horizon.filter(|horizon| *horizon < far && far < edge) else {
+            return Self {
+                curve: beaker_world::Sizes::SAME,
+                meter: None,
+            };
+        };
+        let below = |y: f32| y - horizon;
         let ratio = (below(edge) / below(far).max(0.02 * below(edge))).max(1.001);
-        Self {
-            horizon,
+        let curve = beaker_world::Sizes {
+            horizon: Some(horizon),
             edge,
             at_edge: NEAREST * (below(edge) / below(bottom.max(edge))).sqrt(),
             power: (libm::logf(MOST) / libm::logf(ratio)).min(1.0),
-            meter: None,
-        }
+        };
+        Self { curve, meter: None }
     }
 }
 
@@ -536,6 +533,27 @@ impl Planner {
             (self.reasons).push(why.because("the background is darker than a sunny day"));
         }
         let hides = self.actors.iter().any(|actor| actor.is_hidden);
+        let area = |(surface, zone): (Surface, Option<[f32; 2]>)| {
+            let ([top, bottom], [left, right]) = (zone?, self.room);
+            let rect = Rect {
+                left,
+                top,
+                right,
+                bottom,
+            };
+            Some(Area { surface, rect })
+        };
+        let areas = [
+            (Surface::Ground, self.ground),
+            (Surface::Water, self.water),
+            (Surface::Shallows, self.shallow()),
+        ];
+        let floor = Floor {
+            rect: Rect::of_size(self.canvas),
+            sizes: self.sizes.curve,
+            flat: Floor::FLAT,
+            areas: areas.into_iter().filter_map(area).collect(),
+        };
         Scene {
             light,
             zones: Zones {
@@ -572,6 +590,8 @@ impl Planner {
             steps: false,
             paper: None,
             plan: Some(plan),
+            floor,
+            play: None,
         }
     }
 }
@@ -1371,6 +1391,7 @@ impl Planner {
         });
         Actor {
             bird: player.bird,
+            key: player.key,
             name: player.habit.name().map(Into::into),
             role: player.role,
             way: why.way,
@@ -1409,6 +1430,7 @@ impl Planner {
                 trips: Vec::new(),
             },
             cannot: self.deeds(player.bird).map(|deed| deed.does).collect(),
+            can_go: player.ways.contains(&Way::Wander) && !player.hides_feet(),
             is_hidden: player.hides_feet(),
             perch: player.perch,
             holds_on: None,
@@ -1915,7 +1937,7 @@ impl Planner {
     fn why_place(&self, why: Why, place: &str, so: &str) -> Why {
         let known = format!("{place} in the background");
         let why = why.with(Reason::new(known, Source::Stage, so));
-        match self.sizes.horizon {
+        match self.sizes.curve.horizon {
             Some(_) => {
                 let so = "Larger where it is nearer";
                 why.with(Reason::new("Height of the horizon", Source::Stage, so))

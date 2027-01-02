@@ -12,6 +12,7 @@ authors.workspace      = true
 ab_glyph = "0.2.31"
 anyhow = "1.0"
 beaker-collage = { path = "../beaker-collage" }
+beaker-world = { path = "../beaker-world" }
 color_quant = "1.1"
 gif    = "0.14"
 image  = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }

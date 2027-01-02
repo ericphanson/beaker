@@ -8,7 +8,7 @@ use beaker_animation::gif::{Colors, Film};
 use beaker_animation::scene::{Home, Made, Paper, Reel};
 use beaker_animation::{
     Ascent, Bone, Fix, Joint, Limb, Lively, Moment, Moves, Pose, Rig, Scene, Skin, Source, Takeoff,
-    Wish, SECONDS,
+    Wish, SECONDS, USUAL,
 };
 use beaker_collage::geometry::{Point, Rect};
 use beaker_collage::image::{Rgb, RgbImage, Rgba, RgbaImage};
@@ -623,7 +623,7 @@ fn a_foot_that_carries_the_bird_stays_on_the_ground() {
     };
     let walker = skin(|_| {});
     let at = |turns: f32| {
-        let (pose, by) = walker.walk(turns).expect("it has two legs");
+        let (pose, by) = walker.walk(turns, USUAL).expect("it has two legs");
         let feet = [0, 1].map(|leg| walker.foot(leg, &pose).unwrap() + by);
         // The vertices are where `foot` says.
         let bent = walker.bent(&pose);
@@ -655,7 +655,7 @@ fn a_foot_that_carries_the_bird_stays_on_the_ground() {
         assert!(start.1.x + 0.1 < end.1.x);
     }
     let one_leg = skin(|own| own.legs[1][2].seen = -1.0);
-    assert!(one_leg.walk(0.0).is_none());
+    assert!(one_leg.walk(0.0, USUAL).is_none());
     assert_eq!(one_leg.stride(), 0.0);
     let known = [&walker, &one_leg].map(|skin| skin.walks.known.as_str());
     assert_eq!(known, ["Two legs that are apart", "Only one leg found"]);

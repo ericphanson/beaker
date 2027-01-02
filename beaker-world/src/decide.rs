@@ -1,5 +1,6 @@
-//! What birds decide to do, and why. Each bird looks at the state before the step and has a wish. If the wishes of two birds can't
-//! both come true, the better one wins, and the other bird decides again in the next step.
+//! What birds decide to do, and why. Each bird that is free looks at the state before the step and may have a wish. Only the best
+//! wish comes true, and nobody else sets off for a moment after that. So the birds come one after the other, and two wishes never
+//! exclude each other.
 //!
 //! Birds go where their needs are met best. Food is the only need so far. A bird reserves the place where it will stand, so nobody
 //! ever eats in the place of another bird. A bird that gets nothing goes home, and doesn't wait in front of the food: two birds
@@ -10,7 +11,23 @@ use std::cmp::Ordering;
 use beaker_collage::geometry::{Dice, Point};
 use serde::{Deserialize, Serialize};
 
-use crate::{Actor, Bird, Doing, Mind, Offer, Thing, World, STEPS};
+use crate::{
+    Actor, Bird, Doing, Goal, Goes, Mind, Motion, Offer, Script, State, Thing, Travel, World, PECK,
+    STEPS,
+};
+
+/// Seconds until a bird notices something, and seconds between two birds that set off.
+const NOTICES: [f32; 2] = [0.4, 2.2];
+const CALM: [f32; 2] = [0.5, 1.6];
+/// How often a bird picks at its food.
+const PECKS: [u32; 2] = [2, 4];
+/// So many steps a bird in the air needs to fly over something and back to its way, how high it is above it, in units, and how far
+/// away it is at most, in lengths.
+const PASSES: u32 = 6 * STEPS;
+const ABOVE: f32 = 1.6;
+const FAR: f32 = 1.5;
+/// How fast it is there, in lengths per second.
+const FAST: [f32; 2] = [0.12, 0.4];
 
 /// Why a bird does what it does.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -22,15 +39,17 @@ pub enum Reason {
     Best { thing: u32, seconds: f32 },
     /// It would like this thing, but the bird with the key `by` has it or is in the way.
     Taken { thing: u32, by: u32 },
-    /// There are things, but it can't get to any of them.
+    /// It can't get to any of the things, and only looks.
     OutOfReach,
+    /// It is in the air, and can't land here.
+    InTheAir { thing: u32 },
 }
 
 /// What a bird wants to do.
 struct Wish {
     thing: u32,
-    spot: Point,
-    seconds: f32,
+    doing: Doing,
+    why: Reason,
     /// How well it meets the need of the bird.
     worth: f32,
 }
@@ -44,149 +63,267 @@ fn first(a: (f32, u32), b: (f32, u32)) -> Ordering {
 struct Guest<'a> {
     bird: &'a Bird,
     thing: u32,
-    spot: Point,
+    at: Point,
 }
 
 impl World {
-    /// What each bird does in this step, and why.
-    pub(crate) fn decide(&self) -> Vec<(Doing, Reason)> {
-        let guests = self.birds.iter().filter_map(|actor| {
-            let Doing::Eat { thing, spot, .. } = actor.state.doing else {
-                return None;
-            };
-            let bird = &actor.bird;
-            Some(Guest { bird, thing, spot })
+    /// Lets birds decide what they do from this step on.
+    pub(crate) fn decide(&mut self, script: &dyn Script) {
+        let guests = self.birds.iter().filter_map(|actor| match actor.doing {
+            Doing::Eat { thing, goal, .. } => Some(Guest {
+                bird: &actor.bird,
+                thing,
+                at: goal.at,
+            }),
+            _ => None,
         });
         let guests = Vec::from_iter(guests);
-        let things = self.things.iter().map(|thing| {
-            let guest = guests.iter().find(|guest| guest.thing == thing.key);
-            (thing, guest.map(|guest| guest.bird.key))
-        });
-        let things = Vec::from_iter(things);
-        let wish = |actor: &Actor| match (actor.state.doing, actor.bird.mind) {
-            // A bird that has chosen a thing sticks to it
-            (Doing::Eat { .. }, _) => Err(actor.state.why),
-            (Doing::Script, Mind::Script) => Err(Reason::Script),
-            (Doing::Script, Mind::Food) => self.food_for(actor, &things, &guests),
-        };
+        let wish = |actor: &Actor| self.wish(actor, &guests, script);
         let wishes = Vec::from_iter(self.birds.iter().map(wish));
-        let decide = |(actor, wish): (&Actor, &Result<Wish, Reason>)| match wish {
-            Err(why) => (actor.state.doing, *why),
-            Ok(wish) => match self.rival(actor, wish, &wishes) {
-                Some(by) => {
-                    let thing = wish.thing;
-                    (Doing::Script, Reason::Taken { thing, by })
-                }
-                None => self.grant(actor, wish),
-            },
-        };
-        self.birds.iter().zip(&wishes).map(decide).collect()
-    }
-
-    /// The bird whose wish comes before this one and excludes it.
-    fn rival(&self, actor: &Actor, wish: &Wish, wishes: &[Result<Wish, Reason>]) -> Option<u32> {
-        let own = (wish.worth, actor.bird.key);
-        let others = self.birds.iter().zip(wishes);
-        let rivals = others.filter_map(|(other, theirs)| {
-            let theirs = theirs.as_ref().ok()?;
-            let rank = (theirs.worth, other.bird.key);
-            let excludes = || {
-                theirs.thing == wish.thing
-                    || self.overlap(&actor.bird, wish.spot, &other.bird, theirs.spot)
-            };
-            (first(rank, own).is_lt() && excludes()).then_some(rank)
+        let ranks = self.birds.iter().zip(&wishes).filter_map(|(actor, wish)| {
+            let Some(Ok(wish)) = wish else { return None };
+            Some(((wish.worth, actor.bird.key), wish.thing))
         });
-        rivals.min_by(|a, b| first(*a, *b)).map(|(_, key)| key)
+        let best = ranks.min_by(|(a, _), (b, _)| first(*a, *b));
+        let best = best.filter(|_| self.step >= self.calm);
+        let looks = Vec::from_iter(self.birds.iter().zip(&wishes).map(|(actor, wish)| {
+            let Some(Err(_)) = wish else { return None };
+            self.glances(actor, script)
+        }));
+        for ((actor, wish), look) in self.birds.iter_mut().zip(wishes).zip(looks) {
+            match (wish, best) {
+                (None, _) => {}
+                (Some(Ok(wish)), Some(((_, by), _))) if by == actor.bird.key => {
+                    let state = actor.state.as_ref().expect("it can be seen");
+                    if let Doing::Script = actor.doing {
+                        actor.motion = Motion::of(&actor.bird, state);
+                        actor.begun.clear();
+                    }
+                    (actor.doing, actor.why) = (wish.doing, wish.why);
+                }
+                (Some(Ok(wish)), Some(((_, by), thing))) if wish.thing == thing => {
+                    actor.why = Reason::Taken { thing, by };
+                }
+                (Some(Ok(_)), _) => {}
+                (Some(Err(why)), _) => {
+                    actor.why = why;
+                    if let Some(thing) = look {
+                        actor.knows = thing.key + 1;
+                        actor.look_at(thing.at);
+                    }
+                }
+            }
+        }
+        if best.is_some() {
+            let mut dice = Dice::new(u64::from(self.step) << 32 | u64::from(self.seed));
+            self.calm = self.step + (dice.between(CALM[0], CALM[1]) * STEPS as f32) as u32;
+        }
     }
 
-    fn grant(&self, actor: &Actor, wish: &Wish) -> (Doing, Reason) {
-        let &Wish { thing, spot, .. } = wish;
-        // These dice only depend on the bird, so others don't change its luck, and they don't have to be saved
-        let own = u64::from(actor.bird.key) << 32 | u64::from(self.seed);
-        let mut dice = Dice::new(Dice::new(own).seed() ^ u64::from(actor.state.eaten));
-        let left = STEPS / 2 + dice.below(STEPS as usize) as u32;
-        let seconds = wish.seconds;
-        let why = Reason::Best { thing, seconds };
-        (Doing::Eat { thing, spot, left }, why)
+    /// Dice that only depend on the bird and on what it decides, so others don't change its luck, and they don't have to be saved.
+    fn dice(&self, bird: &Bird, about: u32) -> Dice {
+        let own = u64::from(bird.key) << 32 | u64::from(self.seed);
+        Dice::new(Dice::new(own).seed() ^ u64::from(about))
     }
 
-    /// The food that is best for a bird, or the reason why it can't have any. `things` are all things, with the bird that has them.
+    fn has_noticed(&self, bird: &Bird, thing: &Thing) -> bool {
+        let after = self.dice(bird, thing.key).between(NOTICES[0], NOTICES[1]);
+        self.step >= thing.since + (after * STEPS as f32) as u32
+    }
+
+    /// What a bird wants to do, or the reason why it can't have anything. `None` if it has something else to do.
+    fn wish(
+        &self,
+        actor: &Actor,
+        guests: &[Guest],
+        script: &dyn Script,
+    ) -> Option<Result<Wish, Reason>> {
+        let (bird, state) = (&actor.bird, actor.state.as_ref()?);
+        let is_free = matches!(actor.doing, Doing::Script | Doing::Back(_));
+        if bird.mind == Mind::Script || !is_free || actor.waits > 0 {
+            return None;
+        }
+        if self.things.is_empty() {
+            return Some(Err(Reason::Script));
+        }
+        if bird.travel == Travel::Flies {
+            return self.pass_over(actor, script).map(Ok);
+        }
+        if !(state.is_level() && state.is_quiet() && actor.begun.is_empty()) {
+            return None;
+        }
+        self.food_for(actor, state, guests)
+    }
+
+    /// The food that is best for a bird.
     fn food_for(
         &self,
         actor: &Actor,
-        things: &[(&Thing, Option<u32>)],
+        state: &State,
         guests: &[Guest],
-    ) -> Result<Wish, Reason> {
-        let (bird, at) = (&actor.bird, actor.state.pose.at);
-        let offers = things.iter().filter_map(|(thing, by)| {
-            self.floor.between(bird.way, at, thing.at)?;
-            let steps = (thing.at - at).length() / bird.stride(&self.floor, at);
-            let seconds = steps / STEPS as f32;
+    ) -> Option<Result<Wish, Reason>> {
+        let (bird, at) = (&actor.bird, state.at);
+        let things = self.things.iter();
+        let noticed = Vec::from_iter(things.filter(|thing| self.has_noticed(bird, thing)));
+        if noticed.is_empty() {
+            return None;
+        }
+        let offers = noticed.into_iter().filter_map(|thing| {
+            self.floor.between(&bird.travel, at, thing.at)?;
+            let seconds = self.time(bird, at, thing.at);
             let need = match thing.offers {
                 Offer::Food => 1.0,
             };
-            Some((need / (1.0 + seconds), seconds, thing, by))
+            Some((need / (1.0 + seconds), seconds, thing))
         });
         let mut offers = Vec::from_iter(offers);
         offers.sort_by(|a, b| first((a.0, a.2.key), (b.0, b.2.key)));
-        let mut why = match self.things.is_empty() {
-            true => Reason::Script,
-            false => Reason::OutOfReach,
-        };
-        for (worth, seconds, thing, by) in offers {
-            let spot = match by {
-                Some(by) => Err(Some(*by)),
-                None => self.spot(actor, thing.at, guests),
+        let mut why = Reason::OutOfReach;
+        for (worth, seconds, thing) in offers {
+            let guest = guests.iter().find(|guest| guest.thing == thing.key);
+            let goal = match guest {
+                Some(guest) => Err(Some(guest.bird.key)),
+                None => self.spot(bird, at, thing.at, guests),
             };
             let thing = thing.key;
-            match spot {
-                Ok(spot) => {
-                    return Ok(Wish {
+            match goal {
+                Ok(goal) => {
+                    let times = self.dice(bird, actor.eaten + 1000);
+                    let times = { times }.below((PECKS[1] - PECKS[0] + 1) as usize) as u32;
+                    return Some(Ok(Wish {
                         thing,
-                        spot,
-                        seconds,
+                        doing: Doing::Eat {
+                            thing,
+                            goal,
+                            left: (PECKS[0] + times) * PECK,
+                        },
+                        why: Reason::Best { thing, seconds },
                         worth,
-                    })
+                    }));
                 }
                 Err(Some(by)) if why == Reason::OutOfReach => why = Reason::Taken { thing, by },
                 Err(_) => {}
             }
         }
-        Err(why)
+        Some(Err(why))
     }
 
-    /// The nearest place beside a thing where a bird can stand to eat it. If others prevent that now, but not forever, the error
-    /// is the key of such a bird.
-    fn spot(&self, actor: &Actor, thing: Point, guests: &[Guest]) -> Result<Point, Option<u32>> {
-        let (bird, from) = (&actor.bird, actor.state.pose.at);
-        let radius = bird.radius(&self.floor, thing);
-        let around = (0..8).map(|k| thing + Point::toward(45.0 * k as f32) * radius);
-        // Only the homes that are close to the thing matter. This makes the search much faster if there are many birds
-        let homes = self.birds.iter().filter(|other| {
-            let (other, home) = (&other.bird, other.bird.script.home);
-            let close = 2.0 * radius + other.radius(&self.floor, home);
-            other.key != bird.key && (home - thing).length() < close
-        });
-        let homes = Vec::from_iter(homes.map(|other| &other.bird));
-        let possible = around.filter(|spot| {
-            let mut homes = homes.iter();
-            self.floor.between(bird.way, from, *spot).is_some()
-                && homes.all(|other| !self.overlap(bird, *spot, other, other.script.home))
-        });
-        let mut spots = Vec::from_iter(possible);
-        spots.sort_by(|a, b| (*a - from).length().total_cmp(&(*b - from).length()));
-        let neighbor = |spot: Point| {
-            let close = |guest: &&Guest| self.overlap(bird, spot, guest.bird, guest.spot);
+    /// Where a bird stands to pick something up: on the nearer side of it, or else on the other one. If others prevent that now, but
+    /// not forever, the error is the key of such a bird.
+    fn spot(
+        &self,
+        bird: &Bird,
+        from: Point,
+        thing: Point,
+        guests: &[Guest],
+    ) -> Result<Goal, Option<u32>> {
+        let reach = bird.reach * bird.unit(&self.floor, thing);
+        let first = if thing.x < from.x { -1.0 } else { 1.0 };
+        let mut by = None;
+        for facing in [first, -first] {
+            let at = Point::new(thing.x - facing * reach, thing.y);
+            let mut others = self.birds.iter().filter(|other| other.bird.key != bird.key);
+            if self.floor.between(&bird.travel, from, at).is_none()
+                || others.any(|other| self.overlap(bird, at, &other.bird, other.bird.home))
+            {
+                continue;
+            }
+            let close = |guest: &&Guest| self.overlap(bird, at, guest.bird, guest.at);
             let neighbors = guests.iter().filter(close);
-            neighbors.map(|guest| guest.bird.key).min()
-        };
-        let free = spots.iter().find(|spot| neighbor(**spot).is_none());
-        free.copied().ok_or_else(|| neighbor(*spots.first()?))
+            match neighbors.map(|guest| guest.bird.key).min() {
+                Some(neighbor) => by = by.or(Some(neighbor)),
+                None => {
+                    return Ok(Goal {
+                        at,
+                        facing,
+                        turn: 0.0,
+                    })
+                }
+            }
+        }
+        Err(by)
     }
 
-    /// Whether two birds would be in each other's way if they stood at these points. They may touch each other a bit.
+    /// Whether two birds would be in each other's way if they stood at these points. They may touch each other a bit. What is in
+    /// the air or on a branch is in nobody's way.
     fn overlap(&self, a: &Bird, at: Point, b: &Bird, there: Point) -> bool {
         let room = a.radius(&self.floor, at) + b.radius(&self.floor, there);
-        (at - there).length() < 0.9 * room
+        b.is_on_floor(&self.floor) && self.floor.apart(at, there) < 0.9 * room
     }
+
+    /// The newest thing that a bird hasn't looked at so far, if it has time for that because its script rests.
+    fn glances(&self, actor: &Actor, script: &dyn Script) -> Option<Thing> {
+        let new = self
+            .things
+            .iter()
+            .filter(|thing| thing.key >= actor.knows && self.has_noticed(&actor.bird, thing));
+        let new = new.max_by_key(|thing| thing.key)?;
+        let has_time = |step: u32| {
+            let state = script.state(actor.bird.key, self.step + step);
+            state.is_some_and(|state| state.is_quiet() && state.is_level())
+        };
+        let is_free = actor.doing == Doing::Script && actor.bird.travel != Travel::Flies;
+        (is_free && (0..=2 * STEPS).step_by(5).all(has_time)).then(|| new.clone())
+    }
+
+    /// A bird in the air comes lower and flies over something, if its way doesn't lead out of the picture meanwhile.
+    fn pass_over(&self, actor: &Actor, script: &dyn Script) -> Option<Wish> {
+        let bird = &actor.bird;
+        let state = |step: u32| script.state(bird.key, self.step + step);
+        let thing = self
+            .things
+            .iter()
+            .filter(|thing| thing.key >= actor.knows && self.has_noticed(bird, thing));
+        let thing = thing.max_by_key(|thing| thing.key)?;
+        let [now, later, middle] = [state(0)?, state(STEPS)?, state(PASSES / 2)?];
+        let goes = |state: State| matches!(state.goes, Goes::Flies { climb: Some(_), .. });
+        let over = thing.at - Point::new(0.0, ABOVE * bird.size * middle.near);
+        let speed = (later.at - now.at).x;
+        let speed = speed.abs().clamp(FAST[0], FAST[1]) * if speed < 0.0 { -1.0 } else { 1.0 };
+        let is_near = (over - middle.at).length() < FAR;
+        let mut all = (0..=PASSES)
+            .step_by(10)
+            .map(|step| state(step).is_some_and(goes));
+        let key = thing.key;
+        (is_near && all.all(|flies| flies)).then_some(Wish {
+            thing: key,
+            doing: Doing::Pass {
+                thing: key,
+                since: 0,
+                over,
+                speed,
+            },
+            why: Reason::InTheAir { thing: key },
+            worth: 0.1,
+        })
+    }
+}
+
+/// Changes what the script of a bird in the air does at a step, so that the bird flies over a point. `last` is where it was one step
+/// before. At the beginning and at the end, it does what the script says. Returns whether that isn't the end.
+pub(crate) fn pass(state: &mut State, last: Point, since: u32, over: Point, speed: f32) -> bool {
+    if since >= PASSES {
+        return false;
+    }
+    let soft = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * x * (10.0 - 15.0 * x + 6.0 * x * x)
+    };
+    let part = since as f32 / PASSES as f32;
+    let share = soft(2.2 * part) * soft(2.2 * (1.0 - part));
+    let seconds = (since as f32 - PASSES as f32 / 2.0) / STEPS as f32;
+    let there = over + Point::new(speed * seconds, 0.0);
+    state.at += (there - state.at) * share;
+    let way = (state.at - last) * STEPS as f32;
+    let share = (3.0 * share).min(1.0);
+    let facing = (way.x / (0.6 * speed.abs())).clamp(-1.0, 1.0);
+    state.facing += (facing - state.facing) * share;
+    if let Goes::Flies {
+        climb: Some(climb), ..
+    } = &mut state.goes
+    {
+        let steep = Point::new(way.x.abs().max(0.5 * speed.abs()), -way.y).angle();
+        *climb += (steep - *climb) * share;
+    }
+    true
 }

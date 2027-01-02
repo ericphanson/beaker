@@ -1,33 +1,55 @@
 # The world: birds that react
 
-In an [animation](animation.md), birds follow a loop that is planned in advance. The crate `beaker-world` is for birds that react instead: somebody drops food on a lawn, and birds come, eat and go home. It is a small simulation that later games will build on. So far it has no pictures, and no other crate uses it.
+In an [animation](animation.md), birds follow a loop that is planned in advance. The crate `beaker-world` is for birds that react: somebody drops food into a scene, and birds come, eat, and go back to what they were doing. It is a small simulation that later games will build on.
 
 ```rust
-let record = Record::on(Floor::lawn(12.0, 6.0)) // 12 wide and 6 high
-    .bird(Bird::walks(1, [2.0, 3.0])) // its key, and where it lives
-    .food(1.0, [8.0, 4.0]); // after one second
+let record = Record::on(Floor::lawn(2.0)) // twice as wide as it is high
+    .bird(Bird::walks(1, [0.4, 0.5])) // its key, and where it lives
+    .food(1.0, [1.3, 0.7]); // after one second
 let world = record.after(20.0);
 assert!(world.things.is_empty());
 ```
 
-A `World` is a pure calculation. It advances in fixed steps of 1/30 s, `World::step(inputs)`, and has no clock, threads, files or drawing. A `Record` contains everything that a game depends on: the floor, the birds, the seed, and the inputs with their steps. Playing a record again gives exactly the same world on every computer. `clippy.toml` forbids the functions and types that would change this, such as `f32::sin` and `HashMap`.
+A `World` is a pure calculation. It advances in fixed steps of 1/30 s, `World::step(inputs, script)`, and has no clock, threads, files or drawing. A `Record` contains everything that a game depends on: the floor, the birds, the seed, and the inputs with their steps. Playing a record again gives exactly the same world on every computer. `clippy.toml` forbids the functions and types that would change this, such as `f32::sin` and `HashMap`.
 
 | File in `beaker-world/src/` | Contents |
 |---|---|
-| `floor.rs` | `Floor`: where birds can go, and how large they are there. Lengths are in a unit that the place chooses, not in pixels |
-| `bird.rs` | `Bird`: its size and speed, how it moves, what decides for it, and its `Script`, the loop that it follows without any input |
-| `world.rs` | `World`, the `State` of each bird, and what happens in one step |
+| `state.rs` | `State`: what a bird does at a moment, in the same numbers as in a [scene](scenes.md). The height of the picture is 1 |
+| `floor.rs` | `Floor`: where birds can go, and how large they are there |
+| `bird.rs` | `Bird`: its size and how it moves, and the trait `Script` for what birds do without any input |
+| `world.rs` | `World`, and what happens in one step |
+| `go.rs` | How birds walk, swim and turn around |
 | `decide.rs` | What birds decide to do, and the `Reason` for it |
 | `record.rs` | `Record` and `Input` |
 | `kit.rs`, `kit/` | Random games with rules that must always be true |
 
+## Scripts and scenes
+
+Without any input, a bird follows its script: a function from the step to a `State`. In a scene or a moving collage, this is the loop that beaker has planned, so a film without inputs is the same as before, down to the pixel. `Scene::with_inputs` plays the world for the length of the film. Afterwards, `Scene::states` returns the states of the world instead of the loop, and everything that draws them stays as it is. The random games that have no scene use a simple `Habit` as the script: the bird rests at home and goes for a walk from time to time.
+
+`Scene::record` derives the floor and the birds from the scene. On paper, the whole sheet is the floor, and birds have the same size everywhere. The photo decides what a bird can do:
+
+| Bird | What it does when there is food |
+|---|---|
+| Stands on the ground or in shallow water, and its legs can be seen | Walks or hops there and eats |
+| Swims | Swims there and eats |
+| Flies | Passes over the food, lower than usual |
+| Sits on something, is seen from the front, or its legs are hidden | Looks at it |
+
+A bird that has eaten has to get back into its loop without a jump. One that walks goes to a place where its script will rest at the time when the bird can be there. One that swims moves along with its script while the distance between them gets smaller.
+
+**Feet don't slide** because the place of a bird only moves with its steps. `Goes::Walks` contains the number of steps, and the `stride`: where a step leads, compared with a normal one. The body draws the legs so that the foot on the ground stays where it is. This only works if the stride changes while one leg is directly below the body, and if the bird stops after a whole number of steps. To turn around, a bird makes a small hop.
+
+**The birds come one after the other.** Each bird notices food after a moment of its own, and only the bird with the best wish sets off. Then nobody else does for about a second. So it looks as if each of them had decided for itself.
+
 ## Rules that every change has to keep
 
-- **Birds decide and move at the same time.** In each step, they only see the state before it. If two wishes exclude each other, the better one wins, and if they are equally good, the smaller key wins. The order of the birds in the list never matters, so don't add up floating-point numbers in that order.
+- **Birds decide and move at the same time.** In each step, they only see the state before it. Only the best wish comes true, and if two are equally good, the smaller key wins. The order of the birds in the list never matters, so don't add up floating-point numbers in that order.
 - **Everything that the next step depends on is in `World`.** A world can be saved at any step, and goes on in the same way after it is loaded.
 - **Each bird has its own random numbers,** which follow from the seed, its key and its own past. So another bird or another input doesn't change them.
 - **An impossible input is ignored.** It is never an error, so a record is still valid after you remove birds or inputs from it.
-- **Birds can always get home.** On their way, they go around each other, but always get closer to their goal, even if they overlap for a moment. They only stop to eat, in a place that they have reserved, or for a moment if somebody taps them. This is why the time until everybody is home has an upper limit, which the tests check.
+- **A bird that follows its script is exactly where the script says,** also after it has been somewhere else.
+- **Birds can always get back.** On their way, they go around each other, but always get closer to their goal, even if they overlap for a moment. They only stop to eat, in a place that they have reserved, or for a moment if somebody taps them. This is why the time until everybody is back has an upper limit, which the tests check.
 
 ## Writing a test
 
@@ -36,13 +58,13 @@ If you know what should happen, add a test to `src/tests.rs`. It builds a record
 ```rust
 #[test]
 fn a_bird_that_waits_gets_the_next_seed() {
-    let record = lawn().bird(Bird::walks(1, [1.0, 3.0])).bird(Bird::walks(2, [9.0, 3.0]));
-    let world = end(&record.food(1.0, [7.0, 3.0]).food(1.2, [8.0, 5.0]));
+    let record = lawn().bird(Bird::walks(1, [0.2, 0.5])).bird(Bird::walks(2, [1.5, 0.5]));
+    let world = end(&record.food(1.0, [1.2, 0.5]).food(1.2, [1.3, 0.8]));
     assert_eq!([1, 2].map(|key| eaten(&world, key)), [1, 1]);
 }
 ```
 
-Mistakes that nobody thought of are found by random games. The test `random_games` plays many of them, always with the same seeds, so your change never fails because of an old mistake. After each step, it checks rules such as "Nobody jumps" and "Each seed is eaten once". After the last input, the food that birds can certainly reach has to be eaten, and everybody has to be home, within a time that follows from the distances. The kit also saves and loads the world every two seconds and repeats the steps, and plays each game a second time with the birds in another order.
+Mistakes that nobody thought of are found by random games. The test `random_games` plays many of them, always with the same seeds, so your change never fails because of an old mistake. After each step, it checks rules such as "Feet never slide" and "Each seed is eaten once". After the last input, the food that birds can certainly reach has to be eaten, and everybody has to follow their script again, within a time that follows from the distances. The kit also saves and loads the world every two seconds and repeats the steps, and plays each game a second time with the birds in another order.
 
 All this is in the `Game` called `GARDEN` in `kit/garden.rs`:
 
@@ -50,7 +72,7 @@ All this is in the `Game` called `GARDEN` in `kit/garden.rs`:
 - **A new kind of bird, thing or input** belongs in `garden`, which makes up the random games. Each game leaves some kinds out, because extreme games find more mistakes than average ones.
 - **A situation that is easy to get wrong**, such as a tap on a bird that is turning around, needs a `Situation`. The test fails if none of the games reaches it, because then they don't test it.
 
-Another game can have its own `Game`, and uses the rest of the kit as it is.
+Another game can have its own `Game`, and uses the rest of the kit as it is. The tests in `beaker-animation/src/scene/tests/play.rs` play the same random games in scenes and collages, and check that feet stay in place in the picture as well.
 
 ## Playing a failure again
 

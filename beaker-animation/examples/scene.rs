@@ -8,7 +8,8 @@
 //! `most=20`, `often=1`, `much=1`, `speed=1`, `wind=1`, `explain=1`, `every=1.0` for the seconds between the frames of the
 //! sheet, `still=2.5` or `still=best` for nothing but a PNG of this second or of the best moment, as `beaker collage --layout scene`
 //! makes it in this `size`, `plants=ardisia,log` or `plants=auto` for plants in front, `gif=0` for only the sheet, `raw=FILE` for
-//! all frames as RGB pixels, for a program that makes a video, and `map=FILE` for another map of the wind than the one in
+//! all frames as RGB pixels, for a program that makes a video, `input=FILE` for what people do in it, as in
+//! `[[45, {"food": {"x": 0.4, "y": 0.8}}]]` with the step of the world (see [`beaker_world`]), and `map=FILE` for another map of the wind than the one in
 //! `beaker-collage/backgrounds/wind`.
 //!
 //! With `layout=ring`, or another name of a layout in capital letters or not, the birds of a collage move in their places.
@@ -110,7 +111,11 @@ fn main() -> Result<()> {
         shots: Vec::new(),
     };
     let start = Instant::now();
-    let scene = Arc::new(Scene::new(&birds, &skins, &choice));
+    let scene = Arc::new(played(
+        Scene::new(&birds, &skins, &choice),
+        &skins,
+        &options,
+    )?);
     let planned = start.elapsed();
     let picture = match (picture, scene.stage.scenery) {
         (Some(picture), _) => picture,
@@ -191,6 +196,15 @@ fn main() -> Result<()> {
         Vec::from_iter(scene.left_out.iter().map(|(bird, _)| bird)),
     );
     film(out, reel, &options)
+}
+
+/// The scene in which people do what the option `input` says.
+fn played(scene: Scene, skins: &[Skin], options: &Options) -> Result<Scene> {
+    let Some(file) = options.find("input") else {
+        return Ok(scene);
+    };
+    let inputs = serde_json::from_str(&std::fs::read_to_string(file)?)?;
+    Ok(scene.with_inputs(skins, inputs))
 }
 
 /// The cutouts of the plants of a scene.
@@ -288,7 +302,8 @@ fn collage(out: &str, birds: &[Bird], options: &Options) -> Result<()> {
     let skins = birds.par_iter().zip(&places);
     let skins = skins.map(|(bird, place)| paper.skin(bird, Rig::of(bird), place));
     let skins: Arc<[Skin]> = Vec::from_par_iter(skins).into();
-    let scene = Arc::new(Scene::on_paper(&birds, &skins, &homes, paper));
+    let scene = Scene::on_paper(&birds, &skins, &homes, paper);
+    let scene = Arc::new(played(scene, &skins, options)?);
     if options.get("why", 0) == 1 {
         for actor in &scene.actors {
             say(&format!("Bird {}", places[actor.bird].bird), &actor.reasons);
