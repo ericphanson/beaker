@@ -758,22 +758,26 @@ mod tests {
             let why = stage.why(needs, &[(habitat, 3)], 5);
             assert_eq!(why.known, format!("Habitat of 3 birds: {habitat}"));
             assert!(why.text.unwrap().contains("because three of them are "));
-            stage.scenery.unwrap()
+            stage
         };
-        assert_eq!(chosen(needs(2, 1), Shore), Scenery::Sea);
-        assert_eq!(chosen(needs(3, 0), Wetland), Scenery::River);
-        assert_eq!(chosen(needs(0, 3), Forest), Scenery::Woods);
-        assert_eq!(chosen(needs(0, 0), OpenLand), Scenery::Sky);
+        for (water, ground, habitat) in [(2, 1, Shore), (3, 0, Wetland), (0, 3, Forest)] {
+            let stage = chosen(needs(water, ground), habitat);
+            let habitats = stage.scenery.unwrap().origin().habitats;
+            assert!(habitats.contains(&habitat), "{habitat}: {habitats:?}");
+            assert!(stage.water.is_some() || ground > water, "{habitat}");
+            assert!(stage.ground.is_some() || water > ground, "{habitat}");
+        }
+        chosen(needs(0, 0), OpenLand);
         // Something to sit on is welcome, but not as important.
         let perched = Needs {
             perched: 3,
             ..Needs::default()
         };
         assert!(!choose(perched, &[]).perches.is_empty());
-        assert_eq!(chosen(perched, OpenLand), Scenery::Sky);
+        chosen(perched, OpenLand);
         // Nothing has to be known.
         let stage = choose(needs(2, 0), &[]);
-        assert_eq!(stage.scenery, Some(Scenery::Dusk));
+        assert!(stage.water.is_some());
         let why = stage.why(needs(2, 0), &[], 2).text.unwrap();
         assert!(why.ends_with("because they are in the water in your photos."));
         assert!(choose(needs(0, 2), &[]).ground.is_some());

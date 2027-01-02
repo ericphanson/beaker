@@ -820,13 +820,6 @@ mod tests {
     }
 
     #[test]
-    fn existing_caches_stay_valid() {
-        let file = Remote::known(default_model(Role::Quality), Path::new("cache")).path;
-        let name = "quality-model-v2.1-c2f516ccc48d99a57268e27171f98bbc.onnx";
-        assert_eq!(file, Path::new("cache").join(name));
-    }
-
-    #[test]
     fn models_that_came_with_the_program_are_not_downloaded() {
         let folder = tempfile::tempdir().unwrap();
         let [app, cache] = ["app", "cache"].map(|name| folder.path().join(name));

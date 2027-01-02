@@ -579,26 +579,4 @@ mod tests {
         };
         assert!((0..3).all(|k| difference(k) < 12));
     }
-
-    /// How long a bird takes at full size and in a collage, with one thread as in many browsers:
-    /// `RAYON_NUM_THREADS=1 cargo test --release --lib collage::tests::speed -- --ignored --nocapture`
-    #[test]
-    #[ignore = "a measurement"]
-    fn speed() {
-        for times in [1, 2, 4] {
-            let (cutter, photo, bird) = large_magpie(times);
-            let (width, height) = photo.pixels.dimensions();
-            for most in [None, Some(1100)] {
-                let mut seconds = Vec::from_iter((0..5).map(|_| {
-                    let start = std::time::Instant::now();
-                    let birds = cut_out(&photo, std::slice::from_ref(&bird), &cutter, most);
-                    assert!(birds.unwrap()[0].is_some());
-                    start.elapsed().as_secs_f64()
-                }));
-                seconds.sort_by(f64::total_cmp);
-                let photo = f64::from(width * height) / 1e6;
-                println!("{photo:>4.1} MP, {most:?}: {:.2} s", seconds[2]);
-            }
-        }
-    }
 }

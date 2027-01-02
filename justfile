@@ -31,7 +31,7 @@ build-release target="":
 
 # Run all tests, among them those with the real models
 test target="":
-    cargo nextest run --cargo-profile fast --all --run-ignored all -E 'not test(=cutout::tests::speed)' --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
+    cargo nextest run --cargo-profile fast --all --run-ignored all --no-fail-fast --failure-output=final {{ if target != "" { "--target " + target } else { "" } }}
     cargo test --profile fast --doc {{ if target != "" { "--target " + target } else { "" } }}
 
 # Check that the crates without models also build for web browsers

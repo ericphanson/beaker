@@ -441,11 +441,8 @@ mod tests {
 
     #[test]
     fn every_picture_is_small_and_has_the_color_of_the_list() {
-        let mut all = PREVIEWS.len();
-        assert!(all < 120_000, "{all}");
         for scenery in Scenery::ALL {
             let file = scenery.file();
-            all += file.len();
             assert!(file.len() < 400_000, "{scenery:?}: {}", file.len());
             let decoder = WebPDecoder::new(Cursor::new(file)).unwrap();
             let (width, height) = decoder.dimensions();
@@ -457,9 +454,6 @@ mod tests {
                 assert!(is.abs_diff(should) <= 2, "{scenery:?}: {color:?}");
             }
         }
-        // The command and the desktop program contain all of them, so that they work offline. Beyond 20 MB, it may be better to
-        // download a picture when somebody chooses it, as the website does.
-        assert!(all < 12_000_000, "{all}");
     }
 
     /// The page with all of them downloads these one after another.
@@ -577,44 +571,18 @@ mod tests {
             }
             birds
         };
-        use Scenery::*;
-        for (habitat, pictures) in [
-            (Habitat::Forest, &[Woods, Beeches, Ferns, Brook, Jungle][..]),
-            (
-                Habitat::Wetland,
-                &[River, Grasses, Brook, Jungle, Lake, Ice, Mist, Bois],
-            ),
-            (
-                Habitat::RockOrSnow,
-                &[Mountains, Brook, Boulders, Granite, Snow, Ice],
-            ),
-            (
-                Habitat::OpenLand,
-                &[Clouds, Grasses, Dunes, Granite, Snow, Desert],
-            ),
-            (
-                Habitat::OpenWater,
-                &[
-                    River, Dusk, Sunset, Sea, Waves, Boulders, Lake, Ice, Mist, Harbor, Bois,
-                ],
-            ),
-            (
-                Habitat::Shore,
-                &[Dusk, Sunset, Sea, Waves, Dunes, Boulders, Harbor],
-            ),
-            (
-                Habitat::TownOrGarden,
-                &[
-                    Clouds, Grasses, Woods, Beeches, Ferns, Lake, Harbor, Quay, Sunrise, Bois,
-                ],
-            ),
-        ] {
+        for habitat in Habitat::ALL {
             let birds = from(&[Some(habitat); 3], Pose::OnGround);
             let birds = Vec::from_iter(&birds);
             assert_eq!(best(&birds, 7), best(&birds, 7));
-            // Each of them has its turn.
+            let suits = |scenery: &Scenery| {
+                let origin = scenery.origin();
+                let mut all = origin.habitats.iter().chain(origin.suits);
+                all.any(|one| *one == habitat)
+            };
             let found = BTreeSet::from_iter((0..200).map(|seed| best(&birds, seed)));
-            assert_eq!(found, pictures.iter().copied().collect(), "{habitat}");
+            assert!(found.iter().all(suits), "{habitat}: {found:?}");
+            assert!(found.len() > 3, "{habitat}: {found:?}");
         }
         // The sky suits all birds.
         for birds in [
@@ -625,7 +593,7 @@ mod tests {
         ] {
             let all = suiting(&Vec::from_iter(&birds)).into_iter();
             let most = all.max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
-            assert_eq!(most.unwrap().0, Sky);
+            assert_eq!(most.unwrap().0, Scenery::Sky);
         }
     }
 

@@ -733,32 +733,4 @@ pub(crate) mod tests {
         });
         assert_eq!(bounds(&cutter.mask(&photo, None).unwrap(), HALF), None);
     }
-
-    /// `cargo test --release --lib cutout::tests::speed -- --ignored --nocapture`
-    #[test]
-    #[ignore = "a measurement"]
-    fn speed() {
-        let (width, height) = (5184, 3888);
-        let mut small =
-            Array2::from_shape_fn((768, 768), |(y, x)| disk(x as u32, y as u32, 768, 3.0));
-        let photo = RgbImage::from_fn(width, height, |x, y| Rgb([x as u8, y as u8, (x ^ y) as u8]));
-        for _ in 0..3 {
-            let start = std::time::Instant::now();
-            clear_specks(&mut small);
-            let cleared = start.elapsed();
-            let start = std::time::Instant::now();
-            let mut mask = GrayImage::new(width, height);
-            join(&mut mask, rect(0, 0, width, height), small.view()).unwrap();
-            let joined = start.elapsed();
-            let cutout = cut(&photo, &mask);
-            let cut_time = start.elapsed() - joined;
-            let flat = on_background(&cutout, [255; 3]);
-            println!(
-                "20 MP: specks {cleared:.1?}, mask {joined:.0?}, cut {cut_time:.0?}, background {:.0?}, {} soft pixels",
-                start.elapsed() - joined - cut_time,
-                mask.iter().filter(|a| (1..255).contains(*a)).count()
-            );
-            assert_eq!(flat.width(), width);
-        }
-    }
 }

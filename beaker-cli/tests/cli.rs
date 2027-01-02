@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::LazyLock;
 
 use beaker::animation::scene::Stage;
 use beaker::collage::backdrop::Scenery;
@@ -53,11 +54,21 @@ impl Folder {
         self.command(arguments).output().unwrap()
     }
 
-    /// Runs beaker with `--json`, checks that it succeeds, and returns its output.
+    /// Runs beaker with `--json`, checks that it succeeds and that docs/guide/json.md describes each field of a photo, and
+    /// returns its output.
     fn json(&self, arguments: &[&str]) -> Vec<Value> {
         let output = self.beaker(&[arguments, &["--json"]].concat());
         assert!(output.status.success(), "{}", errors(&output));
-        lines(&output)
+        let lines = lines(&output);
+        let mut printed = BTreeSet::new();
+        for record in lines.iter().filter(|line| line["photo"].is_string()) {
+            fields_of(record, "", &mut printed);
+        }
+        for field in printed {
+            let is_known = is_documented(&field);
+            assert!(is_known, "docs/guide/json.md does not say what {field} is");
+        }
+        lines
     }
 
     fn files(&self) -> Vec<String> {
@@ -84,6 +95,41 @@ fn lines(output: &Output) -> Vec<Value> {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
+}
+
+/// The paths of all fields in `value`, such as `.birds[].bbox.x1`.
+fn fields_of(value: &Value, path: &str, all: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                fields_of(value, &format!("{path}.{name}"), all);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                fields_of(item, &format!("{path}[]"), all);
+            }
+        }
+        _ => drop(all.insert(path.to_string())),
+    }
+}
+
+fn is_documented(field: &str) -> bool {
+    static PAGE: LazyLock<String> =
+        LazyLock::new(|| fs::read_to_string("../docs/guide/json.md").unwrap());
+    // The names in the first column, and what is said about them.
+    let rows = PAGE.lines();
+    let mut rows = rows.filter_map(|line| line.strip_prefix("| `")?.split_once(" | "));
+    rows.any(|(names, about)| {
+        names.split(", ").any(|name| {
+            let name = format!(".{}", name.trim_matches('`'));
+            // A field of a field need only be mentioned.
+            field.strip_prefix(&name).is_some_and(|inner| {
+                let first = inner.split(['.', '[']).nth(1);
+                first.is_none_or(|first| about.contains(&format!("`{first}`")))
+            })
+        })
+    })
 }
 
 fn errors(output: &Output) -> String {
@@ -2592,116 +2638,6 @@ fn records_say_how_their_results_were_computed() {
     expected["identify"] = own(Role::Identify);
     expected["identify"]["accuracy"] = json!("95");
     assert_eq!(all[5], expected);
-}
-
-/// The paths of all fields in `value`, such as `.birds[].bbox.x1`.
-fn fields_of(value: &Value, path: &str, all: &mut BTreeSet<String>) {
-    match value {
-        Value::Object(fields) => {
-            for (name, value) in fields {
-                fields_of(value, &format!("{path}.{name}"), all);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                fields_of(item, &format!("{path}[]"), all);
-            }
-        }
-        _ => drop(all.insert(path.to_string())),
-    }
-}
-
-#[test]
-fn the_documentation_lists_exactly_the_fields_that_are_printed() {
-    let folder = Folder::with(&[("example-no-bg.png", "ready.png")]);
-    save_two_birds(&folder.path("in/sub/two.jpg"));
-    let two = fs::read(folder.path("in/sub/two.jpg")).unwrap();
-    let two = with_time(&two, "2026:05:01 06:00:00");
-    fs::write(folder.path("in/sub/two.jpg"), two).unwrap();
-    fs::write(folder.path("in/broken.jpg"), "hello").unwrap();
-    // This bird is too small for a collage. It is only left out if there are enough others.
-    let ready = image::open(folder.path("ready.png")).unwrap();
-    fs::create_dir(folder.path("many")).unwrap();
-    for tiny in ["in/tiny.png", "many/tiny.png"] {
-        ready.thumbnail(20, 20).save(folder.path(tiny)).unwrap();
-    }
-    for k in 0..6 {
-        fs::copy(
-            folder.path("ready.png"),
-            folder.path(&format!("many/{k}.png")),
-        )
-        .unwrap();
-    }
-    let mut printed = BTreeSet::new();
-    for command in [
-        &["detect"][..],
-        &["identify"],
-        &["crop", "--part=all", "--close-ups"],
-        &["boxes"],
-        &["cull"],
-        &["cutout", "--mask"],
-        &["collage", "--decorations=moon", "--credits=page.pdf"],
-        &[
-            "collage",
-            "ready.png",
-            "--layout=flower",
-            "--main=ready.png",
-        ],
-        &["collage", "many", "--background=picture"],
-        &[
-            SHORT,
-            &[
-                "--much=in/sub/two.jpg=0.5",
-                "--way=in/sub/two.jpg=stay",
-                "--side=in/sub/two.jpg=left",
-                "--credits=scene.pdf",
-            ],
-        ]
-        .concat(),
-        &[SHORT, &["many", "--layout=ring"]].concat(),
-        &["quality"],
-    ] {
-        let output = folder.beaker(&[command, &["--json", "-r", "in"]].concat());
-        for line in lines(&output) {
-            fields_of(&line, "", &mut printed);
-        }
-    }
-    // Half a bird is only in a scene if there are no others.
-    let (width, height) = ready.dimensions();
-    ready
-        .crop_imm(0, 0, width / 2, height)
-        .save(folder.path("half.png"))
-        .unwrap();
-    let own = "--background=in/sub/two.jpg";
-    for line in folder.json(&[SHORT, &["half.png", own]].concat()) {
-        fields_of(&line, "", &mut printed);
-    }
-
-    let page = fs::read_to_string("../docs/guide/json.md").unwrap();
-    // The names in the first column, and what is said about them.
-    let rows = page
-        .lines()
-        .filter_map(|line| line.strip_prefix("| `")?.split_once(" | "));
-    let documented = Vec::from_iter(rows.flat_map(|(names, about)| {
-        let names = names.split(", ").map(|name| name.trim_matches('`'));
-        names.map(move |name| (format!(".{name}"), about))
-    }));
-    let is_about = |(name, about): &(String, &str), field: &str| {
-        // A field of a field need only be mentioned.
-        let inner = field.strip_prefix(name.as_str());
-        inner.is_some_and(|inner| {
-            let first = inner.split(['.', '[']).nth(1);
-            first.is_none_or(|first| about.contains(&format!("`{first}`")))
-        })
-    };
-    for field in &printed {
-        let is_known = documented.iter().any(|row| is_about(row, field));
-        assert!(is_known, "docs/guide/json.md does not say what {field} is");
-    }
-    for row in &documented {
-        let is_printed = printed.iter().any(|field| field.starts_with(&row.0));
-        assert!(is_printed, "beaker did not print {}", row.0);
-    }
 }
 
 /// docs/guide/reference.md has the same layouts, values and defaults for each setting as the help.

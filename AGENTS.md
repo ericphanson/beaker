@@ -80,7 +80,18 @@ cargo run --profile fast --bin beaker -- boxes example.jpg
 - Unit tests are in the module that they test. They don't use the network or any models.
 - The tests in `beaker-cli/tests/cli.rs` run the actual binary with the actual models in a temporary directory. They set environment variables only for that process, because other tests run at the same time.
 - Other tests that need a downloaded model are marked with `#[ignore]`. `just test` and `just gui-test` run them anyway.
-- One test compares the fields listed in `docs/guide/json.md` with the JSON output of all commands, so update that file if you change a field.
+- The tests in `cli.rs` fail if beaker prints a JSON field that `docs/guide/json.md` doesn't describe, so update that file if you add a field.
+
+New tests:
+
+- Check what is always true: nothing overlaps, what is saved and opened again is the same, a change to one bird changes only that bird. A test that repeats a number, a name or a list of the program is changed together with it and finds nothing.
+- Go through the program's own list, such as `Scenery::ALL`, and not through one that is written by hand. Don't make exceptions for single entries.
+- Test a function rather than a page, a page with made-up results rather than one with models, and run the actual binary only for what nothing else can tell.
+- Never sleep and never read the clock. Pass the time in, and wait for a message and not for a while. A test that fails only sometimes is broken, even if it passes when it is repeated.
+- Know which mistake a new test would find. If another test finds it already, leave the new one out.
+- Aim at less than 5 seconds for a test, or 20 if it runs models. Fewer cases are better than a slow test.
+- If you have to change a test a second time although nothing was broken, rewrite or delete it. A bad test can be deleted without a replacement.
+- When a person finds a mistake, ask which test would have found it, and write that one if it is cheap.
 
 ## Files that should not be committed
 

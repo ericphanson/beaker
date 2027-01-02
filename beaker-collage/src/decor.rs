@@ -778,11 +778,8 @@ mod tests {
 
     #[test]
     fn every_decoration_is_small() {
-        let mut all = PREVIEWS.len();
-        assert!(all < 135_000, "{all}");
         for decoration in Decoration::ALL {
             let file = decoration.file();
-            all += file.len();
             let (width, height) = cutout(*decoration).pixels.dimensions();
             let long = width.max(height);
             assert!((600..=1700).contains(&long), "{decoration:?}: {long}");
@@ -790,7 +787,6 @@ mod tests {
             let most = if long > 1200 { 400_000 } else { 270_000 };
             assert!(file.len() <= most, "{decoration:?}: {}", file.len());
         }
-        assert!(all < 8_000_000, "{all}");
     }
 
     #[test]

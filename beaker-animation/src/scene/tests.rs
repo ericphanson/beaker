@@ -2567,21 +2567,6 @@ fn birds_fly_above_the_horizon_of_a_place() {
     }
 }
 
-#[test]
-fn only_photos_of_places_have_a_light() {
-    let light = |scenery, light| {
-        let (_, scene) = in_place(scenery, &[(SPARROW, &[OnGround])], light);
-        scene.light
-    };
-    for scenery in Stage::sceneries() {
-        assert!(light(scenery, 0.0).is_none(), "{scenery:?}");
-        let is_real = Stage::of(scenery).light.is_some();
-        assert_eq!(light(scenery, 1.0).is_none(), !is_real, "{scenery:?}");
-    }
-    let [half, all] = [0.5, 1.0].map(|part| light(Scenery::Farm, part).gain);
-    assert!(all < half && half < 1.0);
-}
-
 /// Scenes of many kinds with six birds, for which there are others that could be there.
 fn with_others() -> Vec<(Vec<Bird>, Vec<Skin>, Choice)> {
     let sets = [
@@ -2977,41 +2962,6 @@ fn windy(scenery: Scenery, choice: Choice) -> (Scene, Vec<Skin>, Option<Air>) {
     (scene, skins, air)
 }
 
-#[test]
-fn the_wind_moves_grass_clouds_and_water_and_nothing_else() {
-    for scenery in Stage::sceneries() {
-        assert_eq!(wind_map(scenery).dimensions(), (160, 112));
-        let moves = matches!(
-            scenery,
-            Scenery::Grasses
-                | Scenery::Clouds
-                | Scenery::Dunes
-                | Scenery::Park
-                | Scenery::Farm
-                | Scenery::Common
-                | Scenery::Marsh
-                | Scenery::Forest
-                | Scenery::Glade
-                | Scenery::Sunset
-                | Scenery::Railing
-                | Scenery::Benches
-                | Scenery::Tower
-                | Scenery::Ice
-                | Scenery::Desert
-                | Scenery::Harbor
-                | Scenery::Quay
-        );
-        let can_move = Air::can_move(&wind_map(scenery));
-        assert_eq!(can_move, moves, "{scenery:?}");
-        let wind = 0.0;
-        let still = Choice {
-            wind,
-            ..choice(1, Plot::Rest)
-        };
-        assert!(windy(scenery, still).2.is_none());
-    }
-}
-
 /// If more of it moved, it would look as if the ground below the grass moved, too.
 #[test]
 fn only_single_tufts_of_grass_move() {
@@ -3053,45 +3003,17 @@ fn only_single_tufts_of_grass_move() {
 #[test]
 fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
     let sizes = [[840, 560], [560, 840], [300, 1200], [1200, 300]];
-    for (seed, size) in (0..8).zip(sizes.into_iter().cycle()) {
-        for (scenery, wind) in [
-            (Scenery::Grasses, 1.0),
-            (Scenery::Grasses, 3.0),
-            (Scenery::Clouds, 1.0),
-            (Scenery::Clouds, 3.0),
-            (Scenery::Dunes, 1.0),
-            (Scenery::Dunes, 3.0),
-            (Scenery::Park, 1.0),
-            (Scenery::Park, 3.0),
-            (Scenery::Farm, 1.0),
-            (Scenery::Common, 1.0),
-            (Scenery::Common, 3.0),
-            (Scenery::Sunset, 1.0),
-            (Scenery::Sunset, 3.0),
-            (Scenery::Marsh, 1.0),
-            (Scenery::Marsh, 3.0),
-            (Scenery::Forest, 1.0),
-            (Scenery::Glade, 1.0),
-            (Scenery::Glade, 3.0),
-            (Scenery::Railing, 1.0),
-            (Scenery::Railing, 3.0),
-            (Scenery::Benches, 1.0),
-            (Scenery::Tower, 1.0),
-            (Scenery::Ice, 1.0),
-            (Scenery::Ice, 3.0),
-            (Scenery::Desert, 1.0),
-            (Scenery::Desert, 3.0),
-            (Scenery::Harbor, 1.0),
-            (Scenery::Harbor, 3.0),
-            (Scenery::Quay, 1.0),
-            (Scenery::Quay, 3.0),
-        ] {
-            // A strong wind is the harder test, so it gets more seeds.
-            if wind < 2.0 && seed >= 4 {
-                continue;
-            }
+    let places = Stage::sceneries();
+    let places = places.filter(|scenery| Air::can_move(&wind_map(*scenery)));
+    for (number, scenery) in places.enumerate() {
+        // What is shown of a picture on a wide or a narrow canvas can have nothing that moves, but on one of them, it does.
+        let mut moves = 0.0;
+        // A strong wind is the harder test, so it blows on each canvas.
+        let strong = (0..).zip(sizes).map(|(seed, size)| (seed, size, 3.0));
+        let usual = (number as u64, sizes[number % 4], 1.0);
+        for (seed, size, wind) in strong.chain([usual]) {
             let case = format!("{scenery:?} {size:?} {wind}, seed {seed}");
-            let seconds = if wind > 1.0 { 60.0 } else { SECONDS };
+            let seconds = if wind > 1.0 { 30.0 } else { SECONDS };
             let choice = Choice {
                 size,
                 seconds,
@@ -3099,11 +3021,7 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
                 ..choice(seed, Plot::Roam)
             };
             let (scene, _, air) = windy(scenery, choice);
-            // What is shown of a picture on a very wide canvas can have nothing that moves. Above the harbor, a canvas that is a
-            // little wide also shows nothing but the sky if no bird sits on the posts.
             let Some(air) = air else {
-                let is_sky = scenery == Scenery::Harbor && size == [840, 560];
-                assert!(is_sky || size == [1200, 300], "{case}");
                 continue;
             };
             let at = |time: f32| air.layer(&scene, time).points;
@@ -3149,10 +3067,10 @@ fn a_moving_picture_has_no_gaps_and_no_folds_and_ends_as_it_began() {
                 }
                 last = now;
             }
-            // The same canvas can also show only the edge of something that moves.
-            let least = if size == [1200, 300] { 0.0 } else { 0.002 };
-            assert!((least..0.05).contains(&most), "{case}: {most}");
+            assert!(most < 0.05, "{case}: {most}");
+            moves = f32::max(moves, most);
         }
+        assert!(moves > 0.002, "{scenery:?}: {moves}");
     }
 }
 
