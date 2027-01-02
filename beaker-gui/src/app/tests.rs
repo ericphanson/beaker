@@ -1576,15 +1576,7 @@ fn one_line_fills_once_until_everything_is_there() {
             "{place:?}: {shares:?}"
         );
         ready.dedup();
-        let is_moving = place == Place::Animation;
-        assert_eq!(
-            ready,
-            if is_moving {
-                vec![false, true]
-            } else {
-                vec![false]
-            }
-        );
+        assert_eq!(ready, [false, true], "{place:?}");
     }
 }
 
